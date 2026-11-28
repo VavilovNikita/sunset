@@ -1007,6 +1007,11 @@ public class BookingService {
      * Used only by {@link BookingOccupancyService#checkOut}; the {@code PATCH} endpoint never sets it.
      */
     public Booking updateSchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture) {
+        return updateSchedule(bookingId, input, earlyDeparture, true);
+    }
+
+    /** @param mayBackdate whether the caller may relocate from a past date - it words the refusal of an extension */
+    public Booking updateSchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, boolean mayBackdate) {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
@@ -1025,7 +1030,7 @@ public class BookingService {
 
         BookingEntity saved;
         try {
-            saved = bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture);
+            saved = bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate);
         } catch (DataAccessException | TransactionSystemException e) {
             if (isSerializationFailure(e)) {
                 throw new ConflictException("Someone just changed this booking's schedule — please try again.");
@@ -1083,6 +1088,11 @@ public class BookingService {
      */
     @Transactional(readOnly = true)
     public BookingScheduleQuote quoteSchedule(String bookingId, BookingScheduleInput input) {
+        return quoteSchedule(bookingId, input, true);
+    }
+
+    @Transactional(readOnly = true)
+    public BookingScheduleQuote quoteSchedule(String bookingId, BookingScheduleInput input, boolean mayBackdate) {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
@@ -1090,10 +1100,12 @@ public class BookingService {
         }
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
 
-        BookingWriter.ScheduleQuote quote = bookingWriter.quoteSchedule(bookingId, checkIn, checkOut, roomUnitId);
+        BookingWriter.ScheduleQuote quote = bookingWriter.quoteSchedule(bookingId, checkIn, checkOut, roomUnitId, false, mayBackdate);
         BookingScheduleQuote dto = new BookingScheduleQuote(PriceFormat.asDecimalString(quote.totalPrice()), quote.nights(), quote.available(), quote.reason());
-        if (quote.relocateFirst()) {
+        if (quote.wayOn() == BookingWriter.ExtensionWayOn.RELOCATE) {
             dto.relocateFirst(true);
+        } else if (quote.wayOn() == BookingWriter.ExtensionWayOn.ROOM_UNIT) {
+            dto.roomUnitFirst(true);
         }
         applyPaidImpact(bookingId, quote.totalPrice(), dto::reopensPaid, dto::paidWarning);
         return dto;

@@ -2980,7 +2980,8 @@ paths:
           description: >
             The new dates are no longer available at the type level, `roomUnitId` is blocked or
             already booked for an overlapping stay (for a later departure in the room the stay already has, the sentence
-            names who holds it, from which night, and says to relocate this guest first), a concurrent conflicting change
+            names who holds it, from which night, and what to do first, as in `BookingScheduleQuote.relocateFirst` /
+            `roomUnitFirst`), a concurrent conflicting change
             was detected
             (Postgres serialization failure, SQLSTATE `40001`), or (multi-segment booking only)
             the change would touch more than one segment (both dates moving, or neither).
@@ -14892,9 +14893,17 @@ components:
         relocateFirst:
           type: boolean
           description: >
-            True when the way on is to move this guest to another room first: a later departure in the room the stay
-            already has, into nights another booking holds there. `reason` then names who has it and from when; a client
-            shows that sentence with a link to relocating this booking. Absent otherwise.
+            A later departure in the room the stay already has, into nights another booking holds there: `reason` names
+            who has it, from when, and what to do first, chosen by the server for this caller. True when that is to
+            relocate this guest; a client shows the sentence with a link to relocating this booking. Absent otherwise.
+        roomUnitFirst:
+          type: boolean
+          description: >
+            The same refusal for a caller who cannot relocate this booking (every night of the stay is before today and
+            the caller is below `MANAGER`) while another room of the same type can take the stay and the added nights:
+            the sentence says to change the room unit first, and a client links to that field
+            (`PUT /bookings/{id}/room-unit`, or the segment's for a stay split by a relocation). Absent otherwise. With
+            no such room neither flag is set and the sentence says to ask a manager.
         reopensPaid:
           type: boolean
           description: >

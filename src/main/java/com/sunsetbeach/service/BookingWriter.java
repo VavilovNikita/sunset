@@ -617,6 +617,13 @@ public class BookingWriter {
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public BookingEntity updateSchedule(String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, String roomUnitId, boolean earlyDeparture) {
+        return updateSchedule(bookingId, newCheckIn, newCheckOut, roomUnitId, earlyDeparture, true);
+    }
+
+    /** {@code mayBackdate}: the caller may relocate from a night already past - it words the refusal of an extension. */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public BookingEntity updateSchedule(
+            String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, String roomUnitId, boolean earlyDeparture, boolean mayBackdate) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
         if (segments.isEmpty()) {
@@ -636,8 +643,8 @@ public class BookingWriter {
 
         // Before the type's count: who has the room is the more useful answer, and moving this guest is the way on even
         // when the type is full.
-        extensionIntoTakenRoom(segment, roomUnitId, segCheckIn, segCheckOut, bookingId).ifPresent(sentence -> {
-            throw new ConflictException(sentence);
+        extensionIntoTakenRoom(booking, segments, segment, roomUnitId, segCheckIn, segCheckOut, mayBackdate).ifPresent(taken -> {
+            throw new ConflictException(taken.sentence());
         });
         if (!typeHasRoomForNewNights(segment, segCheckIn, segCheckOut, bookingId)) {
             throw new ConflictException("Selected dates are no longer available");
@@ -713,6 +720,12 @@ public class BookingWriter {
     /** {@link #quoteSchedule(String, LocalDate, LocalDate, String)} for {@code updateSchedule}'s {@code earlyDeparture} variant. */
     @Transactional(readOnly = true)
     public ScheduleQuote quoteSchedule(String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, String roomUnitId, boolean earlyDeparture) {
+        return quoteSchedule(bookingId, newCheckIn, newCheckOut, roomUnitId, earlyDeparture, true);
+    }
+
+    @Transactional(readOnly = true)
+    public ScheduleQuote quoteSchedule(
+            String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, String roomUnitId, boolean earlyDeparture, boolean mayBackdate) {
         List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
         if (segments.isEmpty()) {
             throw new NotFoundException("Booking not found");
@@ -734,15 +747,15 @@ public class BookingWriter {
         BigDecimal totalPrice = othersTotal.add(reprice.newSegmentTotal());
         int nights = DateRangeUtil.getNights(newCheckIn, newCheckOut).size();
 
-        Optional<String> taken = extensionIntoTakenRoom(segment, roomUnitId, segCheckIn, segCheckOut, bookingId);
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        Optional<TakenRoom> taken = extensionIntoTakenRoom(booking, segments, segment, roomUnitId, segCheckIn, segCheckOut, mayBackdate);
         if (taken.isPresent()) {
-            return new ScheduleQuote(totalPrice, nights, false, taken.get(), true);
+            return new ScheduleQuote(totalPrice, nights, false, taken.get().sentence(), taken.get().wayOn());
         }
         if (!typeHasRoomForNewNights(segment, segCheckIn, segCheckOut, bookingId)) {
             return new ScheduleQuote(totalPrice, nights, false, "Selected dates are no longer available");
         }
 
-        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         if (roomUnitId == null && leavesGuestWithoutRoom(booking, segments, target)) {
             return new ScheduleQuote(totalPrice, nights, false, GUEST_NEEDS_A_ROOM);
         }
@@ -865,9 +878,19 @@ public class BookingWriter {
      * room) holds there: the sentence that names who has it, from which night, and the way on - a plain "already booked
      * for an overlapping stay" left the desk to work both out. Empty for any other change; those keep the room checks'
      * own wording.
+     *
+     * <p>The way on is chosen here, for this caller and this booking. Relocate, unless every night of the stay is past
+     * and the caller may not move a guest from a past date ({@code mayBackdate} false): then the room unit of the same
+     * type if one can take the stay and the extension, else a manager.
      */
-    private Optional<String> extensionIntoTakenRoom(
-            BookingSegmentEntity segment, String roomUnitId, LocalDate newCheckIn, LocalDate newCheckOut, String bookingId) {
+    private Optional<TakenRoom> extensionIntoTakenRoom(
+            BookingEntity booking,
+            List<BookingSegmentEntity> segments,
+            BookingSegmentEntity segment,
+            String roomUnitId,
+            LocalDate newCheckIn,
+            LocalDate newCheckOut,
+            boolean mayBackdate) {
         if (roomUnitId == null
                 || !roomUnitId.equals(segment.getRoomUnitId())
                 || !newCheckIn.equals(segment.getCheckIn())
@@ -877,7 +900,7 @@ public class BookingWriter {
         LocalDate firstAdded = segment.getCheckOut();
         return segmentRepository
                 .findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndBookingIdNot(
-                        roomUnitId, BookingStatus.CANCELLED, newCheckOut, firstAdded, bookingId)
+                        roomUnitId, BookingStatus.CANCELLED, newCheckOut, firstAdded, booking.getId())
                 .stream()
                 .min(Comparator.comparing(BookingSegmentEntity::getCheckIn).thenComparing(BookingSegmentEntity::getId))
                 .map(other -> {
@@ -886,9 +909,32 @@ public class BookingWriter {
                             .orElseThrow(() -> new NotFoundException("Booking not found"))
                             .getGuestName();
                     LocalDate from = other.getCheckIn().isAfter(firstAdded) ? other.getCheckIn() : firstAdded;
-                    return "Room " + label + " is taken from " + DateText.date(from) + " by " + holder
-                            + ". Move this guest to another room first (Relocate), then extend.";
+                    String taken = "Room " + label + " is taken from " + DateText.date(from) + " by " + holder + ". ";
+                    // A relocation moves nights of the stay, so with none left from today on only a back-dated one exists.
+                    if (mayBackdate || booking.getCheckOut().isAfter(LocalDate.now(clock))) {
+                        return new TakenRoom(taken + "Move this guest to another room first (Relocate), then extend.", ExtensionWayOn.RELOCATE);
+                    }
+                    if (anotherUnitCanTakeTheExtension(booking, segments, segment, newCheckOut)) {
+                        return new TakenRoom(
+                                taken + "Move this guest to another room of the same type first (Room unit), then extend.", ExtensionWayOn.ROOM_UNIT);
+                    }
+                    return new TakenRoom(taken + "Ask a manager to relocate this guest, then extend.", ExtensionWayOn.ASK_MANAGER);
                 });
+    }
+
+    /**
+     * Whether the room unit field leads anywhere: another room of the type that the segment could be put into now (the
+     * checks of that write, an occupant included) and that is also free for the nights to be added.
+     */
+    private boolean anotherUnitCanTakeTheExtension(
+            BookingEntity booking, List<BookingSegmentEntity> segments, BookingSegmentEntity segment, LocalDate newCheckOut) {
+        if (!typeHasRoomForNewNights(segment, segment.getCheckIn(), newCheckOut, booking.getId())) {
+            return false;
+        }
+        return roomUnitRepository.findByRoomIdAndIsActiveTrue(segment.getRoomId()).stream()
+                .filter(unit -> !unit.getId().equals(segment.getRoomUnitId()))
+                .anyMatch(unit -> occupantConflict(booking, segments, segment, unit, segment.getRoomId(), Set.of()) == null
+                        && checkUnitAssignable(unit, segment.getRoomId(), segment.getCheckIn(), newCheckOut, booking.getId()) == null);
     }
 
     /**
@@ -1445,11 +1491,21 @@ public class BookingWriter {
     }
 
     /** Result of {@link #quoteSchedule}/{@link #quoteRelocation} - mirrors what the matching apply call would do without writing. */
-    public record ScheduleQuote(BigDecimal totalPrice, int nights, boolean available, String reason, boolean relocateFirst) {
+    public record ScheduleQuote(BigDecimal totalPrice, int nights, boolean available, String reason, ExtensionWayOn wayOn) {
 
         public ScheduleQuote(BigDecimal totalPrice, int nights, boolean available, String reason) {
-            this(totalPrice, nights, available, reason, false);
+            this(totalPrice, nights, available, reason, null);
         }
+    }
+
+    /** What the desk does first when an extension runs into a taken room - see {@link #extensionIntoTakenRoom}. */
+    public enum ExtensionWayOn {
+        RELOCATE,
+        ROOM_UNIT,
+        ASK_MANAGER
+    }
+
+    private record TakenRoom(String sentence, ExtensionWayOn wayOn) {
     }
 
     private record UnitConflict(String message, boolean badRequest) {

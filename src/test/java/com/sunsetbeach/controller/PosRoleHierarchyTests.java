@@ -1877,7 +1877,7 @@ class PosRoleHierarchyTests {
 
     @Test
     void updateBookingSchedule_withCashierToken_isOk() throws Exception {
-        when(bookingService.updateSchedule(eq("booking-1"), any())).thenReturn(sampleBooking());
+        when(bookingService.updateSchedule(eq("booking-1"), any(), eq(false), eq(false))).thenReturn(sampleBooking());
         mockMvc.perform(patch("/bookings/booking-1/schedule")
                         .header("Authorization", token(Role.CASHIER))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -1896,13 +1896,28 @@ class PosRoleHierarchyTests {
 
     @Test
     void quoteBookingSchedule_withCashierToken_isOk() throws Exception {
-        when(bookingService.quoteSchedule(eq("booking-1"), any()))
+        when(bookingService.quoteSchedule(eq("booking-1"), any(), eq(false)))
                 .thenReturn(new BookingScheduleQuote("1500.00", 1, true, null));
         mockMvc.perform(post("/bookings/booking-1/schedule/quote")
                         .header("Authorization", token(Role.CASHIER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new BookingScheduleInput("2031-01-01", "2031-01-02").roomUnitId(null))))
                 .andExpect(status().isOk());
+        org.mockito.Mockito.verify(bookingService).quoteSchedule(eq("booking-1"), any(), eq(false));
+    }
+
+    /** The role words the refusal of an extension, so it has to reach the service. */
+    @Test
+    void bookingSchedule_withManagerToken_passesThatTheCallerMayBackdate() throws Exception {
+        String body = objectMapper.writeValueAsString(new BookingScheduleInput("2031-01-01", "2031-01-02").roomUnitId(null));
+        mockMvc.perform(post("/bookings/booking-1/schedule/quote")
+                        .header("Authorization", token(Role.MANAGER)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/bookings/booking-1/schedule")
+                        .header("Authorization", token(Role.MANAGER)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(bookingService).quoteSchedule(eq("booking-1"), any(), eq(true));
+        org.mockito.Mockito.verify(bookingService).updateSchedule(eq("booking-1"), any(), eq(false), eq(true));
     }
 
     // --- Maintenance tasks: filing/reading are open to any authenticated staff role, blocking the

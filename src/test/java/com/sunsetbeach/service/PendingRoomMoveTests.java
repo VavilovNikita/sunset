@@ -635,6 +635,111 @@ class PendingRoomMoveTests extends AbstractIntegrationTest {
         assertThat(other.getRelocateFirst()).isNull();
     }
 
+    private BookingScheduleInput until(Booking booking, RoomUnitEntity unit, LocalDate checkOut) {
+        return new BookingScheduleInput(booking.getCheckIn(), checkOut.toString()).roomUnitId(unit.getId());
+    }
+
+    /** A cashier's preview and refusal: the sentence, and which of the two links a client shows. */
+    private void assertCashierTold(Booking booking, RoomUnitEntity unit, LocalDate checkOut, String sentence, Boolean relocate, Boolean roomUnit) {
+        BookingScheduleInput longer = until(booking, unit, checkOut);
+
+        BookingScheduleQuote quote = bookingService.quoteSchedule(booking.getId(), longer, false);
+
+        assertThat(quote.getAvailable()).isFalse();
+        assertThat(quote.getReason().get()).isEqualTo(sentence);
+        assertThat(quote.getRelocateFirst()).isEqualTo(relocate);
+        assertThat(quote.getRoomUnitFirst()).isEqualTo(roomUnit);
+        assertThatThrownBy(() -> bookingService.updateSchedule(booking.getId(), longer, false, false))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage(sentence);
+    }
+
+    private static String taken(Room room, LocalDate from, String holder, String whatToDo) {
+        return "Room " + room.unit().getLabel() + " is taken from " + DateText.date(from) + " by " + holder + ". " + whatToDo;
+    }
+
+    private static final String BY_ROOM_UNIT = "Move this guest to another room of the same type first (Room unit), then extend.";
+    private static final String BY_MANAGER = "Ask a manager to relocate this guest, then extend.";
+    private static final String BY_RELOCATE = "Move this guest to another room first (Relocate), then extend.";
+
+    /** Every night is past, so a cashier cannot relocate: the room unit, which they may change. A manager relocates. */
+    @Test
+    void aCashierWithAGuestDueOutOrPastCheckOut_isSentToTheRoomUnit_andCanThenExtend() {
+        for (LocalDate earlierOut : List.of(TODAY, TODAY.minusDays(1))) {
+            Overlap o = notLeft(earlierOut, TODAY, TODAY.plusDays(3));
+            RoomUnitEntity spare = unitOf(o.shared().type());
+
+            assertCashierTold(o.earlier(), o.shared().unit(), TODAY.plusDays(2),
+                    taken(o.shared(), TODAY, "Moves In", BY_ROOM_UNIT), null, true);
+            assertTaken(o.earlier(), o.shared(), TODAY.minusDays(5), TODAY.plusDays(2), takenSentence(o.shared(), TODAY, "Moves In"));
+
+            bookingService.assignRoomUnit(o.earlier().getId(), new RoomUnitAssignmentInput().roomUnitId(spare.getId()));
+            Booking extended = bookingService.updateSchedule(o.earlier().getId(), until(o.earlier(), spare, TODAY.plusDays(2)), false, false);
+
+            assertThat(extended.getCheckOut()).isEqualTo(TODAY.plusDays(2).toString());
+            assertThat(housekeeping(o.shared())).isEqualTo(HousekeepingStatus.DIRTY);
+        }
+    }
+
+    /** No other room of the type: only another type is left, and that is a relocation a cashier cannot make. */
+    @Test
+    void aCashierWithNoOtherRoomOfTheType_isSentToAManager() {
+        Overlap o = notLeft(TODAY, TODAY, TODAY.plusDays(3));
+
+        assertCashierTold(o.earlier(), o.shared().unit(), TODAY.plusDays(2),
+                taken(o.shared(), TODAY, "Moves In", BY_MANAGER), null, null);
+    }
+
+    /** A room of the type that somebody is in, or that is booked on an added night, is no way on. */
+    @Test
+    void anOccupiedRoomOrOneBookedOnTheAddedNights_doesNotCount() {
+        Overlap o = notLeft(TODAY.minusDays(1), TODAY, TODAY.plusDays(3));
+        RoomUnitEntity lived = unitOf(o.shared().type());
+        // Free for the guest's past nights, but its guest due out today is still in it.
+        arrived(booking(new Room(o.shared().type(), lived), true, "Still There", TODAY.minusDays(1), TODAY));
+        RoomUnitEntity bookedLater = unitOf(o.shared().type());
+        booking(new Room(o.shared().type(), bookedLater), true, "Comes Later", TODAY.plusDays(1), TODAY.plusDays(3));
+
+        assertCashierTold(o.earlier(), o.shared().unit(), TODAY.plusDays(2),
+                taken(o.shared(), TODAY, "Moves In", BY_MANAGER), null, null);
+    }
+
+    /** With a night from today on, a cashier relocates as before: a guest still staying, and one not yet arrived. */
+    @Test
+    void aCashierWithNightsStillToCome_isSentToRelocate() {
+        Room staying = room();
+        Booking guest = booking(staying, true, "Stays", TODAY.minusDays(1), TODAY.plusDays(1));
+        arrived(guest);
+        booking(staying, true, "Next", TODAY.plusDays(2), TODAY.plusDays(4));
+        unitOf(staying.type());
+        assertCashierTold(guest, staying.unit(), TODAY.plusDays(3), taken(staying, TODAY.plusDays(2), "Next", BY_RELOCATE), true, null);
+
+        Room future = room();
+        Booking coming = booking(future, true, "Coming", TODAY.plusDays(5), TODAY.plusDays(6));
+        booking(future, true, "After", TODAY.plusDays(7), TODAY.plusDays(9));
+        assertCashierTold(coming, future.unit(), TODAY.plusDays(8), taken(future, TODAY.plusDays(7), "After", BY_RELOCATE), true, null);
+    }
+
+    /** A relocated stay: the room unit is that of its last part, the one the guest is in. */
+    @Test
+    void aCashierWithARelocatedStayPastCheckOut_changesTheRoomOfItsLastPart() {
+        Room first = room();
+        Room second = room();
+        Booking guest = booking(first, true, "Moved Once", TODAY.minusDays(4), TODAY.minusDays(1));
+        guest = bookingService.relocate(guest.getId(),
+                new RelocationInput(TODAY.minusDays(2).toString(), second.type().getId()).roomUnitId(second.unit().getId()));
+        booking(second, true, "Next", TODAY.minusDays(1), TODAY.plusDays(2));
+        arrived(guest);
+        RoomUnitEntity spare = unitOf(second.type());
+
+        assertCashierTold(guest, second.unit(), TODAY.plusDays(1), taken(second, TODAY.minusDays(1), "Next", BY_ROOM_UNIT), null, true);
+
+        bookingService.assignSegmentRoomUnit(guest.getId(), guest.getSegments().get(1).getId(),
+                new RoomUnitAssignmentInput().roomUnitId(spare.getId()));
+        assertThat(bookingService.updateSchedule(guest.getId(), until(guest, spare, TODAY.plusDays(1)), false, false).getCheckOut())
+                .isEqualTo(TODAY.plusDays(1).toString());
+    }
+
     /** The way the sentence points: move them (a manager, for a day already past), then extend. */
     @Test
     void afterRelocatingAsTheSentenceSays_theExtensionGoesThrough() {

@@ -1043,7 +1043,7 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"reason\" : \"reason\", \"totalPrice\" : \"totalPrice\", \"nights\" : 0, \"reopensPaid\" : true, \"paidWarning\" : \"paidWarning\", \"available\" : true, \"relocateFirst\" : true }";
+                    String exampleString = "{ \"reason\" : \"reason\", \"totalPrice\" : \"totalPrice\", \"roomUnitFirst\" : true, \"nights\" : 0, \"reopensPaid\" : true, \"paidWarning\" : \"paidWarning\", \"available\" : true, \"relocateFirst\" : true }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1098,7 +1098,7 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"reason\" : \"reason\", \"totalPrice\" : \"totalPrice\", \"nights\" : 0, \"reopensPaid\" : true, \"paidWarning\" : \"paidWarning\", \"available\" : true, \"relocateFirst\" : true }";
+                    String exampleString = "{ \"reason\" : \"reason\", \"totalPrice\" : \"totalPrice\", \"roomUnitFirst\" : true, \"nights\" : 0, \"reopensPaid\" : true, \"paidWarning\" : \"paidWarning\", \"available\" : true, \"relocateFirst\" : true }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1513,7 +1513,7 @@ public interface BookingsApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;CASHIER&#x60; or above). (status code 403)
      *         or Booking or room unit not found. (status code 404)
-     *         or The new dates are no longer available at the type level, &#x60;roomUnitId&#x60; is blocked or already booked for an overlapping stay (for a later departure in the room the stay already has, the sentence names who holds it, from which night, and says to relocate this guest first), a concurrent conflicting change was detected (Postgres serialization failure, SQLSTATE &#x60;40001&#x60;), or (multi-segment booking only) the change would touch more than one segment (both dates moving, or neither).  (status code 409)
+     *         or The new dates are no longer available at the type level, &#x60;roomUnitId&#x60; is blocked or already booked for an overlapping stay (for a later departure in the room the stay already has, the sentence names who holds it, from which night, and what to do first, as in &#x60;BookingScheduleQuote.relocateFirst&#x60; / &#x60;roomUnitFirst&#x60;), a concurrent conflicting change was detected (Postgres serialization failure, SQLSTATE &#x60;40001&#x60;), or (multi-segment booking only) the change would touch more than one segment (both dates moving, or neither).  (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,

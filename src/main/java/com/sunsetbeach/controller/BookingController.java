@@ -132,12 +132,12 @@ public class BookingController implements BookingsApi {
 
     @Override
     public ResponseEntity<Booking> updateBookingSchedule(String id, BookingScheduleInput bookingScheduleInput) {
-        return ResponseEntity.ok(bookingService.updateSchedule(id, bookingScheduleInput));
+        return ResponseEntity.ok(bookingService.updateSchedule(id, bookingScheduleInput, false, callerMayBackdate()));
     }
 
     @Override
     public ResponseEntity<BookingScheduleQuote> quoteBookingSchedule(String id, BookingScheduleInput bookingScheduleInput) {
-        return ResponseEntity.ok(bookingService.quoteSchedule(id, bookingScheduleInput));
+        return ResponseEntity.ok(bookingService.quoteSchedule(id, bookingScheduleInput, callerMayBackdate()));
     }
 
     @Override

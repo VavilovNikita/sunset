@@ -30,6 +30,8 @@ public class BookingScheduleQuote {
 
   private Boolean relocateFirst;
 
+  private Boolean roomUnitFirst;
+
   private Boolean reopensPaid;
 
   private String paidWarning;
@@ -130,7 +132,7 @@ public class BookingScheduleQuote {
   }
 
   /**
-   * True when the way on is to move this guest to another room first: a later departure in the room the stay already has, into nights another booking holds there. `reason` then names who has it and from when; a client shows that sentence with a link to relocating this booking. Absent otherwise. 
+   * A later departure in the room the stay already has, into nights another booking holds there: `reason` names who has it, from when, and what to do first, chosen by the server for this caller. True when that is to relocate this guest; a client shows the sentence with a link to relocating this booking. Absent otherwise. 
    * @return relocateFirst
    */
   
@@ -141,6 +143,25 @@ public class BookingScheduleQuote {
 
   public void setRelocateFirst(Boolean relocateFirst) {
     this.relocateFirst = relocateFirst;
+  }
+
+  public BookingScheduleQuote roomUnitFirst(Boolean roomUnitFirst) {
+    this.roomUnitFirst = roomUnitFirst;
+    return this;
+  }
+
+  /**
+   * The same refusal for a caller who cannot relocate this booking (every night of the stay is before today and the caller is below `MANAGER`) while another room of the same type can take the stay and the added nights: the sentence says to change the room unit first, and a client links to that field (`PUT /bookings/{id}/room-unit`, or the segment's for a stay split by a relocation). Absent otherwise. With no such room neither flag is set and the sentence says to ask a manager. 
+   * @return roomUnitFirst
+   */
+  
+  @JsonProperty("roomUnitFirst")
+  public Boolean getRoomUnitFirst() {
+    return roomUnitFirst;
+  }
+
+  public void setRoomUnitFirst(Boolean roomUnitFirst) {
+    this.roomUnitFirst = roomUnitFirst;
   }
 
   public BookingScheduleQuote reopensPaid(Boolean reopensPaid) {
@@ -195,13 +216,14 @@ public class BookingScheduleQuote {
         Objects.equals(this.available, bookingScheduleQuote.available) &&
         Objects.equals(this.reason, bookingScheduleQuote.reason) &&
         Objects.equals(this.relocateFirst, bookingScheduleQuote.relocateFirst) &&
+        Objects.equals(this.roomUnitFirst, bookingScheduleQuote.roomUnitFirst) &&
         Objects.equals(this.reopensPaid, bookingScheduleQuote.reopensPaid) &&
         Objects.equals(this.paidWarning, bookingScheduleQuote.paidWarning);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(totalPrice, nights, available, reason, relocateFirst, reopensPaid, paidWarning);
+    return Objects.hash(totalPrice, nights, available, reason, relocateFirst, roomUnitFirst, reopensPaid, paidWarning);
   }
 
   @Override
@@ -213,6 +235,7 @@ public class BookingScheduleQuote {
     sb.append("    available: ").append(toIndentedString(available)).append("\n");
     sb.append("    reason: ").append(toIndentedString(reason)).append("\n");
     sb.append("    relocateFirst: ").append(toIndentedString(relocateFirst)).append("\n");
+    sb.append("    roomUnitFirst: ").append(toIndentedString(roomUnitFirst)).append("\n");
     sb.append("    reopensPaid: ").append(toIndentedString(reopensPaid)).append("\n");
     sb.append("    paidWarning: ").append(toIndentedString(paidWarning)).append("\n");
     sb.append("}");
