@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -115,7 +116,7 @@ public class VacatedRoomHousekeepingService {
                     .filter(prev -> !prev.getRoomUnitId().equals(livingIn))
                     // Or somebody else who should have left it is still there (overdue, due out, waiting for a room):
                     // no segment of theirs says so for tonight.
-                    .filter(prev -> !OverstayRule.stillHeldByAnother(inHouse, prev.getRoomUnitId(), segment.getBookingId()))
+                    .filter(prev -> !OverstayRule.stillHeldByAnother(inHouse, prev.getRoomUnitId(), Set.of(segment.getBookingId())))
                     .forEach(prev -> {
                         if (markDirty(prev.getRoomUnitId(), segment.getBookingId(), today)) {
                             marked.add(prev.getRoomUnitId());

@@ -2979,7 +2979,9 @@ paths:
         "409":
           description: >
             The new dates are no longer available at the type level, `roomUnitId` is blocked or
-            already booked for an overlapping stay, a concurrent conflicting change was detected
+            already booked for an overlapping stay (for a later departure in the room the stay already has, the sentence
+            names who holds it, from which night, and says to relocate this guest first), a concurrent conflicting change
+            was detected
             (Postgres serialization failure, SQLSTATE `40001`), or (multi-segment booking only)
             the change would touch more than one segment (both dates moving, or neither).
           content:
@@ -14887,6 +14889,12 @@ components:
           type: string
           nullable: true
           description: Set when `available` is `false` - the same wording `PATCH /bookings/{id}/schedule` would reject with.
+        relocateFirst:
+          type: boolean
+          description: >
+            True when the way on is to move this guest to another room first: a later departure in the room the stay
+            already has, into nights another booking holds there. `reason` then names who has it and from when; a client
+            shows that sentence with a link to relocating this booking. Absent otherwise.
         reopensPaid:
           type: boolean
           description: >

@@ -334,13 +334,14 @@ public class OverstayRule {
     }
 
     /**
-     * Whether somebody other than {@code bookingId} who should have left {@code roomUnitId} by now ({@link
+     * Whether somebody other than {@code movers} who should have left {@code roomUnitId} by now ({@link
      * InHouseGuest#holding}) is still in it: another guest's move out of it does not make it a room to clean. Their own
-     * check-out, or picking their new room, does.
+     * check-out, or picking their new room, does. {@code movers} are the bookings changing rooms in this write (both
+     * sides of a swap: the one arriving in a room is not somebody who never left it).
      */
-    public static boolean stillHeldByAnother(Map<String, List<InHouseGuest>> byUnit, String roomUnitId, String bookingId) {
+    public static boolean stillHeldByAnother(Map<String, List<InHouseGuest>> byUnit, String roomUnitId, Set<String> movers) {
         return byUnit.getOrDefault(roomUnitId, List.of()).stream()
-                .anyMatch(g -> g.holding() != null && !g.booking().getId().equals(bookingId));
+                .anyMatch(g -> g.holding() != null && !movers.contains(g.booking().getId()));
     }
 
     /**

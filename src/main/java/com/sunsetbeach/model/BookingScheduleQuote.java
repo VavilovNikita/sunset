@@ -28,6 +28,8 @@ public class BookingScheduleQuote {
 
   private JsonNullable<String> reason = JsonNullable.<String>undefined();
 
+  private Boolean relocateFirst;
+
   private Boolean reopensPaid;
 
   private String paidWarning;
@@ -122,6 +124,25 @@ public class BookingScheduleQuote {
     this.reason = reason;
   }
 
+  public BookingScheduleQuote relocateFirst(Boolean relocateFirst) {
+    this.relocateFirst = relocateFirst;
+    return this;
+  }
+
+  /**
+   * True when the way on is to move this guest to another room first: a later departure in the room the stay already has, into nights another booking holds there. `reason` then names who has it and from when; a client shows that sentence with a link to relocating this booking. Absent otherwise. 
+   * @return relocateFirst
+   */
+  
+  @JsonProperty("relocateFirst")
+  public Boolean getRelocateFirst() {
+    return relocateFirst;
+  }
+
+  public void setRelocateFirst(Boolean relocateFirst) {
+    this.relocateFirst = relocateFirst;
+  }
+
   public BookingScheduleQuote reopensPaid(Boolean reopensPaid) {
     this.reopensPaid = reopensPaid;
     return this;
@@ -173,13 +194,14 @@ public class BookingScheduleQuote {
         Objects.equals(this.nights, bookingScheduleQuote.nights) &&
         Objects.equals(this.available, bookingScheduleQuote.available) &&
         Objects.equals(this.reason, bookingScheduleQuote.reason) &&
+        Objects.equals(this.relocateFirst, bookingScheduleQuote.relocateFirst) &&
         Objects.equals(this.reopensPaid, bookingScheduleQuote.reopensPaid) &&
         Objects.equals(this.paidWarning, bookingScheduleQuote.paidWarning);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(totalPrice, nights, available, reason, reopensPaid, paidWarning);
+    return Objects.hash(totalPrice, nights, available, reason, relocateFirst, reopensPaid, paidWarning);
   }
 
   @Override
@@ -190,6 +212,7 @@ public class BookingScheduleQuote {
     sb.append("    nights: ").append(toIndentedString(nights)).append("\n");
     sb.append("    available: ").append(toIndentedString(available)).append("\n");
     sb.append("    reason: ").append(toIndentedString(reason)).append("\n");
+    sb.append("    relocateFirst: ").append(toIndentedString(relocateFirst)).append("\n");
     sb.append("    reopensPaid: ").append(toIndentedString(reopensPaid)).append("\n");
     sb.append("    paidWarning: ").append(toIndentedString(paidWarning)).append("\n");
     sb.append("}");

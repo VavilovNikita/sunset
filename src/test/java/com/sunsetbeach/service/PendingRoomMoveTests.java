@@ -9,6 +9,7 @@ import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ValidationException;
+import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingScheduleInput;
@@ -569,6 +570,83 @@ class PendingRoomMoveTests extends AbstractIntegrationTest {
                 .isInstanceOf(ConflictException.class);
         bookingService.updateSchedule(o.earlier().getId(), longer.roomUnitId(spare.getId()));
 
+        assertNotHeld(o);
+    }
+
+    private static String takenSentence(Room room, LocalDate from, String holder) {
+        return "Room " + room.unit().getLabel() + " is taken from " + DateText.date(from) + " by " + holder
+                + ". Move this guest to another room first (Relocate), then extend.";
+    }
+
+    /** The preview and the refusal say the same sentence. */
+    private void assertTaken(Booking booking, Room room, LocalDate checkIn, LocalDate newCheckOut, String sentence) {
+        BookingScheduleInput longer = new BookingScheduleInput(checkIn.toString(), newCheckOut.toString()).roomUnitId(room.unit().getId());
+
+        BookingScheduleQuote quote = bookingService.quoteSchedule(booking.getId(), longer);
+
+        assertThat(quote.getAvailable()).isFalse();
+        assertThat(quote.getReason().get()).isEqualTo(sentence);
+        assertThat(quote.getRelocateFirst()).isTrue();
+        assertThatThrownBy(() -> bookingService.updateSchedule(booking.getId(), longer))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage(sentence);
+    }
+
+    @Test
+    void extendingTheEarlierGuest_saysWhoHasTheRoomFromWhen_andToRelocateFirst() {
+        // The room's type has this one room, so the type is full too: who has it is still the answer.
+        for (LocalDate earlierOut : List.of(TODAY.minusDays(1), TODAY)) {
+            Overlap o = notLeft(earlierOut, TODAY, TODAY.plusDays(3));
+
+            assertTaken(o.earlier(), o.shared(), TODAY.minusDays(5), TODAY.plusDays(2), takenSentence(o.shared(), TODAY, "Moves In"));
+        }
+    }
+
+    /** The first of the added nights somebody else has: not the day their part began, if that is before them. */
+    @Test
+    void theDateIsTheFirstAddedNightSomebodyElseHas() {
+        Overlap longOverdue = notLeft(TODAY.minusDays(3), TODAY.minusDays(1), TODAY.plusDays(3));
+        assertTaken(longOverdue.earlier(), longOverdue.shared(), TODAY.minusDays(5), TODAY.plusDays(1),
+                takenSentence(longOverdue.shared(), TODAY.minusDays(1), "Moves In"));
+
+        Room room = room();
+        Booking staying = booking(room, true, "Stays", TODAY, TODAY.plusDays(1));
+        booking(room, true, "Later", TODAY.plusDays(5), TODAY.plusDays(6));
+        booking(room, true, "Next", TODAY.plusDays(2), TODAY.plusDays(4));
+        assertTaken(staying, room, TODAY, TODAY.plusDays(7), takenSentence(room, TODAY.plusDays(2), "Next"));
+    }
+
+    @Test
+    void anExtensionIntoFreeNights_orAnotherRoom_isNotToldToRelocate() {
+        Room room = room();
+        Booking staying = booking(room, true, "Stays", TODAY, TODAY.plusDays(1));
+        booking(room, true, "Next", TODAY.plusDays(3), TODAY.plusDays(4));
+        BookingScheduleInput free = new BookingScheduleInput(TODAY.toString(), TODAY.plusDays(3).toString()).roomUnitId(room.unit().getId());
+        assertThat(bookingService.quoteSchedule(staying.getId(), free).getAvailable()).isTrue();
+        assertThat(bookingService.quoteSchedule(staying.getId(), free).getRelocateFirst()).isNull();
+
+        // Choosing a room that is taken: the room checks' own sentence, with nothing to relocate for.
+        RoomUnitEntity taken = unitOf(room.type());
+        Booking holder = booking(new Room(room.type(), taken), true, "Holder", TODAY, TODAY.plusDays(5));
+        assertThat(holder.getId()).isNotNull();
+        BookingScheduleQuote other = bookingService.quoteSchedule(
+                staying.getId(), new BookingScheduleInput(TODAY.toString(), TODAY.plusDays(3).toString()).roomUnitId(taken.getId()));
+        assertThat(other.getReason().get()).isEqualTo("Room " + taken.getLabel() + " is already booked for an overlapping stay");
+        assertThat(other.getRelocateFirst()).isNull();
+    }
+
+    /** The way the sentence points: move them (a manager, for a day already past), then extend. */
+    @Test
+    void afterRelocatingAsTheSentenceSays_theExtensionGoesThrough() {
+        Overlap o = notLeft(TODAY.minusDays(1), TODAY, TODAY.plusDays(3));
+        RoomUnitEntity spare = unitOf(o.shared().type());
+
+        bookingService.relocate(o.earlier().getId(),
+                new RelocationInput(TODAY.minusDays(2).toString(), o.shared().type().getId()).roomUnitId(spare.getId()));
+        Booking extended = bookingService.updateSchedule(o.earlier().getId(),
+                new BookingScheduleInput(TODAY.minusDays(5).toString(), TODAY.plusDays(2).toString()).roomUnitId(spare.getId()));
+
+        assertThat(extended.getCheckOut()).isEqualTo(TODAY.plusDays(2).toString());
         assertNotHeld(o);
     }
 

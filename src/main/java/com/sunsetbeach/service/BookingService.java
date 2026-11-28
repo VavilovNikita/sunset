@@ -77,6 +77,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -870,7 +871,7 @@ public class BookingService {
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
         String oldRoomUnitId =
                 bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")).getRoomUnitId();
-        String awaited = roomAwaitingDeparture(bookingId);
+        String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingEntity saved;
         try {
@@ -885,14 +886,14 @@ public class BookingService {
         RoomEntity room = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity oldUnit = findRoomUnit(oldRoomUnitId);
         RoomUnitEntity newUnit = findRoomUnit(saved.getRoomUnitId());
-        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, awaited, LocalDate.now(clock));
+        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock));
         auditLogService.record(
                 AuditAction.BOOKING_ROOM_ASSIGNED,
                 AuditEntityType.BOOKING,
                 saved.getId(),
                 "Room " + (oldUnit != null ? oldUnit.getLabel() : "unassigned") + " → "
                         + (newUnit != null ? newUnit.getLabel() : "unassigned") + " for " + saved.getGuestName() + " (" + room.getName()
-                        + ")" + (markedDirty != null ? "; " + markedDirty.getLabel() + " marked dirty" : ""));
+                        + ")" + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -907,7 +908,7 @@ public class BookingService {
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
         BookingSegmentEntity before = segmentRepository.findById(segmentId).orElseThrow(() -> new NotFoundException("Segment not found"));
         String oldRoomUnitId = before.getRoomUnitId();
-        String awaited = roomAwaitingDeparture(bookingId);
+        String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingWriter.SegmentRoomUnitResult result;
         try {
@@ -926,7 +927,7 @@ public class BookingService {
         RoomEntity bookingRoom = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity oldUnit = findRoomUnit(oldRoomUnitId);
         RoomUnitEntity newUnit = result.unit();
-        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, awaited, LocalDate.now(clock));
+        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock));
         auditLogService.record(
                 AuditAction.BOOKING_SEGMENT_ROOM_CHANGED,
                 AuditEntityType.BOOKING,
@@ -934,7 +935,7 @@ public class BookingService {
                 "Room " + (oldUnit != null ? oldUnit.getLabel() : "unassigned") + " → "
                         + (newUnit != null ? newUnit.getLabel() : "unassigned") + " for one segment of " + saved.getGuestName() + "'s stay ("
                         + segmentRoom.getName() + ", " + DateText.date(result.segment().getCheckIn()) + " to " + DateText.date(result.segment().getCheckOut()) + ")"
-                        + (markedDirty != null ? "; " + markedDirty.getLabel() + " marked dirty" : ""));
+                        + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, bookingRoom, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -950,6 +951,10 @@ public class BookingService {
      * own change must be fetched separately (see the endpoint's own description).
      */
     public Booking swapSegmentRoomUnit(String bookingId, String segmentId, SwapSegmentRoomUnitInput input) {
+        String livedIn = roomTheGuestIsIn(bookingId);
+        String otherLivedIn = segmentRepository.findById(input.getWithSegmentId())
+                .map(other -> roomTheGuestIsIn(other.getBookingId()))
+                .orElse(null);
         BookingWriter.SwapResult result;
         try {
             result = bookingWriter.swapSegmentRoomUnits(bookingId, segmentId, input.getWithSegmentId());
@@ -964,18 +969,21 @@ public class BookingService {
         BookingEntity otherSaved = result.otherBooking();
         RoomUnitEntity newUnit = findRoomUnit(result.segment().getRoomUnitId());
         RoomUnitEntity otherNewUnit = findRoomUnit(result.otherSegment().getRoomUnitId());
+        Set<String> swapped = Set.of(saved.getId(), otherSaved.getId());
+        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock), swapped);
+        RoomUnitEntity otherMarkedDirty = markVacatedRoomDirty(otherSaved, otherLivedIn, LocalDate.now(clock), swapped);
         auditLogService.record(
                 AuditAction.BOOKING_ROOMS_SWAPPED,
                 AuditEntityType.BOOKING,
                 saved.getId(),
                 "Swapped rooms with " + otherSaved.getGuestName() + " in " + result.room().getName() + ": now "
-                        + (newUnit != null ? newUnit.getLabel() : "unassigned"));
+                        + (newUnit != null ? newUnit.getLabel() : "unassigned") + markedDirtyNote(markedDirty));
         auditLogService.record(
                 AuditAction.BOOKING_ROOMS_SWAPPED,
                 AuditEntityType.BOOKING,
                 otherSaved.getId(),
                 "Swapped rooms with " + saved.getGuestName() + " in " + result.room().getName() + ": now "
-                        + (otherNewUnit != null ? otherNewUnit.getLabel() : "unassigned"));
+                        + (otherNewUnit != null ? otherNewUnit.getLabel() : "unassigned") + markedDirtyNote(otherMarkedDirty));
 
         return bookingMapper.toDto(saved, result.room(), newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
@@ -1013,7 +1021,7 @@ public class BookingService {
         String oldRoomUnitId = before.getRoomUnitId();
         // An early departure has its own settlement (the early-departure fee); every other schedule change reprices the stay.
         PaidSnapshot paid = earlyDeparture ? null : paidSnapshot(before);
-        String awaited = roomAwaitingDeparture(bookingId);
+        String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingEntity saved;
         try {
@@ -1062,10 +1070,7 @@ public class BookingService {
         if (spaCancelled > 0) {
             summary.append("; ").append(spaCancelled).append(" spa appointment(s) outside the new stay cancelled");
         }
-        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, awaited, LocalDate.now(clock));
-        if (markedDirty != null) {
-            summary.append("; ").append(markedDirty.getLabel()).append(" marked dirty");
-        }
+        summary.append(markedDirtyNote(markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock))));
         auditLogService.record(AuditAction.BOOKING_SCHEDULE_CHANGED, AuditEntityType.BOOKING, saved.getId(), summary.toString());
 
         return bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
@@ -1087,6 +1092,9 @@ public class BookingService {
 
         BookingWriter.ScheduleQuote quote = bookingWriter.quoteSchedule(bookingId, checkIn, checkOut, roomUnitId);
         BookingScheduleQuote dto = new BookingScheduleQuote(PriceFormat.asDecimalString(quote.totalPrice()), quote.nights(), quote.available(), quote.reason());
+        if (quote.relocateFirst()) {
+            dto.relocateFirst(true);
+        }
         applyPaidImpact(bookingId, quote.totalPrice(), dto::reopensPaid, dto::paidWarning);
         return dto;
     }
@@ -1143,7 +1151,7 @@ public class BookingService {
                         + (result.oldUnitLabel() != null ? " (" + result.oldUnitLabel() + ")" : "") + " to " + result.newRoom().getName()
                         + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + ", effective " + DateText.date(effectiveDate)
                         + (Boolean.TRUE.equals(result.wholeSegment()) ? " (from the first night of the stay segment)" : "") + rate
-                        + (markedDirty != null ? "; " + markedDirty.getLabel() + " marked dirty" : ""));
+                        + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, newRoom, result.newUnit(), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -1255,15 +1263,25 @@ public class BookingService {
     }
 
     /**
-     * The room a guest in the house has just moved out of needs cleaning from that moment, not at
-     * their eventual check-out (which only marks the room of the last night - re-marking the earlier
-     * one then would dirty a room housekeeping had long since cleaned). {@code livedIn} is where they
-     * were before the write ({@link #roomTheGuestIsIn}); nothing is marked if they are still there -
-     * a move planned for a later day, or one whose new room is not picked yet. Only when the move has
-     * already happened or happens today and the guest is {@code CHECKED_IN}.
-     * A room that is already dirty is not touched again. Returns the room marked now, else null.
+     * The room a guest in the house has just left needs cleaning from that moment, not at their
+     * eventual check-out (which only marks the room of the last night - re-marking the earlier one
+     * then would dirty a room housekeeping had long since cleaned). Asked by every write that can
+     * change the room of the part of the stay they are in today: a relocation and its undo, the room
+     * unit of the booking or of a segment, a schedule change, a swap - a corrected wrong assignment
+     * included, since a wrong "dirty" is cheaper to put right than a slept-in room sold as clean.
+     * {@code livedIn} is where they were before the write ({@link #roomTheGuestIsIn}); nothing is
+     * marked if they are still there (a change to a later part of the stay, a move planned for a
+     * later day, one whose new room is not picked yet), for a guest who is not {@code CHECKED_IN},
+     * or while somebody who should have left that room is still in it ({@link
+     * OverstayRule#stillHeldByAnother}). A room that is already dirty is not touched again. Returns
+     * the room marked now, else null.
      */
     private RoomUnitEntity markVacatedRoomDirty(BookingEntity booking, String livedIn, LocalDate effectiveDate) {
+        return markVacatedRoomDirty(booking, livedIn, effectiveDate, Set.of(booking.getId()));
+    }
+
+    /** {@link #markVacatedRoomDirty(BookingEntity, String, LocalDate)} where {@code movers} change rooms together (a swap). */
+    private RoomUnitEntity markVacatedRoomDirty(BookingEntity booking, String livedIn, LocalDate effectiveDate, Set<String> movers) {
         if (livedIn == null || booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN || effectiveDate.isAfter(LocalDate.now(clock))) {
             return null;
         }
@@ -1271,7 +1289,7 @@ public class BookingService {
             return null;
         }
         // Moved out of a room an earlier guest never left (two in one room, resolved by moving this one): still theirs.
-        if (OverstayRule.stillHeldByAnother(overstayRule.inHouseByRoomUnit(), livedIn, booking.getId())) {
+        if (OverstayRule.stillHeldByAnother(overstayRule.inHouseByRoomUnit(), livedIn, movers)) {
             return null;
         }
         RoomUnitEntity left = roomUnitRepository.findById(livedIn).orElse(null);
@@ -1290,15 +1308,8 @@ public class BookingService {
                 : OverstayRule.unitOn(booking, loadSegments(bookingId), LocalDate.now(clock), clock);
     }
 
-    /**
-     * The room a guest is still living in only because their new one is not picked, else null. Picking it is the moment
-     * the move happens - nothing else marks the old room then ({@code VacatedRoomHousekeepingService} left it alone).
-     */
-    private String roomAwaitingDeparture(String bookingId) {
-        BookingEntity booking = bookingRepository.findById(bookingId).orElse(null);
-        return booking != null && OverstayRule.awaitsRoom(booking, loadSegments(bookingId), LocalDate.now(clock))
-                ? roomTheGuestIsIn(bookingId)
-                : null;
+    private static String markedDirtyNote(RoomUnitEntity markedDirty) {
+        return markedDirty != null ? "; " + markedDirty.getLabel() + " marked dirty" : "";
     }
 
     /**
@@ -1348,6 +1359,7 @@ public class BookingService {
     public Booking undoRelocation(String bookingId, RelocationUndoInput input) {
         requireStayNotEnded(bookingId);
         LocalDate splitDate = LocalDate.parse(input.getSplitDate());
+        String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingWriter.RelocationResult result;
         try {
@@ -1361,13 +1373,15 @@ public class BookingService {
 
         BookingEntity saved = result.booking();
         RoomEntity currentRoom = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
+        RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock));
         auditLogService.record(
                 AuditAction.BOOKING_RELOCATION_UNDONE,
                 AuditEntityType.BOOKING,
                 saved.getId(),
                 "Undid relocation for " + saved.getGuestName() + " — discarded move to " + result.oldRoom().getName()
                         + (result.oldUnitLabel() != null ? " (" + result.oldUnitLabel() + ")" : "") + ", back to " + result.newRoom().getName()
-                        + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + " from " + DateText.date(splitDate));
+                        + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + " from " + DateText.date(splitDate)
+                        + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, currentRoom, result.newUnit(), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
