@@ -12,6 +12,7 @@ import com.sunsetbeach.mapper.RoomUnitMapper;
 import com.sunsetbeach.model.BookingCalendarResponse;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.CalendarBooking;
+import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.model.RoomTypeCalendar;
 import com.sunsetbeach.model.RoomTypeDailyAvailability;
 import com.sunsetbeach.model.RoomUnitBlock;
@@ -238,6 +239,9 @@ public class BookingCalendarService {
         }
         if (waiting != null) {
             dto.setWaitingForRoomNight(waiting.night().toString());
+        }
+        if (s.getBooking().getOccupancyStatus() == OccupancyStatus.CHECKED_OUT) {
+            dto.setCheckedOut(true);
         }
         return dto;
     }

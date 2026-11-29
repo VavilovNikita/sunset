@@ -46,6 +46,8 @@ public class CalendarBooking {
 
   private String waitingForRoomNight;
 
+  private Boolean checkedOut;
+
   public CalendarBooking() {
     super();
   }
@@ -294,6 +296,25 @@ public class CalendarBooking {
     this.waitingForRoomNight = waitingForRoomNight;
   }
 
+  public CalendarBooking checkedOut(Boolean checkedOut) {
+    this.checkedOut = checkedOut;
+    return this;
+  }
+
+  /**
+   * `true` when the guest of this booking has checked out: neither its dates nor its room can be changed (409), so the grid offers no move, resize or swap for it. Absent otherwise. 
+   * @return checkedOut
+   */
+  
+  @JsonProperty("checkedOut")
+  public Boolean getCheckedOut() {
+    return checkedOut;
+  }
+
+  public void setCheckedOut(Boolean checkedOut) {
+    this.checkedOut = checkedOut;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -314,12 +335,13 @@ public class CalendarBooking {
         Objects.equals(this.totalPrice, calendarBooking.totalPrice) &&
         Objects.equals(this.segmentCount, calendarBooking.segmentCount) &&
         Objects.equals(this.overstayUntil, calendarBooking.overstayUntil) &&
-        Objects.equals(this.waitingForRoomNight, calendarBooking.waitingForRoomNight);
+        Objects.equals(this.waitingForRoomNight, calendarBooking.waitingForRoomNight) &&
+        Objects.equals(this.checkedOut, calendarBooking.checkedOut);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(segmentId, bookingId, roomId, roomUnitId, guestName, checkIn, checkOut, status, totalPrice, segmentCount, overstayUntil, waitingForRoomNight);
+    return Objects.hash(segmentId, bookingId, roomId, roomUnitId, guestName, checkIn, checkOut, status, totalPrice, segmentCount, overstayUntil, waitingForRoomNight, checkedOut);
   }
 
   @Override
@@ -338,6 +360,7 @@ public class CalendarBooking {
     sb.append("    segmentCount: ").append(toIndentedString(segmentCount)).append("\n");
     sb.append("    overstayUntil: ").append(toIndentedString(overstayUntil)).append("\n");
     sb.append("    waitingForRoomNight: ").append(toIndentedString(waitingForRoomNight)).append("\n");
+    sb.append("    checkedOut: ").append(toIndentedString(checkedOut)).append("\n");
     sb.append("}");
     return sb.toString();
   }

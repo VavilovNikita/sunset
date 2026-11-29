@@ -295,9 +295,7 @@ public class BookingService {
         if (!checkIn.isBefore(checkOut)) {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
-        if (!mayBackdate && checkIn.isBefore(LocalDate.now(clock))) {
-            throw new ForbiddenException("Only a manager can create a booking that starts in the past");
-        }
+        requireMayBackdate(checkIn, mayBackdate, "Only a manager can create a booking that starts in the past");
         requireReasonableLength(checkIn, checkOut);
         // Tentative (NEW) or Confirmed; anything else is not a way a booking starts. Omitted = NEW, as before.
         BookingStatus startStatus = input.getStatus() != null ? input.getStatus() : BookingStatus.NEW;
@@ -873,6 +871,7 @@ public class BookingService {
     public Booking assignRoomUnit(String bookingId, RoomUnitAssignmentInput input) {
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
         BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        requireStayNotEnded(before);
         String oldRoomUnitId = before.getRoomUnitId();
         PaidSnapshot paid = paidSnapshot(before);
         String livedIn = roomTheGuestIsIn(bookingId);
@@ -917,6 +916,7 @@ public class BookingService {
     public Booking assignSegmentRoomUnit(String bookingId, String segmentId, RoomUnitAssignmentInput input) {
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
         BookingSegmentEntity before = segmentRepository.findById(segmentId).orElseThrow(() -> new NotFoundException("Segment not found"));
+        requireStayNotEnded(bookingId);
         String oldRoomUnitId = before.getRoomUnitId();
         PaidSnapshot paid = paidSnapshot(bookingId);
         String livedIn = roomTheGuestIsIn(bookingId);
@@ -979,6 +979,9 @@ public class BookingService {
      * own change must be fetched separately (see the endpoint's own description).
      */
     public Booking swapSegmentRoomUnit(String bookingId, String segmentId, SwapSegmentRoomUnitInput input) {
+        // Both sides of the swap: either one's stay being over leaves its room as it was.
+        requireStayNotEnded(bookingId);
+        segmentRepository.findById(input.getWithSegmentId()).ifPresent(other -> requireStayNotEnded(other.getBookingId()));
         String livedIn = roomTheGuestIsIn(bookingId);
         String otherLivedIn = segmentRepository.findById(input.getWithSegmentId())
                 .map(other -> roomTheGuestIsIn(other.getBookingId()))
@@ -1071,7 +1074,7 @@ public class BookingService {
 
     /** @param mayBackdate whether the caller may relocate from a past date - it words the refusal of an extension */
     public Booking updateSchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, boolean mayBackdate) {
-        return applySchedule(bookingId, input, earlyDeparture,
+        return applySchedule(bookingId, input, earlyDeparture, mayBackdate,
                 (checkIn, checkOut, roomUnitId) ->
                         bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate));
     }
@@ -1089,6 +1092,7 @@ public class BookingService {
         BookingWriter.RearrangeResult[] done = new BookingWriter.RearrangeResult[1];
         Booking dto = applySchedule(bookingId,
                 new BookingScheduleInput(input.getCheckIn(), input.getCheckOut()).roomUnitId(input.getRoomUnitId()), false,
+                mayBackdate,
                 (checkIn, checkOut, roomUnitId) -> {
                     done[0] = bookingWriter.rearrangeAndExtend(bookingId, checkIn, checkOut, roomUnitId, steps, mayBackdate);
                     return done[0].schedule();
@@ -1108,7 +1112,8 @@ public class BookingService {
         BookingWriter.ScheduleResult apply(LocalDate checkIn, LocalDate checkOut, String roomUnitId);
     }
 
-    private Booking applySchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, ScheduleWrite write) {
+    private Booking applySchedule(
+            String bookingId, BookingScheduleInput input, boolean earlyDeparture, boolean mayBackdate, ScheduleWrite write) {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
@@ -1118,6 +1123,7 @@ public class BookingService {
 
         BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         requireStayNotEnded(before);
+        requireMayMoveArrival(before, checkIn, mayBackdate);
         LocalDate oldCheckIn = before.getCheckIn();
         LocalDate oldCheckOut = before.getCheckOut();
         String oldRoomUnitId = before.getRoomUnitId();
@@ -1204,6 +1210,8 @@ public class BookingService {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
+        requireMayMoveArrival(
+                bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), checkIn, mayBackdate);
 
         BookingWriter.ScheduleQuote quote = bookingWriter.quoteSchedule(bookingId, checkIn, checkOut, roomUnitId, false, mayBackdate);
         BookingScheduleQuote dto = new BookingScheduleQuote(PriceFormat.asDecimalString(quote.totalPrice()), quote.nights(), quote.available(), quote.reason());
@@ -1382,6 +1390,27 @@ public class BookingService {
         } else if (delta.signum() < 0) {
             reopens.accept(false);
             warning.accept("The room stays paid; the price is lower, so the guest will have a credit of " + PriceFormat.baht(delta.negate()) + ".");
+        }
+    }
+
+    /**
+     * Back-entry: an arrival date before today is a manager's call, whether a booking is created with it or its dates are
+     * changed to it.
+     */
+    private void requireMayBackdate(LocalDate arrival, boolean mayBackdate, String refusal) {
+        if (!mayBackdate && arrival.isBefore(LocalDate.now(clock))) {
+            throw new ForbiddenException(refusal);
+        }
+    }
+
+    /**
+     * {@link #requireMayBackdate} for a change of dates: asked only when the arrival changes, so a stay already under way
+     * is extended or shortened as before. Nights a guest in the house has stayed are nobody's to take off, a manager's
+     * included, so that change is left to the writer's own 409.
+     */
+    private void requireMayMoveArrival(BookingEntity booking, LocalDate arrival, boolean mayBackdate) {
+        if (!arrival.equals(booking.getCheckIn()) && !bookingWriter.removesStayedNights(booking, arrival)) {
+            requireMayBackdate(arrival, mayBackdate, "Only a manager can move the arrival to a date in the past");
         }
     }
 

@@ -58,3 +58,6 @@ build/
 /BACKEND_ANALYSIS.md
 /POS_DTO_SYNC.md
 /POS_MODULE_PLAN.md
+
+### JVM crash logs ###
+hs_err_pid*.log
