@@ -136,7 +136,15 @@ public class OverstayRule {
     public static boolean isOverdue(BookingEntity booking, LocalDate today) {
         return booking.getStatus() != BookingStatus.CANCELLED
                 && booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN
-                && booking.getCheckOut().isBefore(today);
+                && sleepsPastCheckOut(booking.getCheckOut(), today);
+    }
+
+    /**
+     * Whether a guest in the house who leaves on {@code checkOut} sleeps tonight although no night of the stay says so.
+     * Not on the departure day: that night is free to sell.
+     */
+    public static boolean sleepsPastCheckOut(LocalDate checkOut, LocalDate today) {
+        return checkOut.isBefore(today);
     }
 
     /** Days past {@code checkOut} for an overdue guest, {@code 0} for everyone else. */

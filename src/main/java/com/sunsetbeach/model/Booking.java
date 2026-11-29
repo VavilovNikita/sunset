@@ -141,6 +141,8 @@ public class Booking {
 
   private String warning;
 
+  private String roomMoveNote;
+
   public Booking() {
     super();
   }
@@ -1061,6 +1063,25 @@ public class Booking {
     this.warning = warning;
   }
 
+  public Booking roomMoveNote(String roomMoveNote) {
+    this.roomMoveNote = roomMoveNote;
+    return this;
+  }
+
+  /**
+   * Only on the response to `PUT /bookings/{id}/room-unit` and `PUT /bookings/{id}/segments/{segmentId}/room-unit`, when the change was made as a move from today: \"Moved from today; earlier nights stay in Room 5\". Ready to show as it is. Never stored. 
+   * @return roomMoveNote
+   */
+  
+  @JsonProperty("roomMoveNote")
+  public String getRoomMoveNote() {
+    return roomMoveNote;
+  }
+
+  public void setRoomMoveNote(String roomMoveNote) {
+    this.roomMoveNote = roomMoveNote;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -1115,7 +1136,8 @@ public class Booking {
         Objects.equals(this.roomOccupant, booking.roomOccupant) &&
         Objects.equals(this.createdAt, booking.createdAt) &&
         Objects.equals(this.updatedAt, booking.updatedAt) &&
-        Objects.equals(this.warning, booking.warning);
+        Objects.equals(this.warning, booking.warning) &&
+        Objects.equals(this.roomMoveNote, booking.roomMoveNote);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -1124,7 +1146,7 @@ public class Booking {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomId, room, roomUnitId, roomUnit, guestName, guestEmail, guestPhone, guestId, guest, checkIn, checkOut, totalPrice, earlyDepartureFee, balanceDue, owes, status, channel, purpose, adults, children, paymentNote, hashCodeNullable(notes), occupancyStatus, stayStatus, settlement, creditBalance, checkedInAt, checkedOutAt, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(bookedAt), externalReference, externalChannel, cancellationReason, segments, currentSegmentId, checkInRoomNeeded, roomSegmentId, pendingRoomMove, roomStillHeld, checkInClosedReason, roomOccupant, createdAt, updatedAt, warning);
+    return Objects.hash(id, roomId, room, roomUnitId, roomUnit, guestName, guestEmail, guestPhone, guestId, guest, checkIn, checkOut, totalPrice, earlyDepartureFee, balanceDue, owes, status, channel, purpose, adults, children, paymentNote, hashCodeNullable(notes), occupancyStatus, stayStatus, settlement, creditBalance, checkedInAt, checkedOutAt, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(bookedAt), externalReference, externalChannel, cancellationReason, segments, currentSegmentId, checkInRoomNeeded, roomSegmentId, pendingRoomMove, roomStillHeld, checkInClosedReason, roomOccupant, createdAt, updatedAt, warning, roomMoveNote);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -1184,6 +1206,7 @@ public class Booking {
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");
     sb.append("    warning: ").append(toIndentedString(warning)).append("\n");
+    sb.append("    roomMoveNote: ").append(toIndentedString(roomMoveNote)).append("\n");
     sb.append("}");
     return sb.toString();
   }

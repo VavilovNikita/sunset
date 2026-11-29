@@ -869,20 +869,27 @@ public class BookingService {
      */
     public Booking assignRoomUnit(String bookingId, RoomUnitAssignmentInput input) {
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
-        String oldRoomUnitId =
-                bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")).getRoomUnitId();
+        BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        String oldRoomUnitId = before.getRoomUnitId();
+        PaidSnapshot paid = paidSnapshot(before);
         String livedIn = roomTheGuestIsIn(bookingId);
 
-        BookingEntity saved;
+        BookingWriter.SegmentRoomUnitResult result;
         try {
-            saved = roomUnitId == null ? bookingWriter.unassignRoomUnit(bookingId) : bookingWriter.assignRoomUnit(bookingId, roomUnitId);
+            result = roomUnitId == null
+                    ? bookingWriter.unassignRoomUnit(bookingId)
+                    : bookingWriter.assignRoomUnit(bookingId, roomUnitId);
         } catch (DataAccessException | TransactionSystemException e) {
             if (isSerializationFailure(e)) {
                 throw new ConflictException("Someone just assigned this room — please try again.");
             }
             throw e;
         }
+        if (result.movedFromToday() != null) {
+            return movedFromToday(result, paid);
+        }
 
+        BookingEntity saved = result.booking();
         RoomEntity room = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity oldUnit = findRoomUnit(oldRoomUnitId);
         RoomUnitEntity newUnit = findRoomUnit(saved.getRoomUnitId());
@@ -893,7 +900,7 @@ public class BookingService {
                 saved.getId(),
                 "Room " + (oldUnit != null ? oldUnit.getLabel() : "unassigned") + " → "
                         + (newUnit != null ? newUnit.getLabel() : "unassigned") + " for " + saved.getGuestName() + " (" + room.getName()
-                        + ")" + markedDirtyNote(markedDirty));
+                        + ")" + earlierNightsNote(result) + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -908,6 +915,7 @@ public class BookingService {
         String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
         BookingSegmentEntity before = segmentRepository.findById(segmentId).orElseThrow(() -> new NotFoundException("Segment not found"));
         String oldRoomUnitId = before.getRoomUnitId();
+        PaidSnapshot paid = paidSnapshot(bookingId);
         String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingWriter.SegmentRoomUnitResult result;
@@ -920,6 +928,9 @@ public class BookingService {
                 throw new ConflictException("Someone just assigned this room — please try again.");
             }
             throw e;
+        }
+        if (result.movedFromToday() != null) {
+            return movedFromToday(result, paid);
         }
 
         BookingEntity saved = result.booking();
@@ -935,8 +946,27 @@ public class BookingService {
                 "Room " + (oldUnit != null ? oldUnit.getLabel() : "unassigned") + " → "
                         + (newUnit != null ? newUnit.getLabel() : "unassigned") + " for one segment of " + saved.getGuestName() + "'s stay ("
                         + segmentRoom.getName() + ", " + DateText.date(result.segment().getCheckIn()) + " to " + DateText.date(result.segment().getCheckOut()) + ")"
-                        + markedDirtyNote(markedDirty));
+                        + earlierNightsNote(result) + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, bookingRoom, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+    }
+
+    /**
+     * The Room unit field of a guest in the house with nights behind them, which {@link BookingWriter} made a relocation
+     * from today: recorded exactly as one ({@link #recordRelocation}), and the screen told where the earlier nights are.
+     */
+    private Booking movedFromToday(BookingWriter.SegmentRoomUnitResult result, PaidSnapshot paid) {
+        Booking dto = recordRelocation(result.movedFromToday(), paid, result.stayedInUnitId(), LocalDate.now(clock));
+        RoomUnitEntity stayedIn = findRoomUnit(result.stayedInUnitId());
+        return dto.roomMoveNote("Moved from today; earlier nights stay in Room " + stayedIn.getLabel());
+    }
+
+    /** For the history, where a change of room took nights already slept with it (a guest due out or past check-out). */
+    private static String earlierNightsNote(BookingWriter.SegmentRoomUnitResult result) {
+        if (!result.earlierNightsFollow()) {
+            return "";
+        }
+        return "; the earlier nights (" + DateText.date(result.segment().getCheckIn()) + " to " + DateText.date(result.segment().getCheckOut())
+                + ") " + (result.unit() != null ? "are now recorded in room " + result.unit().getLabel() : "now have no room recorded");
     }
 
     /**
@@ -1148,7 +1178,11 @@ public class BookingService {
             }
             throw e;
         }
+        return recordRelocation(result, paid, livedIn, effectiveDate);
+    }
 
+    /** Everything that follows a relocation's own write: a reopened payment, the room left behind, the history entry. */
+    private Booking recordRelocation(BookingWriter.RelocationResult result, PaidSnapshot paid, String livedIn, LocalDate effectiveDate) {
         BookingEntity saved = reopenPaidIfPriceChanged(result.booking(), paid, "the guest was moved to another room");
         RoomEntity newRoom = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, effectiveDate);
@@ -1164,7 +1198,8 @@ public class BookingService {
                         + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + ", effective " + DateText.date(effectiveDate)
                         + (Boolean.TRUE.equals(result.wholeSegment()) ? " (from the first night of the stay segment)" : "") + rate
                         + markedDirtyNote(markedDirty));
-        return bookingMapper.toDto(saved, newRoom, result.newUnit(), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+        return bookingMapper.toDto(
+                saved, newRoom, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
     // --- A price change on a booking marked PAID -----------------------------------------------

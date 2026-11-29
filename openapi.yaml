@@ -2457,6 +2457,19 @@ paths:
         endpoint stays as the convenient shorthand for the common never-relocated case, it isn't
         superseded by the sibling existing. `relocate`/`undo-relocation` remain the tools for
         anything that also changes dates.
+
+        **A guest in the house** (`CHECKED_IN`) whose current part of the stay began before today and
+        still has nights from today on is moved from today instead: the same write as
+        `POST /bookings/{id}/relocate` within one room type (`KEEP_RATE`), so the nights already slept
+        stay in the old room, the history says `BOOKING_RELOCATED`, the old room is marked dirty and
+        the response carries `roomMoveNote`. Clearing the room there is a 400 on `roomUnitId`. A part
+        that begins today, a guest not yet checked in, and a guest due out today or past check-out
+        have the room of the whole segment changed; for the last two the history says the earlier
+        nights are now recorded in the new room.
+
+        A guest past check-out sleeps in their room tonight, so a new room must also be free tonight
+        (not blocked, not booked by anybody else): 409 naming the guest it is booked for. The same
+        holds for every other write that changes such a guest's room.
       requestBody:
         required: true
         content:
@@ -2536,6 +2549,10 @@ paths:
         the *same* room type is not a new agreement - the segment's already-frozen nightly rates
         (`BookingSegmentNightlyRate`) are untouched either way, the same "same type, same price"
         guarantee `PUT /bookings/{id}/room-unit` already gives a never-relocated booking.
+
+        A guest in the house is treated as by `PUT /bookings/{id}/room-unit`: a change to today's
+        part that began before today is a move from today (the segment is split, `roomMoveNote`), and
+        a guest past check-out is only given a room that is free tonight.
       requestBody:
         required: true
         content:
@@ -15468,6 +15485,13 @@ components:
             left untouched (refund it and cancel the appointment by hand). Never stored: the
             cancelled-booking warning is read fresh on each `GET /bookings/{id}`, so it goes away on
             its own once the paid appointment is dealt with, and it is absent from lists.
+        roomMoveNote:
+          type: string
+          description: >
+            Only on the response to `PUT /bookings/{id}/room-unit` and
+            `PUT /bookings/{id}/segments/{segmentId}/room-unit`, when the change was made as a move from
+            today: "Moved from today; earlier nights stay in Room 5". Ready to show as it is. Never
+            stored.
 
     BookingCreateInput:
       type: object

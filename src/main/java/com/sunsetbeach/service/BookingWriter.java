@@ -422,34 +422,94 @@ public class BookingWriter {
     /**
      * Assigns a physical room to a booking, guarding the same three things
      * {@code PUT /bookings/{id}/room-unit} promises: same room type, active, free for the whole
-     * stay. Only legal while the booking has exactly one segment - see the class javadoc.
+     * stay. Only legal while the booking has exactly one segment - see the class javadoc. For a guest
+     * in the house with nights already behind them the change is made from today - see {@link #putInRoom}.
      */
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    public BookingEntity assignRoomUnit(String bookingId, String roomUnitId) {
+    public SegmentRoomUnitResult assignRoomUnit(String bookingId, String roomUnitId) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         BookingSegmentEntity segment = requireSoleSegment(bookingId);
         RoomUnitEntity unit = roomUnitRepository.findById(roomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
 
-        failIfUnassignable(lockedOccupantConflict(booking, List.of(segment), segment, unit, segment.getRoomId(), Set.of()));
-        failIfUnassignable(checkUnitAssignable(unit, segment.getRoomId(), segment.getCheckIn(), segment.getCheckOut(), bookingId));
+        return putInRoom(booking, List.of(segment), segment, unit);
+    }
 
+    /**
+     * The one write behind the Room unit field, for the booking and for a named segment. A guest in the house whose
+     * current part began before today and still has nights from today on is <b>moved from today</b> - {@link #relocate}
+     * within the same room type, so the nights already slept stay where they were slept and the price does not change.
+     * Everybody else has the room of the whole segment changed: a guest not yet arrived, a part that begins today (a
+     * wrong assignment put right on the arrival day), and a guest due out today or past check-out, who has no night left
+     * to split off - their earlier nights are then recorded in the new room, which the history says.
+     */
+    private SegmentRoomUnitResult putInRoom(
+            BookingEntity booking, List<BookingSegmentEntity> segments, BookingSegmentEntity segment, RoomUnitEntity unit) {
+        if (changesSleptNights(booking, segments, segment, unit.getId())) {
+            LocalDate today = LocalDate.now(clock);
+            String stayedIn = OverstayRule.unitOn(booking, segments, today, clock);
+            RelocationResult moved =
+                    relocate(booking.getId(), today, segment.getRoomId(), unit.getId(), RelocationRateMode.KEEP_RATE, false);
+            return new SegmentRoomUnitResult(moved.booking(), segment, unit, false, moved, stayedIn);
+        }
+        failIfUnassignable(lockedOccupantConflict(
+                booking, segments, segment, unit, segment.getRoomId(), booking.getCheckOut(), Set.of(), Set.of()));
+        failIfUnassignable(checkUnitAssignable(unit, segment.getRoomId(), segment.getCheckIn(), segment.getCheckOut(), booking.getId()));
+
+        boolean earlierNightsFollow = earlierNightsFollow(booking, segments, segment, unit.getId());
         segment.setRoomUnitId(unit.getId());
         segmentRepository.saveAndFlush(segment);
-        syncBookingFromSegments(booking, List.of(segment));
-        return bookingRepository.saveAndFlush(booking);
+        syncBookingFromSegments(booking, segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId()));
+        return new SegmentRoomUnitResult(bookingRepository.saveAndFlush(booking), segment, unit, earlierNightsFollow, null, null);
+    }
+
+    /**
+     * Whether giving {@code segment} the room {@code newUnitId} (null: none) would rewrite where a guest in the house
+     * has already slept, although it still has nights from today on that can be changed instead. Not when the new room is
+     * the one they are in: recording them there rewrites nothing.
+     */
+    private boolean changesSleptNights(
+            BookingEntity booking, List<BookingSegmentEntity> segments, BookingSegmentEntity segment, String newUnitId) {
+        LocalDate today = LocalDate.now(clock);
+        if (booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN
+                || !segment.getCheckIn().isBefore(today)
+                || !segment.getCheckOut().isAfter(today)
+                || Objects.equals(segment.getRoomUnitId(), newUnitId)) {
+            return false;
+        }
+        String livedIn = OverstayRule.unitOn(booking, segments, today, clock);
+        return livedIn != null && !livedIn.equals(newUnitId);
+    }
+
+    /** A guest due out today or past check-out has their last part's room changed: nights already slept go with it. */
+    private boolean earlierNightsFollow(
+            BookingEntity booking, List<BookingSegmentEntity> segments, BookingSegmentEntity segment, String newUnitId) {
+        return booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN
+                && isCurrentSegment(segments, segment)
+                && !segment.getCheckOut().isAfter(LocalDate.now(clock))
+                && !Objects.equals(segment.getRoomUnitId(), newUnitId);
     }
 
     /** SERIALIZABLE for a guest in the house, whom clearing a room can send back to an earlier one - see {@link #requireGuestStillHasARoom}. */
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    public BookingEntity unassignRoomUnit(String bookingId) {
+    public SegmentRoomUnitResult unassignRoomUnit(String bookingId) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
-        BookingSegmentEntity segment = requireSoleSegment(bookingId);
-        String livedIn = OverstayRule.unitOn(booking, List.of(segment), LocalDate.now(clock), clock);
+        return takeRoomOff(booking, requireSoleSegment(bookingId));
+    }
+
+    /** Clearing the Room unit field. Refused where it would take the room off nights a guest in the house has slept. */
+    private SegmentRoomUnitResult takeRoomOff(BookingEntity booking, BookingSegmentEntity segment) {
+        List<BookingSegmentEntity> before = segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId());
+        if (changesSleptNights(booking, before, segment, null)) {
+            throw ValidationException.field("roomUnitId", GUEST_NEEDS_A_ROOM);
+        }
+        String livedIn = OverstayRule.unitOn(booking, before, LocalDate.now(clock), clock);
+        boolean earlierNightsFollow = earlierNightsFollow(booking, before, segment, null);
         segment.setRoomUnitId(null);
         segmentRepository.saveAndFlush(segment);
-        requireGuestStillHasARoom(booking, livedIn, List.of(segment));
-        syncBookingFromSegments(booking, List.of(segment));
-        return bookingRepository.saveAndFlush(booking);
+        List<BookingSegmentEntity> after = segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId());
+        requireGuestStillHasARoom(booking, livedIn, after);
+        syncBookingFromSegments(booking, after);
+        return new SegmentRoomUnitResult(bookingRepository.saveAndFlush(booking), segment, null, earlierNightsFollow, null, null);
     }
 
     /**
@@ -458,7 +518,8 @@ public class BookingWriter {
      * javadoc). Same three checks (room type, active, free for this segment's own dates) and the
      * same SERIALIZABLE race-safety, just addressed at a segment by id instead of implicitly "the
      * sole segment," so this works on any segment of any booking regardless of how many segments
-     * it has. Never touches dates, segment boundaries, or any other segment's own row, and never
+     * it has. Never touches dates or any other segment's own row - except for a guest in the house
+     * with nights already behind them in this part, which {@link #putInRoom} splits at today - and never
      * reprices: moving between two units of the *same* room type is not a new agreement - the
      * segment's already-frozen nightly rates are untouched, the same "same type, same price"
      * guarantee {@link #assignRoomUnit} already gives.
@@ -469,36 +530,29 @@ public class BookingWriter {
         BookingSegmentEntity segment = requireSegmentOnBooking(bookingId, segmentId);
         RoomUnitEntity unit = roomUnitRepository.findById(roomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
 
-        failIfUnassignable(lockedOccupantConflict(
-                booking, segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId), segment, unit, segment.getRoomId(), Set.of()));
-        failIfUnassignable(checkUnitAssignable(unit, segment.getRoomId(), segment.getCheckIn(), segment.getCheckOut(), bookingId));
-
-        segment.setRoomUnitId(unit.getId());
-        segmentRepository.saveAndFlush(segment);
-        List<BookingSegmentEntity> allSegments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
-        syncBookingFromSegments(booking, allSegments);
-        BookingEntity saved = bookingRepository.saveAndFlush(booking);
-        return new SegmentRoomUnitResult(saved, segment, unit);
+        return putInRoom(booking, segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId), segment, unit);
     }
 
     /** SERIALIZABLE for the same reason as {@link #unassignRoomUnit}. */
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public SegmentRoomUnitResult unassignSegmentRoomUnit(String bookingId, String segmentId) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
-        BookingSegmentEntity segment = requireSegmentOnBooking(bookingId, segmentId);
-        String livedIn = OverstayRule.unitOn(
-                booking, segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId), LocalDate.now(clock), clock);
-        segment.setRoomUnitId(null);
-        segmentRepository.saveAndFlush(segment);
-        List<BookingSegmentEntity> allSegments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
-        requireGuestStillHasARoom(booking, livedIn, allSegments);
-        syncBookingFromSegments(booking, allSegments);
-        BookingEntity saved = bookingRepository.saveAndFlush(booking);
-        return new SegmentRoomUnitResult(saved, segment, null);
+        return takeRoomOff(booking, requireSegmentOnBooking(bookingId, segmentId));
     }
 
-    /** Result of {@link #reassignSegmentRoomUnit}/{@link #unassignSegmentRoomUnit} - the saved booking, the segment that was actually changed, and its new unit (null when unassigning). */
-    public record SegmentRoomUnitResult(BookingEntity booking, BookingSegmentEntity segment, RoomUnitEntity unit) {
+    /**
+     * Result of the Room unit writes - the saved booking, the segment that was asked about, and its new unit (null when
+     * unassigning). {@code earlierNightsFollow}: nights already slept are now recorded under the new room.
+     * {@code movedFromToday}: the change was made as a relocation from today (then non-null), the guest having stayed in
+     * {@code stayedInUnitId} until now.
+     */
+    public record SegmentRoomUnitResult(
+            BookingEntity booking,
+            BookingSegmentEntity segment,
+            RoomUnitEntity unit,
+            boolean earlierNightsFollow,
+            RelocationResult movedFromToday,
+            String stayedInUnitId) {
     }
 
     /**
@@ -562,8 +616,10 @@ public class BookingWriter {
         if (isCurrentSegment(theirSegments, other)) {
             vacating.add(otherBooking.getId());
         }
-        failIfUnassignable(lockedOccupantConflict(booking, ownSegments, segment, segmentsNewUnit, room.getId(), vacating));
-        failIfUnassignable(lockedOccupantConflict(otherBooking, theirSegments, other, othersNewUnit, room.getId(), vacating));
+        failIfUnassignable(lockedOccupantConflict(
+                booking, ownSegments, segment, segmentsNewUnit, room.getId(), booking.getCheckOut(), vacating, excluded));
+        failIfUnassignable(lockedOccupantConflict(
+                otherBooking, theirSegments, other, othersNewUnit, room.getId(), otherBooking.getCheckOut(), vacating, excluded));
         failIfUnassignable(
                 checkUnitAssignableExcludingSegments(segmentsNewUnit, room.getId(), segment.getCheckIn(), segment.getCheckOut(), excluded));
         failIfUnassignable(
@@ -653,7 +709,8 @@ public class BookingWriter {
         String livedIn = OverstayRule.unitOn(booking, segments, LocalDate.now(clock), clock);
         if (roomUnitId != null) {
             RoomUnitEntity unit = roomUnitRepository.findById(roomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
-            failIfUnassignable(lockedOccupantConflict(booking, segments, segment, unit, room.getId(), Set.of()));
+            failIfUnassignable(
+                    lockedOccupantConflict(booking, segments, segment, unit, room.getId(), newCheckOut, Set.of(), Set.of()));
             failIfUnassignable(checkUnitAssignable(unit, room.getId(), segCheckIn, segCheckOut, bookingId));
             segment.setRoomUnitId(unit.getId());
         } else {
@@ -761,7 +818,8 @@ public class BookingWriter {
         }
         if (roomUnitId != null) {
             RoomUnitEntity unit = roomUnitRepository.findById(roomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
-            UnitConflict conflict = occupantConflict(booking, segments, segment, unit, room.getId(), Set.of());
+            UnitConflict conflict =
+                    occupantConflict(booking, segments, segment, unit, room.getId(), newCheckOut, Set.of(), Set.of());
             if (conflict == null) {
                 conflict = checkUnitAssignable(unit, room.getId(), segCheckIn, segCheckOut, bookingId);
             }
@@ -933,7 +991,8 @@ public class BookingWriter {
         }
         return roomUnitRepository.findByRoomIdAndIsActiveTrue(segment.getRoomId()).stream()
                 .filter(unit -> !unit.getId().equals(segment.getRoomUnitId()))
-                .anyMatch(unit -> occupantConflict(booking, segments, segment, unit, segment.getRoomId(), Set.of()) == null
+                .anyMatch(unit -> occupantConflict(
+                                booking, segments, segment, unit, segment.getRoomId(), newCheckOut, Set.of(), Set.of()) == null
                         && checkUnitAssignable(unit, segment.getRoomId(), segment.getCheckIn(), newCheckOut, booking.getId()) == null);
     }
 
@@ -1114,7 +1173,8 @@ public class BookingWriter {
             newUnit = roomUnitRepository.findById(newRoomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
             // A move planned for a later night moves nobody yet: whoever is in that room today will have left.
             if (!effectiveDate.isAfter(LocalDate.now(clock))) {
-                failIfUnassignable(lockedOccupantConflict(booking, segments, target, newUnit, newRoom.getId(), Set.of()));
+                failIfUnassignable(lockedOccupantConflict(
+                        booking, segments, target, newUnit, newRoom.getId(), booking.getCheckOut(), Set.of(), Set.of()));
             }
             failIfUnassignable(checkUnitAssignable(newUnit, newRoom.getId(), effectiveDate, oldCheckOut, bookingId));
         }
@@ -1242,7 +1302,8 @@ public class BookingWriter {
             BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
             UnitConflict conflict = effectiveDate.isAfter(LocalDate.now(clock))
                     ? null
-                    : occupantConflict(booking, segments, target, unit, plan.newRoom().getId(), Set.of());
+                    : occupantConflict(
+                            booking, segments, target, unit, plan.newRoom().getId(), booking.getCheckOut(), Set.of(), Set.of());
             if (conflict == null) {
                 conflict = checkUnitAssignable(unit, plan.newRoom().getId(), effectiveDate, target.getCheckOut(), bookingId);
             }
@@ -1317,7 +1378,8 @@ public class BookingWriter {
         if (before.getRoomUnitId() != null) {
             RoomUnitEntity unit = roomUnitRepository.findById(before.getRoomUnitId()).orElseThrow(() -> new NotFoundException("Room unit not found"));
             // Undoing the move a guest in the house is living in puts them back into the earlier room now.
-            failIfUnassignable(lockedOccupantConflict(booking, segments, after, unit, room.getId(), Set.of()));
+            failIfUnassignable(lockedOccupantConflict(
+                    booking, segments, after, unit, room.getId(), booking.getCheckOut(), Set.of(), Set.of()));
             failIfUnassignable(checkUnitAssignable(unit, room.getId(), splitDate, mergedCheckOut, bookingId));
         }
 
@@ -1522,10 +1584,14 @@ public class BookingWriter {
      * and by their quotes. The availability checks beside it do not see it: someone due out today holds no night from
      * today on, and an overdue guest being re-roomed is checked only against nights already past.
      *
+     * <p>And a guest past check-out is not put into a room somebody else has tonight ({@link #soldTonightConflict}):
+     * they sleep there tonight although no night of theirs says so. {@code leaves} is the stay's departure as this write
+     * leaves it.
+     *
      * <p>Null when this changes nothing about who is where: the booking is not {@code CHECKED_IN}, {@code moved} is not
-     * the segment the stay is in today, {@code target} is the room they are already in, or nobody else is there. A unit
-     * of another type or an inactive one is left to {@link #checkUnitBasics}. {@code vacating} are the bookings leaving
-     * their room in the same write (the two sides of a swap).
+     * the segment the stay is in today, {@code target} is the room they are already in, or the room is free for them. A
+     * unit of another type or an inactive one is left to {@link #checkUnitBasics}. {@code vacating} are the bookings
+     * leaving their room in the same write, {@code leavingSegmentIds} the segments leaving theirs (a swap).
      */
     private UnitConflict occupantConflict(
             BookingEntity booking,
@@ -1533,15 +1599,47 @@ public class BookingWriter {
             BookingSegmentEntity moved,
             RoomUnitEntity target,
             String targetRoomId,
-            Set<String> vacating) {
+            LocalDate leaves,
+            Set<String> vacating,
+            Set<String> leavingSegmentIds) {
         if (!movesNow(booking, segments, moved, target, targetRoomId)) {
             return null;
         }
         Set<String> except = new HashSet<>(vacating);
         except.add(booking.getId());
-        return OverstayRule.guestInExcept(overstayRule.inHouseByRoomUnit(), target.getId(), except)
-                .map(other -> new UnitConflict(
-                        OverstayRule.occupiedMessage(target.getLabel(), other, "Check them out first, or choose another room."), false))
+        Optional<OverstayRule.InHouseGuest> occupant =
+                OverstayRule.guestInExcept(overstayRule.inHouseByRoomUnit(), target.getId(), except);
+        if (occupant.isPresent()) {
+            return new UnitConflict(
+                    OverstayRule.occupiedMessage(target.getLabel(), occupant.get(), "Check them out first, or choose another room."), false);
+        }
+        return OverstayRule.sleepsPastCheckOut(leaves, LocalDate.now(clock))
+                ? soldTonightConflict(booking, target, leavingSegmentIds, "Choose another room.")
+                : null;
+    }
+
+    /**
+     * For a guest who will sleep in {@code target} tonight with no night of their stay holding it - past check-out, or
+     * sent back to an earlier room: the room has to be free tonight, as any assignment of a night requires, and the
+     * refusal names who it is booked for. A guest due out today is never asked: that night is free to sell.
+     */
+    private UnitConflict soldTonightConflict(
+            BookingEntity booking, RoomUnitEntity target, Set<String> leavingSegmentIds, String whatToDo) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate tomorrow = today.plusDays(1);
+        UnitConflict blocked = checkUnitBasics(target, target.getRoomId(), today, tomorrow);
+        if (blocked != null) {
+            return blocked;
+        }
+        return segmentRepository
+                .findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndBookingIdNot(
+                        target.getId(), BookingStatus.CANCELLED, tomorrow, today, booking.getId())
+                .stream()
+                .filter(s -> !leavingSegmentIds.contains(s.getId()))
+                .findFirst()
+                .map(s -> new UnitConflict("Room " + target.getLabel() + " is booked for tonight (" + DateText.date(today) + ") by "
+                        + bookingRepository.findById(s.getBookingId()).map(BookingEntity::getGuestName).orElse("another guest") + ". "
+                        + whatToDo, false))
                 .orElse(null);
     }
 
@@ -1552,12 +1650,14 @@ public class BookingWriter {
             BookingSegmentEntity moved,
             RoomUnitEntity target,
             String targetRoomId,
-            Set<String> vacating) {
+            LocalDate leaves,
+            Set<String> vacating,
+            Set<String> leavingSegmentIds) {
         if (!movesNow(booking, segments, moved, target, targetRoomId)) {
             return null;
         }
         roomUnitRepository.findByIdForUpdate(target.getId());
-        return occupantConflict(booking, segments, moved, target, targetRoomId, vacating);
+        return occupantConflict(booking, segments, moved, target, targetRoomId, leaves, vacating, leavingSegmentIds);
     }
 
     private boolean movesNow(
@@ -1572,7 +1672,7 @@ public class BookingWriter {
     /**
      * A write that took a room off a checked-in guest's stay leaves them in an earlier one ({@link
      * OverstayRule#unitOn}) or is refused: with no room to fall back to they would be nowhere, and a room they fall
-     * back to may meanwhile hold somebody else.
+     * back to may meanwhile hold somebody else, or be booked tonight when they would sleep in it.
      */
     private void requireGuestStillHasARoom(BookingEntity booking, String livedIn, List<BookingSegmentEntity> segmentsAfter) {
         if (booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN) {
@@ -1589,10 +1689,13 @@ public class BookingWriter {
             return;
         }
         RoomUnitEntity back = roomUnitRepository.findByIdForUpdate(now).orElseThrow(() -> new NotFoundException("Room unit not found"));
+        String whatToDo = "Without a new room this guest would be back in it - choose another room instead.";
         OverstayRule.guestInExcept(overstayRule.inHouseByRoomUnit(), now, Set.of(booking.getId())).ifPresent(other -> {
-            throw new ConflictException(OverstayRule.occupiedMessage(
-                    back.getLabel(), other, "Without a new room this guest would be back in it - choose another room instead."));
+            throw new ConflictException(OverstayRule.occupiedMessage(back.getLabel(), other, whatToDo));
         });
+        if (!booking.getCheckOut().equals(LocalDate.now(clock))) {
+            failIfUnassignable(soldTonightConflict(booking, back, Set.of(), whatToDo));
+        }
     }
 
     /** The quote's side of {@link #requireGuestStillHasARoom}: the stay as the change would leave it, on copies that are never saved. */

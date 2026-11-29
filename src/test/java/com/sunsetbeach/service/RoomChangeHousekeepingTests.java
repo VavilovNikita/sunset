@@ -136,7 +136,8 @@ class RoomChangeHousekeepingTests extends AbstractIntegrationTest {
 
         assertThat(housekeeping(old)).isEqualTo(HousekeepingStatus.DIRTY);
         assertThat(housekeeping(next)).isEqualTo(HousekeepingStatus.CLEAN);
-        assertThat(history(guest)).contains("Room " + old.getLabel() + " → " + next.getLabel()).endsWith("; " + old.getLabel() + " marked dirty");
+        // Under way since yesterday, so the field moves them from today: the history says it as a relocation.
+        assertThat(history(guest)).contains("(" + old.getLabel() + ")", "(" + next.getLabel() + ")").endsWith("; " + old.getLabel() + " marked dirty");
     }
 
     /** Due out today and past check-out are still in the house; a room already dirty is not marked again. */
