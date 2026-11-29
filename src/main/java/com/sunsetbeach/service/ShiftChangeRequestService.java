@@ -464,6 +464,39 @@ public class ShiftChangeRequestService {
         return sent;
     }
 
+    // ---- the roster replaced the entry ------------------------------------------------------------------
+
+    /**
+     * Expires the waiting requests on entries that the caller's transaction is about to replace (sick leave), with
+     * the reason an approval would give afterwards: the shift is gone. Same conditional update as every status
+     * change, so a decision taken at the same moment wins or loses cleanly. Call {@link #announceExpired} with the
+     * result once the transaction has committed.
+     */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public List<String> expireForRemovedEntries(java.util.Collection<String> entryIds, String byUserId) {
+        if (entryIds.isEmpty()) {
+            return List.of();
+        }
+        List<String> expired = new ArrayList<>();
+        for (ShiftChangeRequestEntity r : requestRepository.findByRosterEntryIdInAndStatus(entryIds, PENDING)) {
+            if (requestRepository.expire(r.getId(), ShiftRequestExpiry.ENTRY_GONE.name(), byUserId, TimestampFormat.nowUtc(clock)) == 1) {
+                expired.add(r.getId());
+            }
+        }
+        return expired;
+    }
+
+    /** The audit entry, the employee's message and the deciders' rewritten messages for {@link #expireForRemovedEntries}. */
+    public void announceExpired(List<String> requestIds, String byUserId) {
+        if (requestIds.isEmpty()) {
+            return;
+        }
+        UserEntity by = userRepository.findById(byUserId).orElse(null);
+        for (String id : requestIds) {
+            requestRepository.findById(id).ifPresent(r -> afterSettled(r, by, ShiftChangeRequestChannel.ADMIN_UI));
+        }
+    }
+
     // ---- after a status change --------------------------------------------------------------------------
 
     private void afterSettled(ShiftChangeRequestEntity r, UserEntity by, ShiftChangeRequestChannel channel) {

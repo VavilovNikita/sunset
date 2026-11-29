@@ -46,6 +46,8 @@ public class ShiftCodeCreateInput {
 
   private String effectiveFrom;
 
+  private Boolean requiresCertificate;
+
   public ShiftCodeCreateInput() {
     super();
   }
@@ -251,6 +253,25 @@ public class ShiftCodeCreateInput {
     this.effectiveFrom = effectiveFrom;
   }
 
+  public ShiftCodeCreateInput requiresCertificate(Boolean requiresCertificate) {
+    this.requiresCertificate = requiresCertificate;
+    return this;
+  }
+
+  /**
+   * `ABSENCE` codes only (400 otherwise). Omitted: kept from the code's previous version, or false for a new code (and false whenever `kind` is not `ABSENCE`). 
+   * @return requiresCertificate
+   */
+  
+  @JsonProperty("requiresCertificate")
+  public Boolean getRequiresCertificate() {
+    return requiresCertificate;
+  }
+
+  public void setRequiresCertificate(Boolean requiresCertificate) {
+    this.requiresCertificate = requiresCertificate;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -269,7 +290,8 @@ public class ShiftCodeCreateInput {
         equalsNullable(this.endTime2, shiftCodeCreateInput.endTime2) &&
         Objects.equals(this.countsAsWorked, shiftCodeCreateInput.countsAsWorked) &&
         Objects.equals(this.isPaid, shiftCodeCreateInput.isPaid) &&
-        Objects.equals(this.effectiveFrom, shiftCodeCreateInput.effectiveFrom);
+        Objects.equals(this.effectiveFrom, shiftCodeCreateInput.effectiveFrom) &&
+        Objects.equals(this.requiresCertificate, shiftCodeCreateInput.requiresCertificate);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -278,7 +300,7 @@ public class ShiftCodeCreateInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(staffArea, code, kind, hashCodeNullable(startTime1), hashCodeNullable(endTime1), hashCodeNullable(startTime2), hashCodeNullable(endTime2), countsAsWorked, isPaid, effectiveFrom);
+    return Objects.hash(staffArea, code, kind, hashCodeNullable(startTime1), hashCodeNullable(endTime1), hashCodeNullable(startTime2), hashCodeNullable(endTime2), countsAsWorked, isPaid, effectiveFrom, requiresCertificate);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -302,6 +324,7 @@ public class ShiftCodeCreateInput {
     sb.append("    countsAsWorked: ").append(toIndentedString(countsAsWorked)).append("\n");
     sb.append("    isPaid: ").append(toIndentedString(isPaid)).append("\n");
     sb.append("    effectiveFrom: ").append(toIndentedString(effectiveFrom)).append("\n");
+    sb.append("    requiresCertificate: ").append(toIndentedString(requiresCertificate)).append("\n");
     sb.append("}");
     return sb.toString();
   }

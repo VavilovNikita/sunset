@@ -426,6 +426,14 @@ public class SecurityConfig {
                         // employees and the attendance summary: whoever decides shift requests must see the data they
                         // decide on. Reads only - every write stays MANAGER+ below. Specific GET matchers first.
                         .requestMatchers(HttpMethod.GET, "/roster", "/roster/employees", "/attendance/summary").access(managerPlusOrHr())
+                        // Sick leave is the HR director's own to record: a period of a medical-certificate code, and
+                        // taking such an entry back. The service refuses every other code for them. Before the
+                        // MANAGER-floor roster rules below.
+                        .requestMatchers(HttpMethod.POST, "/roster/medical-leave").access(managerPlusOrHr())
+                        .requestMatchers(HttpMethod.DELETE, "/roster/entries/*").access(managerPlusOrHr())
+                        // Certificates: MANAGER+ or HR may see that one exists. Who adds, opens or deletes a file is
+                        // decided in MedicalCertificateService (HR and ADMIN; deleting ADMIN only).
+                        .requestMatchers("/medical-certificates", "/medical-certificates/**").access(managerPlusOrHr())
                         // Shift requests (employees' asks to move/remove a shift, filed in the staff bot): reading is
                         // MANAGER+ or HR; deciding, withdrawing and the HR director's leave are ADMIN or HR here, and the
                         // service then asks "are you one of today's deciders" (leave dates and the fallback setting
@@ -440,6 +448,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/shift-codes/*/versions").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/kind").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/display-color").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
+                        .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/requires-certificate").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers("/employee-patterns", "/employee-patterns/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers("/roster/employees", "/roster/generate", "/roster/copy", "/roster/actuals-export").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers("/roster", "/roster/entries", "/roster/entries/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())

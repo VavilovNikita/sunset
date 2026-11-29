@@ -30,6 +30,9 @@ import com.sunsetbeach.model.RosterReassignInput;
 import com.sunsetbeach.model.RosterSwapInput;
 import com.sunsetbeach.model.RosterEmployee;
 import com.sunsetbeach.model.RosterLockInput;
+import com.sunsetbeach.model.RosterMedicalLeaveResult;
+import com.sunsetbeach.model.ShiftCodeRequiresCertificateInput;
+import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.ShiftCode;
 import com.sunsetbeach.model.ShiftCodeCreateInput;
 import com.sunsetbeach.model.ShiftCodeDisplayColorUpdateInput;
@@ -44,6 +47,7 @@ import com.sunsetbeach.security.StaffPrincipal;
 import com.sunsetbeach.service.AttendanceService;
 import com.sunsetbeach.service.EmployeePatternService;
 import com.sunsetbeach.service.EmployeePayRateService;
+import com.sunsetbeach.service.MedicalLeaveService;
 import com.sunsetbeach.service.RosterExportService;
 import com.sunsetbeach.service.RosterGridImportService;
 import com.sunsetbeach.service.RosterImportService;
@@ -73,6 +77,7 @@ public class RosterController implements RosterApi {
     private final EmployeePayRateService employeePayRateService;
     private final RosterImportService rosterImportService;
     private final RosterGridImportService rosterGridImportService;
+    private final MedicalLeaveService medicalLeaveService;
 
     public RosterController(
             ShiftCodeService shiftCodeService,
@@ -83,7 +88,8 @@ public class RosterController implements RosterApi {
             AttendanceService attendanceService,
             EmployeePayRateService employeePayRateService,
             RosterImportService rosterImportService,
-            RosterGridImportService rosterGridImportService) {
+            RosterGridImportService rosterGridImportService,
+            MedicalLeaveService medicalLeaveService) {
         this.shiftCodeService = shiftCodeService;
         this.employeePatternService = employeePatternService;
         this.rosterService = rosterService;
@@ -93,6 +99,7 @@ public class RosterController implements RosterApi {
         this.employeePayRateService = employeePayRateService;
         this.rosterImportService = rosterImportService;
         this.rosterGridImportService = rosterGridImportService;
+        this.medicalLeaveService = medicalLeaveService;
     }
 
     @Override
@@ -162,8 +169,20 @@ public class RosterController implements RosterApi {
 
     @Override
     public ResponseEntity<OkTrue> deleteRosterEntry(String id) {
-        rosterService.deleteEntry(id);
+        rosterService.deleteEntry(id, callerIsManagerPlus());
         return ResponseEntity.ok(new OkTrue(true));
+    }
+
+    @Override
+    public ResponseEntity<RosterMedicalLeaveResult> recordMedicalLeave(
+            String employeeUserId, String fromDate, String toDate, String shiftCodeId, String note, List<MultipartFile> files) {
+        return ResponseEntity.ok(medicalLeaveService.record(
+                employeeUserId, fromDate, toDate, shiftCodeId, note, files, CertificateAccess.ofCaller(), callerId()));
+    }
+
+    @Override
+    public ResponseEntity<ShiftCode> updateShiftCodeRequiresCertificate(String id, ShiftCodeRequiresCertificateInput input) {
+        return ResponseEntity.ok(shiftCodeService.updateRequiresCertificate(id, input.getRequiresCertificate()));
     }
 
     @Override
@@ -292,5 +311,11 @@ public class RosterController implements RosterApi {
 
     private static String callerId() {
         return ((StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();
+    }
+
+    /** The route also admits the HR director to deleting an entry; below MANAGER they may only take back sick leave. */
+    private static boolean callerIsManagerPlus() {
+        Role role = ((StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).role();
+        return role == Role.MANAGER || role == Role.ADMIN;
     }
 }

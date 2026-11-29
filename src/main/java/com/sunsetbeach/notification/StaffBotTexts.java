@@ -37,9 +37,9 @@ final class StaffBotTexts {
                 "ไม่อนุมัติ: คำขอ{what} ตัดสินโดย {by} ตารางงานของคุณไม่เปลี่ยนแปลง{commentLine}",
                 "Отклонено: ваш запрос — {what}. Решение: {by}. График не изменён.{commentLine}");
         add(SHIFT_REQUEST_EXPIRED,
-                "Your request to {what} expired: {why} Nothing was changed.",
-                "คำขอ{what}หมดอายุ: {why} ไม่มีการเปลี่ยนแปลง",
-                "Ваш запрос ({what}) утратил силу: {why} Ничего не изменено.");
+                "Your request to {what} expired: {why} The request was not applied.",
+                "คำขอ{what}หมดอายุ: {why} คำขอไม่ได้ถูกดำเนินการ",
+                "Ваш запрос ({what}) утратил силу: {why} Запрос не выполнен.");
         add(SHIFT_REQUEST_REMINDER,
                 "Still waiting for a decision: {name} asks to {what} (filed {hours} h ago).{reasonLine}{coverageLines}\n{link}",
                 "ยังรอการตัดสินใจ: {name} ขอ{what} (ส่งมาแล้ว {hours} ชม.){reasonLine}{coverageLines}\n{link}",

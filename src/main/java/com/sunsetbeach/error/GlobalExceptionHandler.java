@@ -21,6 +21,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
@@ -110,6 +111,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorMessage> handleBadRequest(Exception ex) {
         String message = ex instanceof MissingServletRequestPartException ? "No files provided" : ex.getMessage();
         return ResponseEntity.badRequest().body(new ErrorMessage(message));
+    }
+
+    /** The servlet container's own multipart limits (application.properties), met before any controller runs. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorMessage> handleUploadTooLarge(MaxUploadSizeExceededException ex) {
+        return ResponseEntity.badRequest().body(new ErrorMessage("That upload is too large: a file can be at most 10 MB"));
     }
 
     /** A body that isn't valid JSON (or has a value of the wrong type or out of range, e.g. an int overflow). */

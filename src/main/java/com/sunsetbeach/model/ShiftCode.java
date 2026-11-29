@@ -63,6 +63,8 @@ public class ShiftCode {
 
   private JsonNullable<@Pattern(regexp = "^#[0-9a-fA-F]{6}$") String> suggestedColor = JsonNullable.<String>undefined();
 
+  private Boolean requiresCertificate;
+
   public ShiftCode() {
     super();
   }
@@ -70,7 +72,7 @@ public class ShiftCode {
   /**
    * Constructor with only required parameters
    */
-  public ShiftCode(String id, String code, Boolean countsAsWorked, Boolean isPaid, String effectiveFrom, Boolean active, String createdByEmail, OffsetDateTime createdAt) {
+  public ShiftCode(String id, String code, Boolean countsAsWorked, Boolean isPaid, String effectiveFrom, Boolean active, String createdByEmail, OffsetDateTime createdAt, Boolean requiresCertificate) {
     this.id = id;
     this.code = code;
     this.countsAsWorked = countsAsWorked;
@@ -79,6 +81,7 @@ public class ShiftCode {
     this.active = active;
     this.createdByEmail = createdByEmail;
     this.createdAt = createdAt;
+    this.requiresCertificate = requiresCertificate;
   }
 
   public ShiftCode id(String id) {
@@ -404,6 +407,25 @@ public class ShiftCode {
     this.suggestedColor = suggestedColor;
   }
 
+  public ShiftCode requiresCertificate(Boolean requiresCertificate) {
+    this.requiresCertificate = requiresCertificate;
+    return this;
+  }
+
+  /**
+   * A day with this code is sick leave that a medical certificate is expected for (`MC`). Only an `ABSENCE` code can have it. A classification like `kind`, changed in place by `PATCH /shift-codes/{id}/requires-certificate`. A missing certificate is never a block. 
+   * @return requiresCertificate
+   */
+  @NotNull 
+  @JsonProperty("requiresCertificate")
+  public Boolean getRequiresCertificate() {
+    return requiresCertificate;
+  }
+
+  public void setRequiresCertificate(Boolean requiresCertificate) {
+    this.requiresCertificate = requiresCertificate;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -429,7 +451,8 @@ public class ShiftCode {
         equalsNullable(this.kind, shiftCode.kind) &&
         equalsNullable(this.suggestedKind, shiftCode.suggestedKind) &&
         equalsNullable(this.displayColor, shiftCode.displayColor) &&
-        equalsNullable(this.suggestedColor, shiftCode.suggestedColor);
+        equalsNullable(this.suggestedColor, shiftCode.suggestedColor) &&
+        Objects.equals(this.requiresCertificate, shiftCode.requiresCertificate);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -438,7 +461,7 @@ public class ShiftCode {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, hashCodeNullable(staffArea), code, hashCodeNullable(startTime1), hashCodeNullable(endTime1), hashCodeNullable(startTime2), hashCodeNullable(endTime2), countsAsWorked, isPaid, effectiveFrom, active, createdByEmail, createdAt, hashCodeNullable(kind), hashCodeNullable(suggestedKind), hashCodeNullable(displayColor), hashCodeNullable(suggestedColor));
+    return Objects.hash(id, hashCodeNullable(staffArea), code, hashCodeNullable(startTime1), hashCodeNullable(endTime1), hashCodeNullable(startTime2), hashCodeNullable(endTime2), countsAsWorked, isPaid, effectiveFrom, active, createdByEmail, createdAt, hashCodeNullable(kind), hashCodeNullable(suggestedKind), hashCodeNullable(displayColor), hashCodeNullable(suggestedColor), requiresCertificate);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -469,6 +492,7 @@ public class ShiftCode {
     sb.append("    suggestedKind: ").append(toIndentedString(suggestedKind)).append("\n");
     sb.append("    displayColor: ").append(toIndentedString(displayColor)).append("\n");
     sb.append("    suggestedColor: ").append(toIndentedString(suggestedColor)).append("\n");
+    sb.append("    requiresCertificate: ").append(toIndentedString(requiresCertificate)).append("\n");
     sb.append("}");
     return sb.toString();
   }

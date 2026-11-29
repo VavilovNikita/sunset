@@ -48,6 +48,8 @@ public class RosterEntry {
 
   private ShiftChangeRequestType pendingShiftRequestType;
 
+  private String certificateId;
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime createdAt;
 
@@ -262,6 +264,25 @@ public class RosterEntry {
     this.pendingShiftRequestType = pendingShiftRequestType;
   }
 
+  public RosterEntry certificateId(String certificateId) {
+    this.certificateId = certificateId;
+    return this;
+  }
+
+  /**
+   * `GET /roster` only: the medical certificate covering this employee and date (the newest if several), on an entry whose code has `requiresCertificate`; absent (or null) otherwise. 
+   * @return certificateId
+   */
+  
+  @JsonProperty("certificateId")
+  public String getCertificateId() {
+    return certificateId;
+  }
+
+  public void setCertificateId(String certificateId) {
+    this.certificateId = certificateId;
+  }
+
   public RosterEntry createdAt(OffsetDateTime createdAt) {
     this.createdAt = createdAt;
     return this;
@@ -319,6 +340,7 @@ public class RosterEntry {
         Objects.equals(this.locked, rosterEntry.locked) &&
         Objects.equals(this.pendingShiftRequestId, rosterEntry.pendingShiftRequestId) &&
         Objects.equals(this.pendingShiftRequestType, rosterEntry.pendingShiftRequestType) &&
+        Objects.equals(this.certificateId, rosterEntry.certificateId) &&
         Objects.equals(this.createdAt, rosterEntry.createdAt) &&
         Objects.equals(this.updatedAt, rosterEntry.updatedAt);
   }
@@ -329,7 +351,7 @@ public class RosterEntry {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, employeeUserId, employeeName, employeeEmail, date, shiftCode, hashCodeNullable(note), locked, pendingShiftRequestId, pendingShiftRequestType, createdAt, updatedAt);
+    return Objects.hash(id, employeeUserId, employeeName, employeeEmail, date, shiftCode, hashCodeNullable(note), locked, pendingShiftRequestId, pendingShiftRequestType, certificateId, createdAt, updatedAt);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -353,6 +375,7 @@ public class RosterEntry {
     sb.append("    locked: ").append(toIndentedString(locked)).append("\n");
     sb.append("    pendingShiftRequestId: ").append(toIndentedString(pendingShiftRequestId)).append("\n");
     sb.append("    pendingShiftRequestType: ").append(toIndentedString(pendingShiftRequestType)).append("\n");
+    sb.append("    certificateId: ").append(toIndentedString(certificateId)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");
     sb.append("}");

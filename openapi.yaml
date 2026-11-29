@@ -221,6 +221,12 @@ tags:
       (`PATCH /room-units/positions`) and replacing the background image are MANAGER or above;
       viewing is CASHIER or above, same floor as `GET /bookings/today`. Internal only - unlike
       Rooms' image endpoints, nothing here is reachable from the public site.
+  - name: MedicalCertificates
+    description: >
+      Medical (sick leave) certificates kept per employee and period. The route floor is MANAGER or
+      above, or the `HR` job function. What a certificate holds (its files) is health data: only the
+      HR director and administrators may add or open files, and only an administrator may delete.
+      Nothing is ever deleted automatically.
   - name: Roster
     description: >
       The staff work schedule - not `Shifts` (a cash-drawer session) or `Payments` (cross-shift
@@ -9345,6 +9351,52 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /shift-codes/{id}/requires-certificate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateShiftCodeRequiresCertificate
+      tags: [Roster]
+      summary: Say whether this code needs a medical certificate, in place
+      description: >
+        Requires MANAGER or above. Same no-versioning pattern as `PATCH /shift-codes/{id}/kind`:
+        `requiresCertificate` is a classification of what the code is, not an agreed term any
+        `RosterEntry` depends on staying frozen, so this mutates the existing row. Only an `ABSENCE`
+        code may carry it (400 otherwise).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftCodeRequiresCertificateInput"
+      responses:
+        "200":
+          description: The updated shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCode"
+        "400":
+          description: The code's kind is not `ABSENCE`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: No such shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /employee-patterns:
     get:
       operationId: listEmployeePatterns
@@ -9449,7 +9501,9 @@ paths:
         `StaffAreaCoverageRule.minimumWorking` (default 0, meaning no rule set yet, never
         warns). This is a warning, not a block: the roster this endpoint returns can already be
         under-covered, same "the software doesn't get to veto a fact about the world" reasoning
-        `RoomUnitService#createBlock` already documents.
+        `RoomUnitService#createBlock` already documents. Also readable with the `HR` job function. An
+        entry whose code has `requiresCertificate` carries `certificateId` when a medical certificate
+        covers that employee and date.
       parameters:
         - name: year
           in: query
@@ -9594,6 +9648,383 @@ paths:
         "403":
           $ref: "#/components/responses/ForbiddenManagerPlus"
 
+  /roster/medical-leave:
+    post:
+      operationId: recordMedicalLeave
+      tags: [Roster]
+      summary: Record sick leave - make every day of a period a medical-certificate code
+      description: >
+        Requires MANAGER or above, or the `HR` job function. The one roster write the HR director has
+        besides removing such an entry again. Every day from `fromDate` to `toDate` (inclusive, at
+        most 90 days) becomes `shiftCodeId`, a code with `requiresCertificate`: a free day gets an
+        entry; an entry with another code is removed and replaced, **a locked one too** (the history
+        says the lock was overridden); a day already carrying that code is left alone. A waiting
+        shift request on a replaced entry becomes `EXPIRED`. The employee gets the usual "your
+        schedule changed" message. All or nothing.
+
+
+        With files, a `MedicalCertificate` for the same period is created in the same transaction.
+        Sending files or a note needs the `HR` job function or ADMIN (403 otherwise - a manager
+        records the days only), and a note without a file is refused: it is kept with the
+        certificate. Without files only the days are set; the certificate can be attached later.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [employeeUserId, fromDate, toDate, shiftCodeId]
+              properties:
+                employeeUserId:
+                  type: string
+                fromDate:
+                  type: string
+                  description: "YYYY-MM-DD, a hotel date."
+                toDate:
+                  type: string
+                  description: "YYYY-MM-DD, inclusive."
+                shiftCodeId:
+                  type: string
+                note:
+                  type: string
+                  description: Up to 300 characters, kept with the certificate.
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: 0-5 files, PDF/JPEG/PNG by content, 10 MB each. Repeat the field per file.
+      responses:
+        "200":
+          description: Which days changed, and the certificate if files were sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RosterMedicalLeaveResult"
+        "400":
+          description: >
+            A bad period, a deactivated employee, a retired code or one that doesn't need a
+            certificate, a note without a file, too long a note, more than 5 files, a file over
+            10 MB or not a PDF/JPEG/PNG. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Neither MANAGER or above nor `HR`; or files/a note from someone who is not `HR` or ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such employee or shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The roster changed while this was being saved. Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /medical-certificates:
+    get:
+      operationId: listMedicalCertificates
+      tags: [MedicalCertificates]
+      summary: List certificates, with their files' metadata
+      description: >
+        Requires MANAGER or above, or the `HR` job function. `from`/`to` select the certificates whose
+        period overlaps that range (either may be omitted). Newest first. No file content.
+      parameters:
+        - name: employeeUserId
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+        - name: to
+          in: query
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        "200":
+          description: The matching certificates.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MedicalCertificate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+    post:
+      operationId: createMedicalCertificate
+      tags: [MedicalCertificates]
+      summary: Upload a certificate for a period
+      description: >
+        `HR` job function or ADMIN (a manager without `HR` gets 403). Changes no roster day. 1-5
+        files, PDF, JPEG or PNG decided by their content, 10 MB each. A deactivated employee's
+        certificate can still be filed.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [employeeUserId, fromDate, toDate]
+              properties:
+                employeeUserId:
+                  type: string
+                fromDate:
+                  type: string
+                toDate:
+                  type: string
+                note:
+                  type: string
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "201":
+          description: The new certificate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicalCertificate"
+        "400":
+          description: A bad period or note, no file, more than 5, one over 10 MB or not a PDF/JPEG/PNG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not `HR` or ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /medical-certificates/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateMedicalCertificate
+      tags: [MedicalCertificates]
+      summary: Change a certificate's period or note
+      description: "`HR` job function or ADMIN. Changes no roster day. An omitted field is kept; `note: null` clears it."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MedicalCertificateUpdateInput"
+      responses:
+        "200":
+          description: The certificate as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicalCertificate"
+        "400":
+          description: A bad period or note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not `HR` or ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      operationId: deleteMedicalCertificate
+      tags: [MedicalCertificates]
+      summary: Delete a certificate and its files
+      description: >
+        ADMIN only - certificates are kept; this removes a mistaken upload. The files are removed from
+        disk; the audit log keeps that the certificate existed. Roster days are not touched.
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkTrue"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /medical-certificates/{id}/files:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: addMedicalCertificateFiles
+      tags: [MedicalCertificates]
+      summary: Add files to a certificate
+      description: "`HR` job function or ADMIN. 1-5 files per upload, the same rules as when it was created."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        "201":
+          description: The certificate with all its files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicalCertificate"
+        "400":
+          description: No file, more than 5, one over 10 MB or not a PDF/JPEG/PNG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not `HR` or ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /medical-certificates/{id}/files/{fileId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: fileId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: downloadMedicalCertificateFile
+      tags: [MedicalCertificates]
+      summary: Download one file of a certificate
+      description: >
+        `HR` job function or ADMIN (a manager gets 403: managers see that a certificate exists, not
+        its content). Sent as an attachment under its original name, with `Cache-Control: no-store`
+        and `X-Content-Type-Options: nosniff`. Every download is written to the audit log. Never
+        served under `/uploads/**`.
+      responses:
+        "200":
+          description: The file, with the content type found in it at upload.
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not `HR` or ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such certificate or file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      operationId: deleteMedicalCertificateFile
+      tags: [MedicalCertificates]
+      summary: Delete one file of a certificate
+      description: "ADMIN only. The only file of a certificate cannot be deleted by itself (409): delete the certificate."
+      responses:
+        "200":
+          description: The certificate with the files left.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MedicalCertificate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Not ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such certificate or file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: It is the certificate's only file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /roster/entries:
     post:
       operationId: createRosterEntry
@@ -9645,7 +10076,11 @@ paths:
       operationId: deleteRosterEntry
       tags: [Roster]
       summary: Remove an entry (turn the day back into a day off)
-      description: Requires MANAGER or above. Refused on a `locked` entry - unlock it first.
+      description: >
+        Requires MANAGER or above. The `HR` job function may call it too, **only for an entry whose
+        code has `requiresCertificate`** (undoing a sick day recorded by mistake; 403 for any other
+        entry). Refused on a `locked` entry - unlock it first. A medical certificate covering the
+        day is not touched.
       responses:
         "200":
           description: Removed.
@@ -18667,6 +19102,14 @@ components:
         - HR_VACATION_CHANGED
         - STAFF_EVE_REMINDER_CHANGED
         - STAFF_THERAPIST_MORNING_CHANGED
+        - SHIFT_CODE_CERTIFICATE_CHANGED
+        - ROSTER_MEDICAL_LEAVE_RECORDED
+        - MEDICAL_CERTIFICATE_CREATED
+        - MEDICAL_CERTIFICATE_FILES_ADDED
+        - MEDICAL_CERTIFICATE_UPDATED
+        - MEDICAL_CERTIFICATE_DELETED
+        - MEDICAL_CERTIFICATE_FILE_DELETED
+        - MEDICAL_CERTIFICATE_FILE_DOWNLOADED
 
     AuditEntityType:
       type: string
@@ -18680,7 +19123,7 @@ components:
         (`entityType=Booking` 400s while `entityType=BOOKING` works), which is exactly the
         asymmetry every other enum in this API avoids by keeping its JSON value identical to its
         Java constant name.
-      enum: [BOOKING, ROOM, ORDER, SHIFT, USER, ROOM_UNIT, PROPERTY_MAP, PRINT_JOB, MAINTENANCE_TASK, TABLE, SPA_APPOINTMENT, GUEST, SPA_MAP, SHIFT_CODE, ROSTER_ENTRY, STAFF_AREA_COVERAGE_RULE, ATTENDANCE_PUNCH, EMPLOYEE_PAY_RATE, ATTENDANCE_DEVICE, MENU_ITEM, PAYMENT, SETTINGS, NIGHT_AUDIT, LEDGER_ENTRY, LEDGER_ACCOUNT, SITEMINDER_ROOM_TYPE_MAPPING, RESTAURANT_MAP, GYM_DEVICE, GYM_RESERVATION, GYM_HALL_SETTINGS, LIGHTING_DEVICE, SHIFT_CHANGE_REQUEST]
+      enum: [BOOKING, ROOM, ORDER, SHIFT, USER, ROOM_UNIT, PROPERTY_MAP, PRINT_JOB, MAINTENANCE_TASK, TABLE, SPA_APPOINTMENT, GUEST, SPA_MAP, SHIFT_CODE, ROSTER_ENTRY, STAFF_AREA_COVERAGE_RULE, ATTENDANCE_PUNCH, EMPLOYEE_PAY_RATE, ATTENDANCE_DEVICE, MENU_ITEM, PAYMENT, SETTINGS, NIGHT_AUDIT, LEDGER_ENTRY, LEDGER_ACCOUNT, SITEMINDER_ROOM_TYPE_MAPPING, RESTAURANT_MAP, GYM_DEVICE, GYM_RESERVATION, GYM_HALL_SETTINGS, LIGHTING_DEVICE, SHIFT_CHANGE_REQUEST, MEDICAL_CERTIFICATE]
 
     AuditLogEntry:
       type: object
@@ -19003,7 +19446,7 @@ components:
         colour only when a cell's text is "9" (ignore fill everywhere else) and translate yellow
         to `"9"`, light blue to `"9S"` - and reject, not guess, a "9" cell whose fill matches
         neither known colour. A wrongly-guessed shift is a person turning up at the wrong hour.
-      required: [id, code, countsAsWorked, isPaid, effectiveFrom, active, createdByEmail, createdAt]
+      required: [id, code, countsAsWorked, isPaid, effectiveFrom, active, createdByEmail, createdAt, requiresCertificate]
       properties:
         id:
           type: string
@@ -19083,6 +19526,20 @@ components:
             accountant's own yellow/light-blue distinction for the two "9" shifts - see this
             schema's own description) if one exists yet; every other code gets no suggestion here,
             since nothing else was ever told apart by cell colour in the source spreadsheet.
+        requiresCertificate:
+          type: boolean
+          description: >
+            A day with this code is sick leave that a medical certificate is expected for (`MC`).
+            Only an `ABSENCE` code can have it. A classification like `kind`, changed in place by
+            `PATCH /shift-codes/{id}/requires-certificate`. A missing certificate is never a block.
+
+    ShiftCodeRequiresCertificateInput:
+      type: object
+      description: Body of `PATCH /shift-codes/{id}/requires-certificate`.
+      required: [requiresCertificate]
+      properties:
+        requiresCertificate:
+          type: boolean
 
     ShiftCodeDisplayColorUpdateInput:
       type: object
@@ -19139,6 +19596,11 @@ components:
         effectiveFrom:
           type: string
           pattern: '^\d{4}-\d{2}-\d{2}$'
+        requiresCertificate:
+          type: boolean
+          description: >
+            `ABSENCE` codes only (400 otherwise). Omitted: kept from the code's previous version, or
+            false for a new code (and false whenever `kind` is not `ABSENCE`).
 
     ShiftCodeVersionInput:
       type: object
@@ -19180,6 +19642,11 @@ components:
           type: string
           nullable: true
           pattern: '^#[0-9a-fA-F]{6}$'
+        requiresCertificate:
+          type: boolean
+          description: >
+            `ABSENCE` codes only (400 otherwise). Unlike the fields above, omitting it keeps the
+            current value (false whenever `kind` is not `ABSENCE`).
 
     ShiftCodeKindUpdateInput:
       type: object
@@ -19297,12 +19764,117 @@ components:
           description: The id of a `PENDING` shift request on this entry (at most one); absent when there is none.
         pendingShiftRequestType:
           $ref: "#/components/schemas/ShiftChangeRequestType"
+        certificateId:
+          type: string
+          description: >
+            `GET /roster` only: the medical certificate covering this employee and date (the newest
+            if several), on an entry whose code has `requiresCertificate`; absent (or null) otherwise.
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+
+    MedicalCertificate:
+      type: object
+      description: >
+        A medical certificate kept for one employee and a period of hotel dates (both ends
+        inclusive, at most 90 days). It stands on its own: removing a roster day never removes it,
+        and nothing deletes it automatically.
+      required: [id, employeeUserId, employeeName, fromDate, toDate, uploadedByUserId, uploadedByName, createdAt, files]
+      properties:
+        id:
+          type: string
+        employeeUserId:
+          type: string
+        employeeName:
+          type: string
+        fromDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        toDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        note:
+          type: string
+          x-sensitive: true
+        uploadedByUserId:
+          type: string
+        uploadedByName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/MedicalCertificateFile"
+
+    MedicalCertificateFile:
+      type: object
+      description: One file of a certificate - its metadata only; the content is a separate download.
+      required: [id, originalName, contentType, sizeBytes, uploadedAt]
+      properties:
+        id:
+          type: string
+        originalName:
+          type: string
+          x-sensitive: true
+        contentType:
+          type: string
+          description: "`application/pdf`, `image/jpeg` or `image/png`, found in the file's own bytes."
+        sizeBytes:
+          type: integer
+          format: int64
+        uploadedAt:
+          type: string
+          format: date-time
+
+    MedicalCertificateUpdateInput:
+      type: object
+      description: >
+        Body of `PATCH /medical-certificates/{id}`. An omitted field is kept. `note` is nullable and
+        so left out of `required` (see CLAUDE.md's Code generation section); `null` clears it.
+      properties:
+        fromDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        toDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        note:
+          type: string
+          nullable: true
+          x-sensitive: true
+
+    RosterMedicalLeaveResult:
+      type: object
+      description: What `POST /roster/medical-leave` did, day by day.
+      required: [createdDates, replacedDates, unchangedDates, unlockedDates]
+      properties:
+        createdDates:
+          type: array
+          description: Days that had no entry and have one now.
+          items:
+            type: string
+        replacedDates:
+          type: array
+          description: Days whose entry with another code was replaced.
+          items:
+            type: string
+        unchangedDates:
+          type: array
+          description: Days that already had the code.
+          items:
+            type: string
+        unlockedDates:
+          type: array
+          description: The replaced days whose entry was locked ("do not move").
+          items:
+            type: string
+        certificate:
+          $ref: "#/components/schemas/MedicalCertificate"
 
     RosterEntryCreateInput:
       type: object

@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.NotFoundException;
+import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
@@ -130,6 +131,15 @@ public class ShiftCodeService {
                     + " - edit that code instead (a new version, or the same start date to replace it), or pick a different date");
         }
 
+        // Omitted, the certificate flag is the previous version's: redefining MC's terms must not
+        // quietly stop asking for certificates.
+        List<ShiftCodeEntity> versions = shiftCodeRepository.findByStaffAreaAndCode(input.getStaffArea(), input.getCode());
+        boolean previouslyRequired = versions.stream()
+                .max(Comparator.comparing(ShiftCodeEntity::isActive).thenComparing(ShiftCodeEntity::getEffectiveFrom))
+                .map(ShiftCodeEntity::isRequiresCertificate)
+                .orElse(false);
+        boolean requiresCertificate = requiresCertificate(input.getRequiresCertificate(), input.getKind(), previouslyRequired);
+
         // Retires the current version of this exact (staffArea, code) pair, if one exists - the
         // new row takes over for anything created from here on, every RosterEntry already
         // pointing at the old one keeps meaning what it meant.
@@ -149,6 +159,7 @@ public class ShiftCodeService {
         entity.setCountsAsWorked(input.getCountsAsWorked());
         entity.setPaid(input.getIsPaid());
         entity.setEffectiveFrom(effectiveFrom);
+        entity.setRequiresCertificate(requiresCertificate);
         entity.setCreatedByUserId(actorUserId);
 
         ShiftCodeEntity saved = shiftCodeRepository.saveAndFlush(entity);
@@ -222,6 +233,7 @@ public class ShiftCodeService {
                     + " - a new version can start on that date (replacing it) or later, not before it");
         }
         String before = describeTerms(current);
+        boolean requiresCertificate = requiresCertificate(input.getRequiresCertificate(), input.getKind(), current.isRequiresCertificate());
 
         ShiftCodeEntity target;
         if (current.getEffectiveFrom().isBefore(effectiveFrom)) {
@@ -247,6 +259,7 @@ public class ShiftCodeService {
         target.setCountsAsWorked(input.getCountsAsWorked());
         target.setPaid(input.getIsPaid());
         target.setDisplayColor(input.getDisplayColor().orElse(null));
+        target.setRequiresCertificate(requiresCertificate);
         ShiftCodeEntity saved = shiftCodeRepository.saveAndFlush(target);
 
         List<String> otherVersionIds = shiftCodeRepository.findByStaffAreaAndCode(saved.getStaffArea(), saved.getCode()).stream()
@@ -291,7 +304,48 @@ public class ShiftCodeService {
         String hours = e.getStartTime1() == null ? "no fixed hours"
                 : e.getStartTime1() + "-" + e.getEndTime1() + (e.getStartTime2() != null ? ", " + e.getStartTime2() + "-" + e.getEndTime2() : "");
         return (e.getKind() != null ? e.getKind().getValue() : "kind unset") + ", " + hours
-                + ", " + (e.isCountsAsWorked() ? "worked" : "not worked") + ", " + (e.isPaid() ? "paid" : "unpaid");
+                + ", " + (e.isCountsAsWorked() ? "worked" : "not worked") + ", " + (e.isPaid() ? "paid" : "unpaid")
+                + (e.isRequiresCertificate() ? ", needs a medical certificate" : "");
+    }
+
+    /** The flag a new or edited version gets: what was asked, else what it had - and only ever on an ABSENCE code. */
+    private static boolean requiresCertificate(Boolean asked, ShiftCodeKind kind, boolean before) {
+        if (asked == null) {
+            return before && kind == ShiftCodeKind.ABSENCE;
+        }
+        if (asked) {
+            requireAbsence(kind);
+        }
+        return asked;
+    }
+
+    private static void requireAbsence(ShiftCodeKind kind) {
+        if (kind != ShiftCodeKind.ABSENCE) {
+            throw ValidationException.field("requiresCertificate", "Only an absence code can need a medical certificate");
+        }
+    }
+
+    /**
+     * {@code PATCH /shift-codes/{id}/requires-certificate} - the same in-place exception as {@link #updateKind}:
+     * a classification of what the code is, not a term anyone worked under.
+     */
+    @Transactional
+    public ShiftCode updateRequiresCertificate(String id, boolean requiresCertificate) {
+        ShiftCodeEntity entity = shiftCodeRepository.findById(id).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        if (requiresCertificate) {
+            requireAbsence(entity.getKind());
+        }
+        if (entity.isRequiresCertificate() != requiresCertificate) {
+            entity.setRequiresCertificate(requiresCertificate);
+            shiftCodeRepository.saveAndFlush(entity);
+            auditLogService.record(
+                    AuditAction.SHIFT_CODE_CERTIFICATE_CHANGED,
+                    AuditEntityType.SHIFT_CODE,
+                    entity.getId(),
+                    "Code \"" + entity.getCode() + "\" " + (requiresCertificate ? "now needs" : "no longer needs") + " a medical certificate");
+        }
+        String creatorEmail = userRepository.findById(entity.getCreatedByUserId()).map(UserEntity::getEmail).orElse(null);
+        return toDtoForApi(entity, creatorEmail);
     }
 
     /**
@@ -447,7 +501,7 @@ public class ShiftCodeService {
     static ShiftCode toDto(ShiftCodeEntity e, String createdByEmail) {
         ShiftCode dto = new ShiftCode(
                 e.getId(), e.getCode(), e.isCountsAsWorked(), e.isPaid(), e.getEffectiveFrom().toString(), e.isActive(),
-                createdByEmail, com.sunsetbeach.mapper.TimestampFormat.toUtc(e.getCreatedAt()));
+                createdByEmail, com.sunsetbeach.mapper.TimestampFormat.toUtc(e.getCreatedAt()), e.isRequiresCertificate());
         // Left undefined (not "present but null") when shared - same convention as the interval
         // fields below: JsonNullable.of(null) would mean "explicitly null" (isPresent() true),
         // which is a different JSON shape than omitting the key entirely.

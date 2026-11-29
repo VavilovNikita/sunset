@@ -262,6 +262,9 @@ class PosRoleHierarchyTests {
     private com.sunsetbeach.service.RosterGridImportService rosterGridImportService;
 
     @MockitoBean
+    private com.sunsetbeach.service.MedicalLeaveService medicalLeaveService;
+
+    @MockitoBean
     private com.sunsetbeach.service.RosterExportService rosterExportService;
 
     @MockitoBean
@@ -2355,7 +2358,7 @@ class PosRoleHierarchyTests {
 
     private static com.sunsetbeach.model.ShiftCode sampleShiftCode() {
         com.sunsetbeach.model.ShiftCode dto = new com.sunsetbeach.model.ShiftCode(
-                "code-1", "9", true, true, "2027-01-01", true, "manager@example.com", OffsetDateTime.now());
+                "code-1", "9", true, true, "2027-01-01", true, "manager@example.com", OffsetDateTime.now(), false);
         dto.staffArea(com.sunsetbeach.model.StaffArea.RESTAURANT);
         return dto;
     }

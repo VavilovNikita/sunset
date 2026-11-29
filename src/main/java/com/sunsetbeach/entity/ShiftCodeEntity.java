@@ -63,6 +63,10 @@ public class ShiftCodeEntity {
     // scheme until an admin picks one via PATCH /shift-codes/{id}/display-color.
     private String displayColor;
 
+    // A classification like kind, also changed in place: a day with this code is sick leave a medical
+    // certificate is expected for. ABSENCE codes only (a CHECK constraint, V168).
+    private boolean requiresCertificate;
+
     private String createdByUserId;
 
     @UtcCreationTimestamp
@@ -166,6 +170,14 @@ public class ShiftCodeEntity {
 
     public void setDisplayColor(String displayColor) {
         this.displayColor = displayColor;
+    }
+
+    public boolean isRequiresCertificate() {
+        return requiresCertificate;
+    }
+
+    public void setRequiresCertificate(boolean requiresCertificate) {
+        this.requiresCertificate = requiresCertificate;
     }
 
     public String getCreatedByUserId() {

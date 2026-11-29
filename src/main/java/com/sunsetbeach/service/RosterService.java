@@ -1,10 +1,12 @@
 package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.EmployeePatternEntity;
+import com.sunsetbeach.entity.MedicalCertificateEntity;
 import com.sunsetbeach.entity.RosterEntryEntity;
 import com.sunsetbeach.entity.ShiftCodeEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.BadRequestException;
+import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.model.AuditAction;
@@ -22,6 +24,7 @@ import com.sunsetbeach.model.RosterSwapInput;
 import com.sunsetbeach.model.StaffArea;
 import com.sunsetbeach.repository.AttendancePunchRepository;
 import com.sunsetbeach.repository.EmployeePatternRepository;
+import com.sunsetbeach.repository.MedicalCertificateRepository;
 import com.sunsetbeach.repository.RosterEntryRepository;
 import com.sunsetbeach.repository.ShiftChangeRequestRepository;
 import com.sunsetbeach.repository.ShiftCodeRepository;
@@ -36,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -54,6 +58,7 @@ public class RosterService {
     private final AuditLogService auditLogService;
     private final RosterChangeTracker changeTracker;
     private final ShiftChangeRequestRepository shiftChangeRequestRepository;
+    private final MedicalCertificateRepository medicalCertificateRepository;
 
     public RosterService(
             RosterEntryRepository rosterEntryRepository,
@@ -64,7 +69,8 @@ public class RosterService {
             AttendancePunchRepository attendancePunchRepository,
             AuditLogService auditLogService,
             RosterChangeTracker changeTracker,
-            ShiftChangeRequestRepository shiftChangeRequestRepository) {
+            ShiftChangeRequestRepository shiftChangeRequestRepository,
+            MedicalCertificateRepository medicalCertificateRepository) {
         this.rosterEntryRepository = rosterEntryRepository;
         this.employeePatternRepository = employeePatternRepository;
         this.shiftCodeRepository = shiftCodeRepository;
@@ -74,6 +80,7 @@ public class RosterService {
         this.auditLogService = auditLogService;
         this.changeTracker = changeTracker;
         this.shiftChangeRequestRepository = shiftChangeRequestRepository;
+        this.medicalCertificateRepository = medicalCertificateRepository;
     }
 
     @Transactional(readOnly = true)
@@ -212,13 +219,7 @@ public class RosterService {
             throw new BadRequestException("This employee already has an entry on this date");
         });
 
-        RosterEntryEntity entity = new RosterEntryEntity();
-        entity.setEmployeeUserId(employee.getId());
-        entity.setDate(date);
-        entity.setShiftCodeId(shiftCode.getId());
-        entity.setNote(input.getNote().orElse(null));
-        entity.setCreatedByUserId(actorUserId);
-        RosterEntryEntity saved = rosterEntryRepository.saveAndFlush(entity);
+        RosterEntryEntity saved = insert(employee.getId(), date, shiftCode.getId(), input.getNote().orElse(null), actorUserId);
         changeTracker.record(saved.getEmployeeUserId(), saved.getDate(), null);
 
         auditLogService.record(
@@ -228,15 +229,98 @@ public class RosterService {
         return toDto(saved, employee, shiftCode, null);
     }
 
+    private RosterEntryEntity insert(String employeeUserId, LocalDate date, String shiftCodeId, String note, String actorUserId) {
+        RosterEntryEntity entity = new RosterEntryEntity();
+        entity.setEmployeeUserId(employeeUserId);
+        entity.setDate(date);
+        entity.setShiftCodeId(shiftCodeId);
+        entity.setNote(note);
+        entity.setCreatedByUserId(actorUserId);
+        return rosterEntryRepository.saveAndFlush(entity);
+    }
+
     @Transactional
     public void deleteEntry(String id) {
+        deleteEntry(id, true);
+    }
+
+    /**
+     * @param mayDeleteAny false for the HR director below MANAGER, who may only take back sick leave: an entry
+     *                     whose code needs a medical certificate. A certificate covering the day stays.
+     */
+    @Transactional
+    public void deleteEntry(String id, boolean mayDeleteAny) {
         RosterEntryEntity entity = rosterEntryRepository.findById(id).orElseThrow(() -> new NotFoundException("Entry not found"));
+        ShiftCodeEntity code = shiftCodeRepository.findById(entity.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        if (!mayDeleteAny && !code.isRequiresCertificate()) {
+            throw new ForbiddenException("The HR director can only remove sick leave - an entry whose code needs a medical certificate");
+        }
         if (entity.isLocked()) {
             throw new BadRequestException("This entry is locked");
         }
+        String summary = code.isRequiresCertificate()
+                ? "Removed " + userRepository.findById(entity.getEmployeeUserId()).map(UserEntity::getName).orElse("an employee") + "'s "
+                        + code.getCode() + " on " + DateText.date(entity.getDate())
+                : "Removed a roster entry";
         changeTracker.record(entity.getEmployeeUserId(), entity.getDate(), entity.getShiftCodeId());
         rosterEntryRepository.delete(entity);
-        auditLogService.record(AuditAction.ROSTER_ENTRY_DELETED, AuditEntityType.ROSTER_ENTRY, id, "Removed a roster entry");
+        auditLogService.record(AuditAction.ROSTER_ENTRY_DELETED, AuditEntityType.ROSTER_ENTRY, id, summary);
+    }
+
+    /** What {@link #recordMedicalLeave} did, day by day; {@code unlocked} are the replaced days that were locked. */
+    public record MedicalLeaveDays(List<LocalDate> created, List<LocalDate> replaced, List<LocalDate> unchanged, List<LocalDate> unlocked) {}
+
+    /** The ids of the entries {@link #recordMedicalLeave} is about to replace. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<String> entriesMedicalLeaveReplaces(String employeeUserId, LocalDate from, LocalDate to, ShiftCodeEntity code) {
+        List<RosterEntryEntity> entries = rosterEntryRepository.findByEmployeeUserIdAndDateBetween(employeeUserId, from, to);
+        Map<String, ShiftCodeEntity> codes = resolveShiftCodes(entries);
+        return entries.stream().filter(e -> !isAlready(codes.get(e.getShiftCodeId()), code)).map(RosterEntryEntity::getId).toList();
+    }
+
+    /**
+     * Makes every day of {@code [from, to]} the given certificate code, as the manual gestures would, one by one:
+     * a free day gets an entry, any other entry is removed and replaced, a day already carrying the code is left
+     * as it is. A locked entry is replaced too - illness is a fact, like a room block - and reported as such. The
+     * caller has checked the employee, the code and who is asking, and records the one audit entry for the period.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public MedicalLeaveDays recordMedicalLeave(String employeeUserId, LocalDate from, LocalDate to, String shiftCodeId, String actorUserId) {
+        requireActiveEmployee(userRepository.findById(employeeUserId).orElseThrow(() -> new NotFoundException("Employee not found")));
+        ShiftCodeEntity code = shiftCodeRepository.findById(shiftCodeId).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        List<RosterEntryEntity> entries = rosterEntryRepository.findByEmployeeUserIdAndDateBetween(employeeUserId, from, to);
+        Map<String, ShiftCodeEntity> codes = resolveShiftCodes(entries);
+        Map<LocalDate, RosterEntryEntity> byDate = entries.stream().collect(Collectors.toMap(RosterEntryEntity::getDate, e -> e));
+
+        MedicalLeaveDays days = new MedicalLeaveDays(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            RosterEntryEntity existing = byDate.get(date);
+            if (existing != null && isAlready(codes.get(existing.getShiftCodeId()), code)) {
+                days.unchanged().add(date);
+                continue;
+            }
+            changeTracker.record(employeeUserId, date, existing == null ? null : existing.getShiftCodeId());
+            if (existing == null) {
+                days.created().add(date);
+            } else {
+                days.replaced().add(date);
+                if (existing.isLocked()) {
+                    days.unlocked().add(date);
+                }
+                rosterEntryRepository.delete(existing);
+                // One entry per employee and day: the old one has to be gone before the new one is written.
+                rosterEntryRepository.flush();
+            }
+            insert(employeeUserId, date, code.getId(), null, actorUserId);
+        }
+        return days;
+    }
+
+    /** The same code - this version of it, or another version of the same code that also needs a certificate. */
+    private static boolean isAlready(ShiftCodeEntity existing, ShiftCodeEntity wanted) {
+        return existing != null
+                && (existing.getId().equals(wanted.getId())
+                        || (existing.isRequiresCertificate() && existing.getCode().equals(wanted.getCode())));
     }
 
     /** The drag-to-another-date gesture - same employee, new date. */
@@ -508,8 +592,19 @@ public class RosterService {
                 ? Map.of()
                 : shiftChangeRequestRepository.findByRosterEntryIdInAndStatus(entities.stream().map(RosterEntryEntity::getId).toList(), "PENDING").stream()
                         .collect(Collectors.toMap(com.sunsetbeach.entity.ShiftChangeRequestEntity::getRosterEntryId, r -> r, (a, b) -> a));
+        // The certificates of the month in one query, and only when some entry could have one. Newest first.
+        boolean anyNeedsCertificate = entities.stream().anyMatch(e -> shiftCodes.get(e.getShiftCodeId()).isRequiresCertificate());
+        List<MedicalCertificateEntity> certificates = anyNeedsCertificate
+                ? medicalCertificateRepository.findOverlapping(YearMonth.of(year, month).atDay(1), YearMonth.of(year, month).atEndOfMonth())
+                : List.of();
         List<RosterEntry> entryDtos = entities.stream().map(e -> {
             RosterEntry dto = toDto(e, employees.get(e.getEmployeeUserId()), shiftCodes.get(e.getShiftCodeId()), null);
+            if (shiftCodes.get(e.getShiftCodeId()).isRequiresCertificate()) {
+                certificates.stream()
+                        .filter(c -> c.getEmployeeUserId().equals(e.getEmployeeUserId()) && c.covers(e.getDate()))
+                        .findFirst()
+                        .ifPresent(c -> dto.certificateId(c.getId()));
+            }
             com.sunsetbeach.entity.ShiftChangeRequestEntity pending = pendingByEntry.get(e.getId());
             if (pending != null) {
                 dto.pendingShiftRequestId(pending.getId()).pendingShiftRequestType(com.sunsetbeach.model.ShiftChangeRequestType.fromValue(pending.getType()));

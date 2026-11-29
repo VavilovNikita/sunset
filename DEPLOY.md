@@ -355,7 +355,7 @@ Things that look wrong but are not:
 
 Migration V150 (tables, columns, the settings row) and V151 (audit values) only add things; rolling back to the previous build is safe - the new tables are simply unused, and `HR` in a user's functions is only a label to the old code. The old `CHECK` on `Notification.type` and on `User.jobFunctions` is replaced by a wider one; **an old build cannot read a row holding a new notification type** (nothing reads them but the log page), so after a rollback delete those rows if the log page errors: `DELETE FROM "Notification" WHERE type IN ('SHIFT_REQUEST_NEW','SHIFT_REQUEST_DECIDED','SHIFT_REQUEST_EXPIRED','SHIFT_REQUEST_REMINDER','SHIFT_EVE_REMINDER','ROSTER_CHANGED');`.
 
-## Uploads (room photos, floor plans, maintenance photos)
+## Uploads (room photos, floor plans, maintenance photos, medical certificates)
 
 Everything staff upload - room photos, the property, spa and restaurant plans, maintenance task
 photos - is a file under `/app/uploads` in the backend container; the database only keeps the
@@ -386,6 +386,13 @@ docker compose logs backend | grep "Uploads root"    # the line above, from the 
 
 The Postgres backup (`backup/pg_backup.sh`) does **not** include these files. They have their own
 daily backup, installed next to it - see below.
+
+**Medical certificates** (`/app/uploads/medical-certificates/`) are health data in the same volume: the
+daily archive below holds them with everything else (it archives the whole volume), so keep the archive and
+its off-site copy as private as the database dump, and set `GPG_RECIPIENT` if the copy goes to a cloud.
+They are not reachable under `/uploads/**`. An upload is up to 5 files of 10 MB, so the **host nginx** in
+front of the site needs `client_max_body_size 60m;` (the default is 1 MB and the config here used to say
+20m): add it to the `server` block that serves the site, then `sudo nginx -t && sudo systemctl reload nginx`.
 
 ### Uploads backup: install (once, by hand on the VPS)
 

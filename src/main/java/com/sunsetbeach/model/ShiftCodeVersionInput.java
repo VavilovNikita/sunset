@@ -43,6 +43,8 @@ public class ShiftCodeVersionInput {
 
   private JsonNullable<@Pattern(regexp = "^#[0-9a-fA-F]{6}$") String> displayColor = JsonNullable.<String>undefined();
 
+  private Boolean requiresCertificate;
+
   public ShiftCodeVersionInput() {
     super();
   }
@@ -227,6 +229,25 @@ public class ShiftCodeVersionInput {
     this.displayColor = displayColor;
   }
 
+  public ShiftCodeVersionInput requiresCertificate(Boolean requiresCertificate) {
+    this.requiresCertificate = requiresCertificate;
+    return this;
+  }
+
+  /**
+   * `ABSENCE` codes only (400 otherwise). Unlike the fields above, omitting it keeps the current value (false whenever `kind` is not `ABSENCE`). 
+   * @return requiresCertificate
+   */
+  
+  @JsonProperty("requiresCertificate")
+  public Boolean getRequiresCertificate() {
+    return requiresCertificate;
+  }
+
+  public void setRequiresCertificate(Boolean requiresCertificate) {
+    this.requiresCertificate = requiresCertificate;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -244,7 +265,8 @@ public class ShiftCodeVersionInput {
         equalsNullable(this.endTime2, shiftCodeVersionInput.endTime2) &&
         Objects.equals(this.countsAsWorked, shiftCodeVersionInput.countsAsWorked) &&
         Objects.equals(this.isPaid, shiftCodeVersionInput.isPaid) &&
-        equalsNullable(this.displayColor, shiftCodeVersionInput.displayColor);
+        equalsNullable(this.displayColor, shiftCodeVersionInput.displayColor) &&
+        Objects.equals(this.requiresCertificate, shiftCodeVersionInput.requiresCertificate);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -253,7 +275,7 @@ public class ShiftCodeVersionInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(effectiveFrom, kind, hashCodeNullable(startTime1), hashCodeNullable(endTime1), hashCodeNullable(startTime2), hashCodeNullable(endTime2), countsAsWorked, isPaid, hashCodeNullable(displayColor));
+    return Objects.hash(effectiveFrom, kind, hashCodeNullable(startTime1), hashCodeNullable(endTime1), hashCodeNullable(startTime2), hashCodeNullable(endTime2), countsAsWorked, isPaid, hashCodeNullable(displayColor), requiresCertificate);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -276,6 +298,7 @@ public class ShiftCodeVersionInput {
     sb.append("    countsAsWorked: ").append(toIndentedString(countsAsWorked)).append("\n");
     sb.append("    isPaid: ").append(toIndentedString(isPaid)).append("\n");
     sb.append("    displayColor: ").append(toIndentedString(displayColor)).append("\n");
+    sb.append("    requiresCertificate: ").append(toIndentedString(requiresCertificate)).append("\n");
     sb.append("}");
     return sb.toString();
   }

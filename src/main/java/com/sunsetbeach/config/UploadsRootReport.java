@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Says at every start where uploaded files (room photos, floor plans, spa and restaurant maps,
- * maintenance photos) are read from and written to, as an absolute path, and whether anything is
+ * maintenance photos, medical certificates in {@code medical-certificates/}) are read from and written to, as an absolute path, and whether anything is
  * there. {@code app.uploads.root} defaults to a path relative to the working directory
  * ({@code ./uploads}), so the same code looks in a different place when started from the IDE,
  * from {@code target/} or from the container's {@code /app} - and "the uploads are gone" was
