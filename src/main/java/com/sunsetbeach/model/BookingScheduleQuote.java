@@ -4,6 +4,10 @@ import java.net.URI;
 import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.sunsetbeach.model.BookingExtensionBlocker;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.openapitools.jackson.nullable.JsonNullable;
 import java.time.OffsetDateTime;
 import jakarta.validation.Valid;
@@ -27,6 +31,11 @@ public class BookingScheduleQuote {
   private Boolean available;
 
   private JsonNullable<String> reason = JsonNullable.<String>undefined();
+
+  @Valid
+  private List<@Valid BookingExtensionBlocker> blockers = new ArrayList<>();
+
+  private Boolean canRearrange;
 
   private Boolean relocateFirst;
 
@@ -126,13 +135,59 @@ public class BookingScheduleQuote {
     this.reason = reason;
   }
 
+  public BookingScheduleQuote blockers(List<@Valid BookingExtensionBlocker> blockers) {
+    this.blockers = blockers;
+    return this;
+  }
+
+  public BookingScheduleQuote addBlockersItem(BookingExtensionBlocker blockersItem) {
+    if (this.blockers == null) {
+      this.blockers = new ArrayList<>();
+    }
+    this.blockers.add(blockersItem);
+    return this;
+  }
+
+  /**
+   * A later departure in the room the stay already has, into nights other bookings hold there: one entry per booking in the way, while the room type has space for the added nights. Empty otherwise. 
+   * @return blockers
+   */
+  @Valid 
+  @JsonProperty("blockers")
+  public List<@Valid BookingExtensionBlocker> getBlockers() {
+    return blockers;
+  }
+
+  public void setBlockers(List<@Valid BookingExtensionBlocker> blockers) {
+    this.blockers = blockers;
+  }
+
+  public BookingScheduleQuote canRearrange(Boolean canRearrange) {
+    this.canRearrange = canRearrange;
+    return this;
+  }
+
+  /**
+   * True when every one of `blockers` can be moved or left without a room, so that `POST /bookings/{id}/schedule/rearrange` may be offered (\"Rearrange and extend\"). Absent otherwise. 
+   * @return canRearrange
+   */
+  
+  @JsonProperty("canRearrange")
+  public Boolean getCanRearrange() {
+    return canRearrange;
+  }
+
+  public void setCanRearrange(Boolean canRearrange) {
+    this.canRearrange = canRearrange;
+  }
+
   public BookingScheduleQuote relocateFirst(Boolean relocateFirst) {
     this.relocateFirst = relocateFirst;
     return this;
   }
 
   /**
-   * A later departure in the room the stay already has, into nights another booking holds there: `reason` names who has it, from when, and what to do first, chosen by the server for this caller. True when that is to relocate this guest; a client shows the sentence with a link to relocating this booking. Absent otherwise. 
+   * A later departure in the room the stay already has, into nights other bookings hold there that cannot be rearranged: `reason` names everybody who has it, from when, and what to do first, chosen by the server for this caller. True when that is to relocate this guest; a client shows the sentence with a link to relocating this booking. Absent otherwise. 
    * @return relocateFirst
    */
   
@@ -215,6 +270,8 @@ public class BookingScheduleQuote {
         Objects.equals(this.nights, bookingScheduleQuote.nights) &&
         Objects.equals(this.available, bookingScheduleQuote.available) &&
         Objects.equals(this.reason, bookingScheduleQuote.reason) &&
+        Objects.equals(this.blockers, bookingScheduleQuote.blockers) &&
+        Objects.equals(this.canRearrange, bookingScheduleQuote.canRearrange) &&
         Objects.equals(this.relocateFirst, bookingScheduleQuote.relocateFirst) &&
         Objects.equals(this.roomUnitFirst, bookingScheduleQuote.roomUnitFirst) &&
         Objects.equals(this.reopensPaid, bookingScheduleQuote.reopensPaid) &&
@@ -223,7 +280,7 @@ public class BookingScheduleQuote {
 
   @Override
   public int hashCode() {
-    return Objects.hash(totalPrice, nights, available, reason, relocateFirst, roomUnitFirst, reopensPaid, paidWarning);
+    return Objects.hash(totalPrice, nights, available, reason, blockers, canRearrange, relocateFirst, roomUnitFirst, reopensPaid, paidWarning);
   }
 
   @Override
@@ -234,6 +291,8 @@ public class BookingScheduleQuote {
     sb.append("    nights: ").append(toIndentedString(nights)).append("\n");
     sb.append("    available: ").append(toIndentedString(available)).append("\n");
     sb.append("    reason: ").append(toIndentedString(reason)).append("\n");
+    sb.append("    blockers: ").append(toIndentedString(blockers)).append("\n");
+    sb.append("    canRearrange: ").append(toIndentedString(canRearrange)).append("\n");
     sb.append("    relocateFirst: ").append(toIndentedString(relocateFirst)).append("\n");
     sb.append("    roomUnitFirst: ").append(toIndentedString(roomUnitFirst)).append("\n");
     sb.append("    reopensPaid: ").append(toIndentedString(reopensPaid)).append("\n");

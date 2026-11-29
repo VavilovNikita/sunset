@@ -172,7 +172,7 @@ public interface PublicApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"reason\" : \"reason\", \"totalPrice\" : \"totalPrice\", \"roomUnitFirst\" : true, \"nights\" : 0, \"reopensPaid\" : true, \"paidWarning\" : \"paidWarning\", \"available\" : true, \"relocateFirst\" : true }";
+                    String exampleString = "{ \"reason\" : \"reason\", \"totalPrice\" : \"totalPrice\", \"roomUnitFirst\" : true, \"nights\" : 0, \"reopensPaid\" : true, \"paidWarning\" : \"paidWarning\", \"available\" : true, \"relocateFirst\" : true, \"blockers\" : [ { \"segmentId\" : \"segmentId\", \"action\" : \"MOVE\", \"text\" : \"text\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"roomUnitId\" : \"roomUnitId\" }, { \"segmentId\" : \"segmentId\", \"action\" : \"MOVE\", \"text\" : \"text\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"roomUnitId\" : \"roomUnitId\" } ], \"canRearrange\" : true }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

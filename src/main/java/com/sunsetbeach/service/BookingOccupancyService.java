@@ -14,6 +14,12 @@ import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Booking;
+import java.util.Comparator;
+import java.util.ArrayList;
+import com.sunsetbeach.model.RoomConflictKind;
+import com.sunsetbeach.model.RoomConflict;
+import com.sunsetbeach.model.PendingRoomMove;
+import com.sunsetbeach.model.CheckInRoomNeeded;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.CheckInResult;
 import com.sunsetbeach.model.BookingScheduleInput;
@@ -402,7 +408,87 @@ public class BookingOccupancyService {
                 .stream()
                 .map(b -> toEntry(b, today, inHouseByUnit))
                 .toList();
-        return new TodayBoard(arriving, departing, inHouse);
+        return new TodayBoard(arriving, departing, inHouse).roomConflicts(roomConflicts(arriving, inHouse, inHouseByUnit));
+    }
+
+    /** What needs somebody first; the ordinary turnover, which is only information, last. */
+    private static final List<RoomConflictKind> CONFLICT_ORDER = List.of(
+            RoomConflictKind.OVERSTAY_ARRIVAL,
+            RoomConflictKind.ARRIVAL_ROOM_OCCUPIED,
+            RoomConflictKind.MOVE_ROOM_OCCUPIED,
+            RoomConflictKind.MOVE_WITHOUT_ROOM,
+            RoomConflictKind.ARRIVAL_WITHOUT_ROOM,
+            RoomConflictKind.ARRIVAL_AFTER_DEPARTURE);
+
+    /**
+     * Today's room conflicts, from the facts the entries themselves carry - who is physically in which room
+     * ({@link OverstayRule#inHouseByRoomUnit}), the moves in effect ({@code roomStillHeld}, {@code pendingRoomMove}) and
+     * the arrivals without a room ({@code checkInRoomNeeded}). The one list behind the Today block and the morning
+     * summary; the ones to act on first, an ordinary turnover last and marked informational.
+     */
+    private List<RoomConflict> roomConflicts(
+            List<TodayBoardEntry> arriving, List<TodayBoardEntry> inHouse, Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit) {
+        List<RoomConflict> conflicts = new ArrayList<>();
+        for (TodayBoardEntry entry : arriving) {
+            Booking booking = entry.getBooking();
+            CheckInRoomNeeded needed = booking.getCheckInRoomNeeded();
+            if (needed != null) {
+                conflicts.add(new RoomConflict(RoomConflictKind.ARRIVAL_WITHOUT_ROOM, false,
+                        booking.getGuestName() + " arrives today with no room assigned (" + needed.getRoomName() + ")", booking.getId())
+                        .roomName(needed.getRoomName()));
+                continue;
+            }
+            String unitId = bookingRepository.findById(booking.getId()).map(this::currentRoomUnitId).orElse(null);
+            if (unitId == null) {
+                continue;
+            }
+            OverstayRule.otherGuestIn(inHouseByUnit, unitId, booking.getId()).ifPresent(there -> {
+                String label = unitLabel(unitId);
+                boolean turnover = !there.overdue() && !there.awaitingRoom() && there.dueOutToday();
+                RoomConflictKind kind = there.overdue() ? RoomConflictKind.OVERSTAY_ARRIVAL
+                        : turnover ? RoomConflictKind.ARRIVAL_AFTER_DEPARTURE
+                        : RoomConflictKind.ARRIVAL_ROOM_OCCUPIED;
+                String why = there.overdue() ? "is still there (past check-out)"
+                        : turnover ? "is due out today"
+                        : there.awaitingRoom() ? "is still there (new room not chosen yet)" : "is still checked in there";
+                conflicts.add(new RoomConflict(kind, turnover,
+                        "Room " + label + ": " + booking.getGuestName() + " arrives today, " + there.booking().getGuestName() + " " + why,
+                        there.booking().getId())
+                        .roomLabel(label));
+            });
+        }
+        for (TodayBoardEntry entry : inHouse) {
+            Booking booking = entry.getBooking();
+            RoomStillHeld held = entry.getRoomStillHeld();
+            if (held != null) {
+                String label = bookingRepository.findById(booking.getId()).map(this::currentRoomUnitId).map(this::unitLabel).orElse("");
+                String why = switch (held.getState()) {
+                    case PAST_CHECK_OUT -> "past check-out";
+                    case AWAITING_ROOM -> "waiting for a new room";
+                    case DUE_OUT_TODAY -> "due out today";
+                };
+                conflicts.add(new RoomConflict(RoomConflictKind.MOVE_ROOM_OCCUPIED, false,
+                        "Room " + label + ": " + booking.getGuestName() + " has moved in, " + held.getGuestName() + " is still there (" + why + ")",
+                        held.getBookingId())
+                        .roomLabel(label));
+            }
+            PendingRoomMove pending = entry.getPendingRoomMove();
+            if (pending != null) {
+                String staying = pending.getStayingInRoom();
+                conflicts.add(new RoomConflict(RoomConflictKind.MOVE_WITHOUT_ROOM, false,
+                        booking.getGuestName() + " is moving: the new room is not chosen yet"
+                                + (staying == null ? "" : " (still in Room " + staying + ")"),
+                        booking.getId())
+                        .roomLabel(staying)
+                        .roomName(pending.getRoomName()));
+            }
+        }
+        conflicts.sort(Comparator.<RoomConflict>comparingInt(c -> CONFLICT_ORDER.indexOf(c.getKind())).thenComparing(RoomConflict::getText));
+        return conflicts;
+    }
+
+    private String unitLabel(String unitId) {
+        return roomUnitRepository.findById(unitId).map(RoomUnitEntity::getLabel).orElse("");
     }
 
     /** The guest still in the room an arrival would check into, or null - {@link #checkIn}'s own question. */

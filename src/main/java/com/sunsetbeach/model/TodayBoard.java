@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.sunsetbeach.model.RoomConflict;
 import com.sunsetbeach.model.TodayBoardEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,6 +26,9 @@ import jakarta.annotation.Generated;
 public class TodayBoard {
 
   @Valid
+  private List<@Valid RoomConflict> roomConflicts = new ArrayList<>();
+
+  @Valid
   private List<@Valid TodayBoardEntry> arrivingToday = new ArrayList<>();
 
   @Valid
@@ -44,6 +48,33 @@ public class TodayBoard {
     this.arrivingToday = arrivingToday;
     this.departingToday = departingToday;
     this.inHouse = inHouse;
+  }
+
+  public TodayBoard roomConflicts(List<@Valid RoomConflict> roomConflicts) {
+    this.roomConflicts = roomConflicts;
+    return this;
+  }
+
+  public TodayBoard addRoomConflictsItem(RoomConflict roomConflictsItem) {
+    if (this.roomConflicts == null) {
+      this.roomConflicts = new ArrayList<>();
+    }
+    this.roomConflicts.add(roomConflictsItem);
+    return this;
+  }
+
+  /**
+   * Today's room conflicts, worked out from the same facts the entries carry (who is physically in which room, today's arrivals and moves, arrivals without a room). The ones to act on first, then the informational ones; empty when there are none. 
+   * @return roomConflicts
+   */
+  @Valid 
+  @JsonProperty("roomConflicts")
+  public List<@Valid RoomConflict> getRoomConflicts() {
+    return roomConflicts;
+  }
+
+  public void setRoomConflicts(List<@Valid RoomConflict> roomConflicts) {
+    this.roomConflicts = roomConflicts;
   }
 
   public TodayBoard arrivingToday(List<@Valid TodayBoardEntry> arrivingToday) {
@@ -136,20 +167,22 @@ public class TodayBoard {
       return false;
     }
     TodayBoard todayBoard = (TodayBoard) o;
-    return Objects.equals(this.arrivingToday, todayBoard.arrivingToday) &&
+    return Objects.equals(this.roomConflicts, todayBoard.roomConflicts) &&
+        Objects.equals(this.arrivingToday, todayBoard.arrivingToday) &&
         Objects.equals(this.departingToday, todayBoard.departingToday) &&
         Objects.equals(this.inHouse, todayBoard.inHouse);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(arrivingToday, departingToday, inHouse);
+    return Objects.hash(roomConflicts, arrivingToday, departingToday, inHouse);
   }
 
   @Override
   public String toString() {
     StringBuilder sb = new StringBuilder();
     sb.append("class TodayBoard {\n");
+    sb.append("    roomConflicts: ").append(toIndentedString(roomConflicts)).append("\n");
     sb.append("    arrivingToday: ").append(toIndentedString(arrivingToday)).append("\n");
     sb.append("    departingToday: ").append(toIndentedString(departingToday)).append("\n");
     sb.append("    inHouse: ").append(toIndentedString(inHouse)).append("\n");

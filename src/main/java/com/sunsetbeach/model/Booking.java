@@ -1069,7 +1069,7 @@ public class Booking {
   }
 
   /**
-   * Only on the response to `PUT /bookings/{id}/room-unit` and `PUT /bookings/{id}/segments/{segmentId}/room-unit`, when the change was made as a move from today: \"Moved from today; earlier nights stay in Room 5\". Ready to show as it is. Never stored. 
+   * Only on the response to a room change that was made from today - `PUT /bookings/{id}/room-unit`, `PUT /bookings/{id}/segments/{segmentId}/room-unit`, `PATCH /bookings/{id}/schedule`, `POST /bookings/{id}/schedule/rearrange` and the swap: \"Moved from today; earlier nights stay in Room 5\". Ready to show as it is. Never stored. 
    * @return roomMoveNote
    */
   

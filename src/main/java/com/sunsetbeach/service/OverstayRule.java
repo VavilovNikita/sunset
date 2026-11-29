@@ -420,14 +420,19 @@ public class OverstayRule {
             return holder;
         }
         // The hotel day they came: a part that had ended by then was never slept in (a late arrival).
-        LocalDate arrived = booking.getCheckedInAt() == null
-                ? null
-                : booking.getCheckedInAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDate();
+        LocalDate arrived = arrivalDay(booking, clock);
         return segments.stream()
                 .filter(s -> s.getCheckIn().isBefore(holder.getCheckIn()) && s.getRoomUnitId() != null)
                 .filter(s -> arrived == null || arrived.isBefore(s.getCheckOut()))
                 .max(Comparator.comparing(BookingSegmentEntity::getCheckIn))
                 .orElse(holder);
+    }
+
+    /** The hotel day the guest checked in, null without a check-in time. No night before it was slept here. */
+    public static LocalDate arrivalDay(BookingEntity booking, Clock clock) {
+        return booking.getCheckedInAt() == null
+                ? null
+                : booking.getCheckedInAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDate();
     }
 
     /** A guest in the house whose part of the stay holding {@code today} has no room: someone has to pick it. */

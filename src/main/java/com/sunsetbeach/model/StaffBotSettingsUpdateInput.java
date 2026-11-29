@@ -14,7 +14,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * Body of &#x60;PUT /settings/staff-bot&#x60; - every field of &#x60;StaffBotSettings&#x60; except &#x60;updatedAt&#x60;.
+ * Body of &#x60;PUT /settings/staff-bot&#x60; - every field of &#x60;StaffBotSettings&#x60; except &#x60;updatedAt&#x60;; &#x60;summaryRoomConflicts&#x60; may be omitted (unchanged). 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -105,6 +105,8 @@ public class StaffBotSettingsUpdateInput {
   private Boolean summaryStaff;
 
   private Boolean summaryRequests;
+
+  private Boolean summaryRoomConflicts;
 
   public StaffBotSettingsUpdateInput() {
     super();
@@ -994,6 +996,25 @@ public class StaffBotSettingsUpdateInput {
     this.summaryRequests = summaryRequests;
   }
 
+  public StaffBotSettingsUpdateInput summaryRoomConflicts(Boolean summaryRoomConflicts) {
+    this.summaryRoomConflicts = summaryRoomConflicts;
+    return this;
+  }
+
+  /**
+   * Omitted = unchanged.
+   * @return summaryRoomConflicts
+   */
+  
+  @JsonProperty("summaryRoomConflicts")
+  public Boolean getSummaryRoomConflicts() {
+    return summaryRoomConflicts;
+  }
+
+  public void setSummaryRoomConflicts(Boolean summaryRoomConflicts) {
+    this.summaryRoomConflicts = summaryRoomConflicts;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -1045,12 +1066,13 @@ public class StaffBotSettingsUpdateInput {
         Objects.equals(this.summaryOccupancy, staffBotSettingsUpdateInput.summaryOccupancy) &&
         Objects.equals(this.summaryRooms, staffBotSettingsUpdateInput.summaryRooms) &&
         Objects.equals(this.summaryStaff, staffBotSettingsUpdateInput.summaryStaff) &&
-        Objects.equals(this.summaryRequests, staffBotSettingsUpdateInput.summaryRequests);
+        Objects.equals(this.summaryRequests, staffBotSettingsUpdateInput.summaryRequests) &&
+        Objects.equals(this.summaryRoomConflicts, staffBotSettingsUpdateInput.summaryRoomConflicts);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(myShiftsEnabled, myDayEnabled, myMonthEnabled, myRequestsEnabled, botSettingsEnabled, requestsEnabled, moveRequestsEnabled, deleteRequestsEnabled, requestMinHoursBefore, allowTodayRequests, moveWindowDays, moveMaxDaysAhead, reasonRequired, myShiftsDays, fallbackToAdmin, pendingReminderEnabled, pendingReminderHours, eveReminderEnabled, eveReminderTime, eveReminderDefaultOn, rosterChangeEnabled, rosterChangeHorizonDays, rosterChangeDelayMinutes, engineerTasksEnabled, housekeeperBlocksEnabled, housekeeperBlocksDays, therapistScheduleEnabled, therapistScheduleDays, therapistMorningEnabled, therapistMorningTime, therapistMorningDefaultOn, whoIsOnShiftEnabled, whoIsOnShiftForHr, summaryCommandEnabled, morningSummaryEnabled, morningSummaryTime, summaryArrivals, summaryDepartures, summaryInHouse, summaryOccupancy, summaryRooms, summaryStaff, summaryRequests);
+    return Objects.hash(myShiftsEnabled, myDayEnabled, myMonthEnabled, myRequestsEnabled, botSettingsEnabled, requestsEnabled, moveRequestsEnabled, deleteRequestsEnabled, requestMinHoursBefore, allowTodayRequests, moveWindowDays, moveMaxDaysAhead, reasonRequired, myShiftsDays, fallbackToAdmin, pendingReminderEnabled, pendingReminderHours, eveReminderEnabled, eveReminderTime, eveReminderDefaultOn, rosterChangeEnabled, rosterChangeHorizonDays, rosterChangeDelayMinutes, engineerTasksEnabled, housekeeperBlocksEnabled, housekeeperBlocksDays, therapistScheduleEnabled, therapistScheduleDays, therapistMorningEnabled, therapistMorningTime, therapistMorningDefaultOn, whoIsOnShiftEnabled, whoIsOnShiftForHr, summaryCommandEnabled, morningSummaryEnabled, morningSummaryTime, summaryArrivals, summaryDepartures, summaryInHouse, summaryOccupancy, summaryRooms, summaryStaff, summaryRequests, summaryRoomConflicts);
   }
 
   @Override
@@ -1100,6 +1122,7 @@ public class StaffBotSettingsUpdateInput {
     sb.append("    summaryRooms: ").append(toIndentedString(summaryRooms)).append("\n");
     sb.append("    summaryStaff: ").append(toIndentedString(summaryStaff)).append("\n");
     sb.append("    summaryRequests: ").append(toIndentedString(summaryRequests)).append("\n");
+    sb.append("    summaryRoomConflicts: ").append(toIndentedString(summaryRoomConflicts)).append("\n");
     sb.append("}");
     return sb.toString();
   }

@@ -30,6 +30,9 @@ import com.sunsetbeach.model.BookingGuestLinkInput;
 import com.sunsetbeach.model.BookingPage;
 import com.sunsetbeach.model.BookingPosOrder;
 import com.sunsetbeach.model.BookingPosOrderItem;
+import com.sunsetbeach.model.BookingExtensionBlocker;
+import com.sunsetbeach.model.BookingExtensionBlockerAction;
+import com.sunsetbeach.model.BookingRearrangeInput;
 import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
 import com.sunsetbeach.model.BookingSortField;
@@ -956,17 +959,12 @@ public class BookingService {
      */
     private Booking movedFromToday(BookingWriter.SegmentRoomUnitResult result, PaidSnapshot paid) {
         Booking dto = recordRelocation(result.movedFromToday(), paid, result.stayedInUnitId(), LocalDate.now(clock));
-        RoomUnitEntity stayedIn = findRoomUnit(result.stayedInUnitId());
-        return dto.roomMoveNote("Moved from today; earlier nights stay in Room " + stayedIn.getLabel());
+        return dto.roomMoveNote(movedFromTodayNote(result.stayedInUnitId()));
     }
 
     /** For the history, where a change of room took nights already slept with it (a guest due out or past check-out). */
     private static String earlierNightsNote(BookingWriter.SegmentRoomUnitResult result) {
-        if (!result.earlierNightsFollow()) {
-            return "";
-        }
-        return "; the earlier nights (" + DateText.date(result.segment().getCheckIn()) + " to " + DateText.date(result.segment().getCheckOut())
-                + ") " + (result.unit() != null ? "are now recorded in room " + result.unit().getLabel() : "now have no room recorded");
+        return result.earlierNightsFollow() ? takenAlongNote(result.segment(), result.unit()) : "";
     }
 
     /**
@@ -1002,20 +1000,51 @@ public class BookingService {
         Set<String> swapped = Set.of(saved.getId(), otherSaved.getId());
         RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock), swapped);
         RoomUnitEntity otherMarkedDirty = markVacatedRoomDirty(otherSaved, otherLivedIn, LocalDate.now(clock), swapped);
+        String stayed = nightsNote(result.stayedInUnitId(), result.takenAlong(), newUnit);
+        String otherStayed = nightsNote(result.otherStayedInUnitId(), result.otherTakenAlong(), otherNewUnit);
         auditLogService.record(
                 AuditAction.BOOKING_ROOMS_SWAPPED,
                 AuditEntityType.BOOKING,
                 saved.getId(),
                 "Swapped rooms with " + otherSaved.getGuestName() + " in " + result.room().getName() + ": now "
-                        + (newUnit != null ? newUnit.getLabel() : "unassigned") + markedDirtyNote(markedDirty));
+                        + (newUnit != null ? newUnit.getLabel() : "unassigned") + stayed + markedDirtyNote(markedDirty));
         auditLogService.record(
                 AuditAction.BOOKING_ROOMS_SWAPPED,
                 AuditEntityType.BOOKING,
                 otherSaved.getId(),
                 "Swapped rooms with " + saved.getGuestName() + " in " + result.room().getName() + ": now "
-                        + (otherNewUnit != null ? otherNewUnit.getLabel() : "unassigned") + markedDirtyNote(otherMarkedDirty));
+                        + (otherNewUnit != null ? otherNewUnit.getLabel() : "unassigned") + otherStayed + markedDirtyNote(otherMarkedDirty));
 
-        return bookingMapper.toDto(saved, result.room(), newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+        Booking dto = bookingMapper.toDto(
+                saved, result.room(), findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+        List<String> moved = new ArrayList<>();
+        if (result.stayedInUnitId() != null) {
+            moved.add(movedFromTodayNote(result.stayedInUnitId()));
+        }
+        if (result.otherStayedInUnitId() != null) {
+            moved.add(otherSaved.getGuestName() + ": " + movedFromTodayNote(result.otherStayedInUnitId()));
+        }
+        return moved.isEmpty() ? dto : dto.roomMoveNote(String.join(". ", moved));
+    }
+
+    /** What the screen says when a room change was made from today. */
+    private String movedFromTodayNote(String stayedInUnitId) {
+        RoomUnitEntity stayedIn = findRoomUnit(stayedInUnitId);
+        return "Moved from today; earlier nights stay in Room " + (stayedIn != null ? stayedIn.getLabel() : "?");
+    }
+
+    /** For the history of a change of room: where the nights already slept are recorded now. Empty when none were concerned. */
+    private String nightsNote(String stayedInUnitId, BookingSegmentEntity takenAlong, RoomUnitEntity newUnit) {
+        if (stayedInUnitId != null) {
+            RoomUnitEntity stayedIn = findRoomUnit(stayedInUnitId);
+            return "; moved from today, earlier nights stay in room " + (stayedIn != null ? stayedIn.getLabel() : "?");
+        }
+        return takenAlong == null ? "" : takenAlongNote(takenAlong, newUnit);
+    }
+
+    private static String takenAlongNote(BookingSegmentEntity part, RoomUnitEntity unit) {
+        return "; the earlier nights (" + DateText.date(part.getCheckIn()) + " to " + DateText.date(part.getCheckOut())
+                + ") " + (unit != null ? "are now recorded in room " + unit.getLabel() : "now have no room recorded");
     }
 
     /**
@@ -1042,6 +1071,44 @@ public class BookingService {
 
     /** @param mayBackdate whether the caller may relocate from a past date - it words the refusal of an extension */
     public Booking updateSchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, boolean mayBackdate) {
+        return applySchedule(bookingId, input, earlyDeparture,
+                (checkIn, checkOut, roomUnitId) ->
+                        bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate));
+    }
+
+    /**
+     * {@code POST /bookings/{id}/schedule/rearrange}: the bookings in the way of an extension are moved or left without a
+     * room and the stay extended, in one transaction ({@link BookingWriter#rearrangeAndExtend}); each of them gets its
+     * own history entry.
+     */
+    public Booking rearrangeAndExtend(String bookingId, BookingRearrangeInput input, boolean mayBackdate) {
+        List<BookingWriter.PlannedStep> steps = input.getSteps().stream()
+                .map(s -> new BookingWriter.PlannedStep(
+                        s.getSegmentId(), s.getRoomUnitId().isPresent() ? s.getRoomUnitId().get() : null))
+                .toList();
+        BookingWriter.RearrangeResult[] done = new BookingWriter.RearrangeResult[1];
+        Booking dto = applySchedule(bookingId,
+                new BookingScheduleInput(input.getCheckIn(), input.getCheckOut()).roomUnitId(input.getRoomUnitId()), false,
+                (checkIn, checkOut, roomUnitId) -> {
+                    done[0] = bookingWriter.rearrangeAndExtend(bookingId, checkIn, checkOut, roomUnitId, steps, mayBackdate);
+                    return done[0].schedule();
+                });
+        for (BookingWriter.Blocker moved : done[0].moved()) {
+            auditLogService.record(
+                    AuditAction.BOOKING_ROOM_ASSIGNED,
+                    AuditEntityType.BOOKING,
+                    moved.bookingId(),
+                    "Room " + (moved.moveTo() != null ? "changed to " + moved.moveTo().getLabel() : "unassigned") + " to extend "
+                            + dto.getGuestName() + "'s stay (was " + done[0].fromRoomLabel() + ", for " + moved.guestName() + ")");
+        }
+        return dto;
+    }
+
+    private interface ScheduleWrite {
+        BookingWriter.ScheduleResult apply(LocalDate checkIn, LocalDate checkOut, String roomUnitId);
+    }
+
+    private Booking applySchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, ScheduleWrite write) {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
@@ -1058,9 +1125,9 @@ public class BookingService {
         PaidSnapshot paid = earlyDeparture ? null : paidSnapshot(before);
         String livedIn = roomTheGuestIsIn(bookingId);
 
-        BookingEntity saved;
+        BookingWriter.ScheduleResult result;
         try {
-            saved = bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate);
+            result = write.apply(checkIn, checkOut, roomUnitId);
         } catch (DataAccessException | TransactionSystemException e) {
             if (isSerializationFailure(e)) {
                 throw new ConflictException("Someone just changed this booking's schedule — please try again.");
@@ -1071,7 +1138,7 @@ public class BookingService {
         // A stay extended over nights already charged as overstay turns them into ordinary nights of the booking (priced
         // by the extension): the overstay charge for those dates is voided here, so nothing is counted twice.
         overstayChargeService.reconcile(bookingId);
-        saved = reopenPaidIfPriceChanged(saved, paid, "the stay was changed");
+        BookingEntity saved = reopenPaidIfPriceChanged(result.booking(), paid, "the stay was changed");
 
         RoomEntity room = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity newUnit = findRoomUnit(saved.getRoomUnitId());
@@ -1095,6 +1162,13 @@ public class BookingService {
                     .append(" → ")
                     .append(newUnit != null ? newUnit.getLabel() : "unassigned");
         }
+        if (result.stayedInUnitId() != null) {
+            RoomUnitEntity stayedIn = findRoomUnit(result.stayedInUnitId());
+            summary.append("; room ").append(result.movedTo().getLabel()).append(" from today, earlier nights stay in room ")
+                    .append(stayedIn != null ? stayedIn.getLabel() : "?").append(result.recordedNote());
+        } else if (result.takenAlong() != null) {
+            summary.append(takenAlongNote(result.takenAlong(), result.unit()));
+        }
         // Gym sessions that now fall outside the stay go (one in progress is switched off by the automation).
         int gymCancelled = gymReservations.onStayChanged(saved);
         if (gymCancelled > 0) {
@@ -1108,7 +1182,8 @@ public class BookingService {
         summary.append(markedDirtyNote(markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock))));
         auditLogService.record(AuditAction.BOOKING_SCHEDULE_CHANGED, AuditEntityType.BOOKING, saved.getId(), summary.toString());
 
-        return bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+        Booking dto = bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+        return result.stayedInUnitId() == null ? dto : dto.roomMoveNote(movedFromTodayNote(result.stayedInUnitId()));
     }
 
     /**
@@ -1132,6 +1207,14 @@ public class BookingService {
 
         BookingWriter.ScheduleQuote quote = bookingWriter.quoteSchedule(bookingId, checkIn, checkOut, roomUnitId, false, mayBackdate);
         BookingScheduleQuote dto = new BookingScheduleQuote(PriceFormat.asDecimalString(quote.totalPrice()), quote.nights(), quote.available(), quote.reason());
+        dto.blockers(quote.blockers().stream()
+                .map(b -> new BookingExtensionBlocker(b.bookingId(), b.segmentId(), b.guestName(),
+                        BookingExtensionBlockerAction.fromValue(b.action().name()), b.text())
+                        .roomUnitId(b.moveTo() != null ? b.moveTo().getId() : null))
+                .toList());
+        if (quote.canRearrange()) {
+            dto.canRearrange(true);
+        }
         if (quote.wayOn() == BookingWriter.ExtensionWayOn.RELOCATE) {
             dto.relocateFirst(true);
         } else if (quote.wayOn() == BookingWriter.ExtensionWayOn.ROOM_UNIT) {
@@ -1197,7 +1280,7 @@ public class BookingService {
                         + (result.oldUnitLabel() != null ? " (" + result.oldUnitLabel() + ")" : "") + " to " + result.newRoom().getName()
                         + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + ", effective " + DateText.date(effectiveDate)
                         + (Boolean.TRUE.equals(result.wholeSegment()) ? " (from the first night of the stay segment)" : "") + rate
-                        + markedDirtyNote(markedDirty));
+                        + result.recordedNote() + markedDirtyNote(markedDirty));
         return bookingMapper.toDto(
                 saved, newRoom, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
@@ -1404,8 +1487,16 @@ public class BookingService {
      * the earlier room may no longer be free for the range it is about to re-absorb.
      */
     public Booking undoRelocation(String bookingId, RelocationUndoInput input) {
+        return undoRelocation(bookingId, input, true);
+    }
+
+    /** @param mayBackdate undoing a move from a date in the past takes back what a manager did or the guest lived in - MANAGER+ */
+    public Booking undoRelocation(String bookingId, RelocationUndoInput input, boolean mayBackdate) {
         requireStayNotEnded(bookingId);
         LocalDate splitDate = LocalDate.parse(input.getSplitDate());
+        if (!mayBackdate && splitDate.isBefore(LocalDate.now(clock))) {
+            throw new ForbiddenException("Only a manager can undo a move from a date in the past");
+        }
         String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingWriter.RelocationResult result;

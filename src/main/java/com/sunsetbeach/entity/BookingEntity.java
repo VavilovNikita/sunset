@@ -111,6 +111,9 @@ public class BookingEntity {
 
     private String externalChannel;
 
+    // The room type the channel sold (V165): the booking's own room follows a relocation, this never does.
+    private String externalRoomId;
+
     // UTC, like @UtcCreationTimestamp - SiteMinder's own last-changed time, for skipping stale imports.
     private LocalDateTime externalModifiedAt;
 
@@ -344,6 +347,14 @@ public class BookingEntity {
 
     public void setBookedAt(LocalDateTime bookedAt) {
         this.bookedAt = bookedAt;
+    }
+
+    public String getExternalRoomId() {
+        return externalRoomId;
+    }
+
+    public void setExternalRoomId(String externalRoomId) {
+        this.externalRoomId = externalRoomId;
     }
 
     public String getExternalReference() {

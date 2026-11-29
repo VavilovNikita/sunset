@@ -613,7 +613,10 @@ class PendingRoomMoveTests extends AbstractIntegrationTest {
         Booking staying = booking(room, true, "Stays", TODAY, TODAY.plusDays(1));
         booking(room, true, "Later", TODAY.plusDays(5), TODAY.plusDays(6));
         booking(room, true, "Next", TODAY.plusDays(2), TODAY.plusDays(4));
-        assertTaken(staying, room, TODAY, TODAY.plusDays(7), takenSentence(room, TODAY.plusDays(2), "Next"));
+        // Everybody in the way is named, soonest first.
+        assertTaken(staying, room, TODAY, TODAY.plusDays(7), "Room " + room.unit().getLabel() + " is taken from "
+                + DateText.date(TODAY.plusDays(2)) + " by Next and from " + DateText.date(TODAY.plusDays(5))
+                + " by Later. Move this guest to another room first (Relocate), then extend.");
     }
 
     @Test
@@ -711,7 +714,7 @@ class PendingRoomMoveTests extends AbstractIntegrationTest {
         Booking guest = booking(staying, true, "Stays", TODAY.minusDays(1), TODAY.plusDays(1));
         arrived(guest);
         booking(staying, true, "Next", TODAY.plusDays(2), TODAY.plusDays(4));
-        unitOf(staying.type());
+        // One room of the type, so nobody can be moved out of the way: see RearrangeAndExtendTests for the other case.
         assertCashierTold(guest, staying.unit(), TODAY.plusDays(3), taken(staying, TODAY.plusDays(2), "Next", BY_RELOCATE), true, null);
 
         Room future = room();
@@ -728,7 +731,7 @@ class PendingRoomMoveTests extends AbstractIntegrationTest {
         Booking guest = booking(first, true, "Moved Once", TODAY.minusDays(4), TODAY.minusDays(1));
         guest = bookingService.relocate(guest.getId(),
                 new RelocationInput(TODAY.minusDays(2).toString(), second.type().getId()).roomUnitId(second.unit().getId()));
-        booking(second, true, "Next", TODAY.minusDays(1), TODAY.plusDays(2));
+        arrived(booking(second, true, "Next", TODAY.minusDays(1), TODAY.plusDays(2)));
         arrived(guest);
         RoomUnitEntity spare = unitOf(second.type());
 

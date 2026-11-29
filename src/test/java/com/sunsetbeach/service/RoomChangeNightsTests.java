@@ -426,8 +426,9 @@ class RoomChangeNightsTests extends AbstractIntegrationTest {
 
         Booking moved = bookingService.assignSegmentRoomUnit(guest.getId(), guest.getSegments().get(1).getId(), into(next));
 
+        // The nights since the move were slept in the old room, and are recorded there.
         assertThat(parts(moved)).containsExactly(part(TODAY.minusDays(3), TODAY.minusDays(1), old),
-                part(TODAY.minusDays(1), TODAY, null), part(TODAY, TODAY.plusDays(3), next));
+                part(TODAY.minusDays(1), TODAY, old), part(TODAY, TODAY.plusDays(3), next));
         assertThat(moved.getRoomMoveNote()).isEqualTo("Moved from today; earlier nights stay in Room " + old.getLabel());
         assertThat(moved.getPendingRoomMove()).isNull();
         assertThat(housekeeping(old)).isEqualTo(HousekeepingStatus.DIRTY);

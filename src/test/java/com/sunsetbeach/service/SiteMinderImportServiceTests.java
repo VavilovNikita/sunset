@@ -22,6 +22,8 @@ import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
 import com.sunsetbeach.model.JournalSourceType;
+import com.sunsetbeach.model.RelocationInput;
+import com.sunsetbeach.model.RelocationRateMode;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.RoomUnitAssignmentInput;
 import com.sunsetbeach.model.SiteMinderImportAction;
@@ -308,6 +310,45 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
                 .allSatisfy(e -> assertThat(e.getActorUserId()).isEqualTo("SITEMINDER"))
                 .extracting(AuditLogEntity::getAction)
                 .containsExactlyInAnyOrder(AuditAction.BOOKING_SCHEDULE_CHANGED, AuditAction.BOOKING_REPRICED, AuditAction.BOOKING_STATUS_CHANGED);
+    }
+
+    /**
+     * A move to another type on the stay's first night changes the whole segment in place, so the booking's own type no
+     * longer says what the channel sold. A later change from SiteMinder must still apply; only SiteMinder changing the
+     * type itself is refused.
+     */
+    @Test
+    void afterAnUpgradeOnTheFirstNight_aSiteMinderChangeStillApplies_aTypeChangeBySiteMinderDoesNot() {
+        for (RelocationRateMode mode : List.of(RelocationRateMode.KEEP_RATE, RelocationRateMode.NEW_RATE)) {
+            actAs(siteMinderAuthentication());
+            RoomEntity sold = room(2);
+            RoomEntity upgrade = room(2);
+            String soldName = mapped(sold);
+            String upgradeName = mapped(upgrade);
+            String reference = newReference();
+            String bookingId =
+                    importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, soldName)).getBookingId().orElse(null);
+            actAs(staffAuthentication());
+            bookingService.relocate(bookingId, new RelocationInput("2035-03-10", upgrade.getId()).rateMode(mode));
+            BigDecimal priceAfterUpgrade = bookingRepository.findById(bookingId).orElseThrow().getTotalPrice();
+            actAs(siteMinderAuthentication());
+
+            SiteMinderImportResult result = importService.importReservation(
+                    reservation(reference, SiteMinderReservationStatus.MODIFIED, soldName).checkOut("2035-03-14").modifiedAt(BOOKED_AT.plusDays(2)));
+
+            assertThat(result.getAction()).isEqualTo(SiteMinderImportAction.UPDATED);
+            BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow();
+            assertThat(booking.getCheckOut()).isEqualTo(LocalDate.of(2035, 3, 14));
+            assertThat(booking.getRoomId()).isEqualTo(upgrade.getId());
+            // The stay is the hotel's upgrade now: SiteMinder's total is reported, never written over it.
+            assertThat(booking.getTotalPrice()).isEqualByComparingTo(priceAfterUpgrade.add(new BigDecimal("1000.00")));
+            assertThat(result.getWarnings()).singleElement().asString().contains("moved to another room type", "wasn't changed");
+
+            assertThatThrownBy(() -> importService.importReservation(
+                            reservation(reference, SiteMinderReservationStatus.MODIFIED, upgradeName).modifiedAt(BOOKED_AT.plusDays(3))))
+                    .isInstanceOf(ConflictException.class)
+                    .hasMessageContaining("was made for " + sold.getName());
+        }
     }
 
     /** Staff notes belong to the front desk: a re-poll that changes dates, party size or status never overwrites or clears them. */

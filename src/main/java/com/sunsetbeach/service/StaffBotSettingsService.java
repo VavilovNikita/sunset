@@ -98,6 +98,9 @@ public class StaffBotSettingsService {
         change(changes, "summary block rooms", e.isSummaryRooms(), in.getSummaryRooms());
         change(changes, "summary block staff", e.isSummaryStaff(), in.getSummaryStaff());
         change(changes, "summary block requests", e.isSummaryRequests(), in.getSummaryRequests());
+        // The one field a PUT may leave out: omitted is unchanged.
+        boolean summaryRoomConflicts = in.getSummaryRoomConflicts() != null ? in.getSummaryRoomConflicts() : e.isSummaryRoomConflicts();
+        change(changes, "summary block room conflicts", e.isSummaryRoomConflicts(), summaryRoomConflicts);
         change(changes, "housekeeper blocks days", e.getHousekeeperBlocksDays(), in.getHousekeeperBlocksDays());
         change(changes, "therapist procedures days", e.getTherapistScheduleDays(), in.getTherapistScheduleDays());
         change(changes, "therapist morning time", e.getTherapistMorningTime(), therapistMorningTime);
@@ -146,6 +149,7 @@ public class StaffBotSettingsService {
         e.setSummaryRooms(in.getSummaryRooms());
         e.setSummaryStaff(in.getSummaryStaff());
         e.setSummaryRequests(in.getSummaryRequests());
+        e.setSummaryRoomConflicts(summaryRoomConflicts);
         e.setHousekeeperBlocksDays(in.getHousekeeperBlocksDays());
         e.setTherapistScheduleDays(in.getTherapistScheduleDays());
         e.setTherapistMorningTime(therapistMorningTime);
@@ -186,7 +190,7 @@ public class StaffBotSettingsService {
                 e.isWhoIsOnShiftEnabled(), e.isWhoIsOnShiftForHr(), e.isSummaryCommandEnabled(),
                 e.isMorningSummaryEnabled(), e.getMorningSummaryTime().toString(),
                 e.isSummaryArrivals(), e.isSummaryDepartures(), e.isSummaryInHouse(), e.isSummaryOccupancy(),
-                e.isSummaryRooms(), e.isSummaryStaff(), e.isSummaryRequests(),
+                e.isSummaryRooms(), e.isSummaryStaff(), e.isSummaryRequests(), e.isSummaryRoomConflicts(),
                 TimestampFormat.toUtc(e.getUpdatedAt()));
     }
 }

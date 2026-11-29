@@ -214,11 +214,11 @@ public class SiteMinderImportService {
         String bookingId = booking.getId();
         RoomEntity room = requireMappedRoom(r.roomTypeName());
         List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
-        BookingSegmentEntity first = segments.get(0);
-        // The first segment's room is what was booked - a relocation by staff since then moves
-        // later legs, never the first, so this doesn't mistake a staff room move for a change.
-        if (!first.getRoomId().equals(room.getId())) {
-            String bookedName = roomRepository.findById(first.getRoomId()).map(RoomEntity::getName).orElse(first.getRoomId());
+        // What the channel sold, never what the stay has become: a move to another type on a part's first night
+        // changes that part in place, so a staff upgrade used to read as SiteMinder changing the type.
+        String soldRoomId = booking.getExternalRoomId() != null ? booking.getExternalRoomId() : segments.get(0).getRoomId();
+        if (!soldRoomId.equals(room.getId())) {
+            String bookedName = roomRepository.findById(soldRoomId).map(RoomEntity::getName).orElse(soldRoomId);
             throw new ConflictException("SiteMinder now shows room type \"" + r.roomTypeName() + "\" (" + room.getName()
                     + ") for reservation " + r.reference() + ", but this booking was made for " + bookedName
                     + ". Changing a whole stay's room type isn't automated - move the guest by hand.");
@@ -238,13 +238,18 @@ public class SiteMinderImportService {
         // when the sum happens to match - SiteMinder's total, not our rate, is what was agreed.
         BookingEntity current = bookingRepository.findById(bookingId).orElseThrow();
         boolean totalChanges = current.getTotalPrice().compareTo(r.totalPrice()) != 0;
-        if (datesChange && !totalChanges && segments.size() == 1) {
+        // The hotel's own move - split across rooms, or moved to another type in place - leaves a price the channel's
+        // total cannot be laid over: it may hold a paid upgrade. A person decides.
+        String moved = segments.size() > 1 ? "the booking has been split by a relocation"
+                : segments.stream().anyMatch(s -> !s.getRoomId().equals(soldRoomId)) ? "the guest was moved to another room type here"
+                : null;
+        if (datesChange && !totalChanges && moved == null) {
             bookingWriter.applyAgreedTotal(bookingId, r.totalPrice());
         }
         if (totalChanges) {
-            if (segments.size() > 1) {
+            if (moved != null) {
                 warnings.add("SiteMinder's total ฿" + r.totalPrice() + " differs from this booking's ฿" + current.getTotalPrice()
-                        + ", but the booking has been split by a relocation, so the price wasn't changed - adjust it by hand.");
+                        + ", but " + moved + ", so the price wasn't changed - adjust it by hand.");
             } else {
                 BigDecimal oldTotal = current.getTotalPrice();
                 bookingWriter.applyAgreedTotal(bookingId, r.totalPrice());

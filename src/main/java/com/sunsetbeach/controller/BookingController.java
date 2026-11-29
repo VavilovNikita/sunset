@@ -10,6 +10,7 @@ import com.sunsetbeach.model.BookingFolio;
 import com.sunsetbeach.model.BookingGuestLinkInput;
 import com.sunsetbeach.model.BookingPage;
 import com.sunsetbeach.model.BookingPosOrder;
+import com.sunsetbeach.model.BookingRearrangeInput;
 import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
 import com.sunsetbeach.model.BookingSortField;
@@ -136,6 +137,11 @@ public class BookingController implements BookingsApi {
     }
 
     @Override
+    public ResponseEntity<Booking> rearrangeAndExtendBooking(String id, BookingRearrangeInput bookingRearrangeInput) {
+        return ResponseEntity.ok(bookingService.rearrangeAndExtend(id, bookingRearrangeInput, callerMayBackdate()));
+    }
+
+    @Override
     public ResponseEntity<BookingScheduleQuote> quoteBookingSchedule(String id, BookingScheduleInput bookingScheduleInput) {
         return ResponseEntity.ok(bookingService.quoteSchedule(id, bookingScheduleInput, callerMayBackdate()));
     }
@@ -152,7 +158,7 @@ public class BookingController implements BookingsApi {
 
     @Override
     public ResponseEntity<Booking> undoBookingRelocation(String id, RelocationUndoInput relocationUndoInput) {
-        return ResponseEntity.ok(bookingService.undoRelocation(id, relocationUndoInput));
+        return ResponseEntity.ok(bookingService.undoRelocation(id, relocationUndoInput, callerMayBackdate()));
     }
 
     @Override

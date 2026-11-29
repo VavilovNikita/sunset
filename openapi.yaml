@@ -2458,14 +2458,19 @@ paths:
         superseded by the sibling existing. `relocate`/`undo-relocation` remain the tools for
         anything that also changes dates.
 
-        **A guest in the house** (`CHECKED_IN`) whose current part of the stay began before today and
-        still has nights from today on is moved from today instead: the same write as
-        `POST /bookings/{id}/relocate` within one room type (`KEEP_RATE`), so the nights already slept
-        stay in the old room, the history says `BOOKING_RELOCATED`, the old room is marked dirty and
-        the response carries `roomMoveNote`. Clearing the room there is a 400 on `roomUnitId`. A part
-        that begins today, a guest not yet checked in, and a guest due out today or past check-out
-        have the room of the whole segment changed; for the last two the history says the earlier
-        nights are now recorded in the new room.
+        **A night already slept stays in the room it was slept in** (the same rule for a swap and for a
+        schedule change with a room). A guest in the house (`CHECKED_IN`) whose part of the stay has nights
+        slept since check-in *and* nights from today on is moved from today instead: the same write as
+        `POST /bookings/{id}/relocate` within one room type (`KEEP_RATE`), so the slept nights stay in the
+        old room, the history says `BOOKING_RELOCATED`, the old room is marked dirty and the response
+        carries `roomMoveNote`. Clearing the room there is a 400 on `roomUnitId`. A guest waiting for a
+        room (`Booking.pendingRoomMove`) has the nights since the move recorded in the room they were in.
+        The whole segment changes room for a part that begins today, for a guest not yet checked in, and for
+        a guest who checked in today (nothing slept yet - unless somebody else holds the earlier nights in
+        the new room, which then stay in the old one). A guest due out today or past check-out has no night
+        left to split off: the whole last segment changes and the history says the earlier nights are now
+        recorded in the new room. A finished part of the stay is a 400 "These nights have passed; use
+        Relocate from a past date (manager)".
 
         A guest past check-out sleeps in their room tonight, so a new room must also be free tonight
         (not blocked, not booked by anybody else): 409 naming the guest it is booked for. The same
@@ -2550,9 +2555,9 @@ paths:
         (`BookingSegmentNightlyRate`) are untouched either way, the same "same type, same price"
         guarantee `PUT /bookings/{id}/room-unit` already gives a never-relocated booking.
 
-        A guest in the house is treated as by `PUT /bookings/{id}/room-unit`: a change to today's
-        part that began before today is a move from today (the segment is split, `roomMoveNote`), and
-        a guest past check-out is only given a room that is free tonight.
+        A guest in the house is treated as by `PUT /bookings/{id}/room-unit`: nights already slept stay in
+        their room (the segment is split at today, `roomMoveNote`), a finished segment is a 400, and a
+        guest past check-out is only given a room that is free tonight.
       requestBody:
         required: true
         content:
@@ -2640,6 +2645,12 @@ paths:
         `BookingWriter`'s "Nightly price snapshots" section already gives for every other
         schedule-touching write. A same-type swap reprices nothing: each segment keeps its own
         already-frozen nightly rates, only `roomUnitId` moves.
+
+        Nights already slept stay where they were slept, on each side by itself: a guest in the house with
+        nights behind and ahead is split at today (only the nights from today are exchanged, and only they
+        have to be free), a guest due out today or past check-out has the whole last segment exchanged with
+        a history line about the earlier nights, and a finished segment is a 400 "These nights have passed;
+        use Relocate from a past date (manager)". `roomMoveNote` says whose earlier nights stayed.
 
         Both segments must already have a physical room assigned - swapping with nothing isn't a
         swap, it's a single-sided assignment; use `PUT .../room-unit` for that. Two segments that
@@ -2943,6 +2954,14 @@ paths:
         preview the new price/availability before calling this.
 
 
+        A change that also changes the room of a guest in the house keeps nights already slept where they
+        were slept: the segment is split at today and the new room starts there (`roomMoveNote`), so only
+        the nights from today have to be free in it; `roomUnitId: null` is then a 400. A guest due out
+        today or past check-out with no night left ahead has the whole segment changed, and the history
+        says so; a finished segment is a 400, and so is another room together with a later start that would
+        take a slept night off the stay. A later departure into nights other bookings hold in the
+        room is answered by the quote with what can be done (`BookingScheduleQuote.blockers`).
+
         For a booking split across more than one room by `POST /bookings/{id}/relocate` (see
         `Booking.segments`), a single `checkIn`/`checkOut`/`roomUnitId` triple only has a
         well-defined meaning when it moves exactly one outer edge of the stay: `checkIn` alone
@@ -3013,6 +3032,66 @@ paths:
                   value: { error: "Someone just changed this booking's schedule — please try again." }
                 multiSegment:
                   value: { error: "This booking has been split by a room relocation — change dates via relocate/undo-relocate, or one segment's own room via PUT .../segments/{segmentId}/room-unit." }
+
+  /bookings/{id}/schedule/rearrange:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: rearrangeAndExtendBooking
+      tags: [Bookings]
+      summary: Move the bookings not yet arrived out of an extension's way, then extend
+      description: >
+        Requires CASHIER or above. For a schedule quote with `canRearrange: true`: in one `Serializable`
+        transaction each booking in the way is moved to the proposed room of the same type, or left without
+        a room, exactly as `steps` repeats them from `BookingScheduleQuote.blockers`, and then the stay is
+        extended as by `PATCH /bookings/{id}/schedule`. The server works the plan out again: if it is no
+        longer the one sent (somebody booked the room meanwhile, a guest checked in), nothing changes and
+        the answer is 409. Every booking moved gets a history entry "Room changed to 104 / unassigned to
+        extend <guest>'s stay". A booking of a guest who has arrived is never moved this way, and there is no
+        overbooking: with no room left in the type the extension stays refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingRearrangeInput"
+      responses:
+        "200":
+          description: The extended booking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCashierPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: >
+            The rooms changed since the quote, the extension cannot be arranged any more, or a concurrent
+            change won (Postgres serialization failure, SQLSTATE `40001`). Nothing was changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /bookings/{id}/schedule/quote:
     parameters:
@@ -3236,7 +3315,8 @@ paths:
         unit/type may no longer be free for the range it is about to re-absorb (something else
         may have booked it in the meantime, since the relocation made it look free), so this
         re-runs the same availability check `relocate` does, under the same `Serializable`
-        isolation. Recorded in the audit log the same way `relocate` is.
+        isolation. Recorded in the audit log the same way `relocate` is. A `splitDate` before today
+        undoes a move that has already been lived in and is **MANAGER or above** (403 otherwise).
       requestBody:
         required: true
         content:
@@ -13453,6 +13533,14 @@ components:
         open work.
       required: [arrivingToday, departingToday, inHouse]
       properties:
+        roomConflicts:
+          type: array
+          description: >
+            Today's room conflicts, worked out from the same facts the entries carry (who is physically in which
+            room, today's arrivals and moves, arrivals without a room). The ones to act on first, then the
+            informational ones; empty when there are none.
+          items:
+            $ref: "#/components/schemas/RoomConflict"
         arrivingToday:
           type: array
           items:
@@ -13465,6 +13553,40 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TodayBoardEntry"
+
+    RoomConflict:
+      type: object
+      required: [kind, informational, text, bookingId]
+      properties:
+        kind:
+          $ref: "#/components/schemas/RoomConflictKind"
+        informational:
+          type: boolean
+          description: True for an ordinary turnover (shown grey, not counted as a conflict).
+        text:
+          type: string
+          x-sensitive: true
+          description: The line to show.
+        bookingId:
+          type: string
+          description: The booking to open - the guest who has to act, or whose room has to be picked.
+        roomLabel:
+          type: string
+          description: The room concerned; absent when there is none.
+        roomName:
+          type: string
+          description: The room type, for a line about a stay with no room.
+
+    RoomConflictKind:
+      type: string
+      description: >
+        `OVERSTAY_ARRIVAL` - a guest past check-out is in a room an arrival is due in; `ARRIVAL_ROOM_OCCUPIED` -
+        somebody else is still in an arrival's room (waiting for a new room, or simply staying);
+        `MOVE_ROOM_OCCUPIED` - a guest was moved into a room the earlier one has not left;
+        `MOVE_WITHOUT_ROOM` - a move took effect with no room picked; `ARRIVAL_WITHOUT_ROOM` - an arrival has no
+        room for tonight; `ARRIVAL_AFTER_DEPARTURE` - informational: an arrival's room has a guest due out today.
+      enum:
+        [OVERSTAY_ARRIVAL, ARRIVAL_ROOM_OCCUPIED, MOVE_ROOM_OCCUPIED, MOVE_WITHOUT_ROOM, ARRIVAL_WITHOUT_ROOM, ARRIVAL_AFTER_DEPARTURE]
 
     ErrorMessage:
       type: object
@@ -14881,6 +15003,69 @@ components:
           pattern: '^\d{4}-\d{2}-\d{2}$'
           description: The boundary date between the two segments to merge - some segment's `checkOut` equal to the next segment's `checkIn`.
 
+    BookingRearrangeInput:
+      type: object
+      description: The schedule change of a quote with `canRearrange`, and its `blockers` as they were shown.
+      required: [checkIn, checkOut, roomUnitId, steps]
+      properties:
+        checkIn:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        checkOut:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        roomUnitId:
+          type: string
+          description: The room the stay keeps and is extended in.
+        steps:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/BookingRearrangeStep"
+
+    BookingRearrangeStep:
+      type: object
+      required: [segmentId]
+      properties:
+        segmentId:
+          type: string
+          description: "`BookingExtensionBlocker.segmentId`."
+        roomUnitId:
+          type: string
+          nullable: true
+          description: "`BookingExtensionBlocker.roomUnitId` - omitted or null to leave that booking without a room."
+
+    BookingExtensionBlocker:
+      type: object
+      description: >
+        A booking holding nights an extension would add to its room, and what the server proposes for it.
+      required: [bookingId, segmentId, guestName, action, text]
+      properties:
+        bookingId:
+          type: string
+        segmentId:
+          type: string
+        guestName:
+          type: string
+          x-sensitive: true
+        action:
+          $ref: "#/components/schemas/BookingExtensionBlockerAction"
+        roomUnitId:
+          type: string
+          description: The room it would move to - `MOVE` only.
+        text:
+          type: string
+          x-sensitive: true
+          description: The line to show, e.g. "Move Ann's booking to Room 104".
+
+    BookingExtensionBlockerAction:
+      type: string
+      description: >
+        `MOVE` - not arrived, a free room of the type takes it; `UNASSIGN` - not arrived, no single room is free
+        but the type has space, so it is left without one for now; `OPEN_BOOKING` - the guest has arrived (a move
+        of theirs planned into this room): a person has to open that booking.
+      enum: [MOVE, UNASSIGN, OPEN_BOOKING]
+
     BookingScheduleQuote:
       type: object
       description: >
@@ -14907,12 +15092,25 @@ components:
           type: string
           nullable: true
           description: Set when `available` is `false` - the same wording `PATCH /bookings/{id}/schedule` would reject with.
+        blockers:
+          type: array
+          description: >
+            A later departure in the room the stay already has, into nights other bookings hold there: one entry per
+            booking in the way, while the room type has space for the added nights. Empty otherwise.
+          items:
+            $ref: "#/components/schemas/BookingExtensionBlocker"
+        canRearrange:
+          type: boolean
+          description: >
+            True when every one of `blockers` can be moved or left without a room, so that
+            `POST /bookings/{id}/schedule/rearrange` may be offered ("Rearrange and extend"). Absent otherwise.
         relocateFirst:
           type: boolean
           description: >
-            A later departure in the room the stay already has, into nights another booking holds there: `reason` names
-            who has it, from when, and what to do first, chosen by the server for this caller. True when that is to
-            relocate this guest; a client shows the sentence with a link to relocating this booking. Absent otherwise.
+            A later departure in the room the stay already has, into nights other bookings hold there that cannot be
+            rearranged: `reason` names everybody who has it, from when, and what to do first, chosen by the server for
+            this caller. True when that is to relocate this guest; a client shows the sentence with a link to relocating
+            this booking. Absent otherwise.
         roomUnitFirst:
           type: boolean
           description: >
@@ -15488,10 +15686,10 @@ components:
         roomMoveNote:
           type: string
           description: >
-            Only on the response to `PUT /bookings/{id}/room-unit` and
-            `PUT /bookings/{id}/segments/{segmentId}/room-unit`, when the change was made as a move from
-            today: "Moved from today; earlier nights stay in Room 5". Ready to show as it is. Never
-            stored.
+            Only on the response to a room change that was made from today - `PUT /bookings/{id}/room-unit`,
+            `PUT /bookings/{id}/segments/{segmentId}/room-unit`, `PATCH /bookings/{id}/schedule`,
+            `POST /bookings/{id}/schedule/rearrange` and the swap: "Moved from today; earlier nights stay in
+            Room 5". Ready to show as it is. Never stored.
 
     BookingCreateInput:
       type: object
@@ -22168,6 +22366,7 @@ components:
         - summaryRooms
         - summaryStaff
         - summaryRequests
+        - summaryRoomConflicts
         - updatedAt
       properties:
         myShiftsEnabled:
@@ -22324,13 +22523,18 @@ components:
         summaryRequests:
           type: boolean
           description: "Summary block: shift requests waiting for a decision. Default on."
+        summaryRoomConflicts:
+          type: boolean
+          description: "Summary block: \"Room conflicts: N\" with up to three room lines, no guest names. Default on."
         updatedAt:
           type: string
           format: date-time
 
     StaffBotSettingsUpdateInput:
       type: object
-      description: Body of `PUT /settings/staff-bot` - every field of `StaffBotSettings` except `updatedAt`.
+      description: >
+        Body of `PUT /settings/staff-bot` - every field of `StaffBotSettings` except `updatedAt`;
+        `summaryRoomConflicts` may be omitted (unchanged).
       required:
         - myShiftsEnabled
         - myDayEnabled
@@ -22480,6 +22684,9 @@ components:
           type: boolean
         summaryRequests:
           type: boolean
+        summaryRoomConflicts:
+          type: boolean
+          description: Omitted = unchanged.
 
     NotificationStatus:
       type: object

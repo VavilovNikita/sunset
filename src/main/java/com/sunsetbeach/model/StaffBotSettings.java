@@ -108,6 +108,8 @@ public class StaffBotSettings {
 
   private Boolean summaryRequests;
 
+  private Boolean summaryRoomConflicts;
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime updatedAt;
 
@@ -118,7 +120,7 @@ public class StaffBotSettings {
   /**
    * Constructor with only required parameters
    */
-  public StaffBotSettings(Boolean myShiftsEnabled, Boolean myDayEnabled, Boolean myMonthEnabled, Boolean myRequestsEnabled, Boolean botSettingsEnabled, Boolean requestsEnabled, Boolean moveRequestsEnabled, Boolean deleteRequestsEnabled, Integer requestMinHoursBefore, Boolean allowTodayRequests, Integer moveWindowDays, Integer moveMaxDaysAhead, Boolean reasonRequired, Integer myShiftsDays, Boolean fallbackToAdmin, Boolean pendingReminderEnabled, Integer pendingReminderHours, Boolean eveReminderEnabled, String eveReminderTime, Boolean eveReminderDefaultOn, Boolean rosterChangeEnabled, Integer rosterChangeHorizonDays, Integer rosterChangeDelayMinutes, Boolean engineerTasksEnabled, Boolean housekeeperBlocksEnabled, Integer housekeeperBlocksDays, Boolean therapistScheduleEnabled, Integer therapistScheduleDays, Boolean therapistMorningEnabled, String therapistMorningTime, Boolean therapistMorningDefaultOn, Boolean whoIsOnShiftEnabled, Boolean whoIsOnShiftForHr, Boolean summaryCommandEnabled, Boolean morningSummaryEnabled, String morningSummaryTime, Boolean summaryArrivals, Boolean summaryDepartures, Boolean summaryInHouse, Boolean summaryOccupancy, Boolean summaryRooms, Boolean summaryStaff, Boolean summaryRequests, OffsetDateTime updatedAt) {
+  public StaffBotSettings(Boolean myShiftsEnabled, Boolean myDayEnabled, Boolean myMonthEnabled, Boolean myRequestsEnabled, Boolean botSettingsEnabled, Boolean requestsEnabled, Boolean moveRequestsEnabled, Boolean deleteRequestsEnabled, Integer requestMinHoursBefore, Boolean allowTodayRequests, Integer moveWindowDays, Integer moveMaxDaysAhead, Boolean reasonRequired, Integer myShiftsDays, Boolean fallbackToAdmin, Boolean pendingReminderEnabled, Integer pendingReminderHours, Boolean eveReminderEnabled, String eveReminderTime, Boolean eveReminderDefaultOn, Boolean rosterChangeEnabled, Integer rosterChangeHorizonDays, Integer rosterChangeDelayMinutes, Boolean engineerTasksEnabled, Boolean housekeeperBlocksEnabled, Integer housekeeperBlocksDays, Boolean therapistScheduleEnabled, Integer therapistScheduleDays, Boolean therapistMorningEnabled, String therapistMorningTime, Boolean therapistMorningDefaultOn, Boolean whoIsOnShiftEnabled, Boolean whoIsOnShiftForHr, Boolean summaryCommandEnabled, Boolean morningSummaryEnabled, String morningSummaryTime, Boolean summaryArrivals, Boolean summaryDepartures, Boolean summaryInHouse, Boolean summaryOccupancy, Boolean summaryRooms, Boolean summaryStaff, Boolean summaryRequests, Boolean summaryRoomConflicts, OffsetDateTime updatedAt) {
     this.myShiftsEnabled = myShiftsEnabled;
     this.myDayEnabled = myDayEnabled;
     this.myMonthEnabled = myMonthEnabled;
@@ -162,6 +164,7 @@ public class StaffBotSettings {
     this.summaryRooms = summaryRooms;
     this.summaryStaff = summaryStaff;
     this.summaryRequests = summaryRequests;
+    this.summaryRoomConflicts = summaryRoomConflicts;
     this.updatedAt = updatedAt;
   }
 
@@ -1000,6 +1003,25 @@ public class StaffBotSettings {
     this.summaryRequests = summaryRequests;
   }
 
+  public StaffBotSettings summaryRoomConflicts(Boolean summaryRoomConflicts) {
+    this.summaryRoomConflicts = summaryRoomConflicts;
+    return this;
+  }
+
+  /**
+   * Summary block: \"Room conflicts: N\" with up to three room lines, no guest names. Default on.
+   * @return summaryRoomConflicts
+   */
+  @NotNull 
+  @JsonProperty("summaryRoomConflicts")
+  public Boolean getSummaryRoomConflicts() {
+    return summaryRoomConflicts;
+  }
+
+  public void setSummaryRoomConflicts(Boolean summaryRoomConflicts) {
+    this.summaryRoomConflicts = summaryRoomConflicts;
+  }
+
   public StaffBotSettings updatedAt(OffsetDateTime updatedAt) {
     this.updatedAt = updatedAt;
     return this;
@@ -1071,12 +1093,13 @@ public class StaffBotSettings {
         Objects.equals(this.summaryRooms, staffBotSettings.summaryRooms) &&
         Objects.equals(this.summaryStaff, staffBotSettings.summaryStaff) &&
         Objects.equals(this.summaryRequests, staffBotSettings.summaryRequests) &&
+        Objects.equals(this.summaryRoomConflicts, staffBotSettings.summaryRoomConflicts) &&
         Objects.equals(this.updatedAt, staffBotSettings.updatedAt);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(myShiftsEnabled, myDayEnabled, myMonthEnabled, myRequestsEnabled, botSettingsEnabled, requestsEnabled, moveRequestsEnabled, deleteRequestsEnabled, requestMinHoursBefore, allowTodayRequests, moveWindowDays, moveMaxDaysAhead, reasonRequired, myShiftsDays, fallbackToAdmin, pendingReminderEnabled, pendingReminderHours, eveReminderEnabled, eveReminderTime, eveReminderDefaultOn, rosterChangeEnabled, rosterChangeHorizonDays, rosterChangeDelayMinutes, engineerTasksEnabled, housekeeperBlocksEnabled, housekeeperBlocksDays, therapistScheduleEnabled, therapistScheduleDays, therapistMorningEnabled, therapistMorningTime, therapistMorningDefaultOn, whoIsOnShiftEnabled, whoIsOnShiftForHr, summaryCommandEnabled, morningSummaryEnabled, morningSummaryTime, summaryArrivals, summaryDepartures, summaryInHouse, summaryOccupancy, summaryRooms, summaryStaff, summaryRequests, updatedAt);
+    return Objects.hash(myShiftsEnabled, myDayEnabled, myMonthEnabled, myRequestsEnabled, botSettingsEnabled, requestsEnabled, moveRequestsEnabled, deleteRequestsEnabled, requestMinHoursBefore, allowTodayRequests, moveWindowDays, moveMaxDaysAhead, reasonRequired, myShiftsDays, fallbackToAdmin, pendingReminderEnabled, pendingReminderHours, eveReminderEnabled, eveReminderTime, eveReminderDefaultOn, rosterChangeEnabled, rosterChangeHorizonDays, rosterChangeDelayMinutes, engineerTasksEnabled, housekeeperBlocksEnabled, housekeeperBlocksDays, therapistScheduleEnabled, therapistScheduleDays, therapistMorningEnabled, therapistMorningTime, therapistMorningDefaultOn, whoIsOnShiftEnabled, whoIsOnShiftForHr, summaryCommandEnabled, morningSummaryEnabled, morningSummaryTime, summaryArrivals, summaryDepartures, summaryInHouse, summaryOccupancy, summaryRooms, summaryStaff, summaryRequests, summaryRoomConflicts, updatedAt);
   }
 
   @Override
@@ -1126,6 +1149,7 @@ public class StaffBotSettings {
     sb.append("    summaryRooms: ").append(toIndentedString(summaryRooms)).append("\n");
     sb.append("    summaryStaff: ").append(toIndentedString(summaryStaff)).append("\n");
     sb.append("    summaryRequests: ").append(toIndentedString(summaryRequests)).append("\n");
+    sb.append("    summaryRoomConflicts: ").append(toIndentedString(summaryRoomConflicts)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");
     sb.append("}");
     return sb.toString();

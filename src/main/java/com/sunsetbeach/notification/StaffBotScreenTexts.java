@@ -108,6 +108,17 @@ final class StaffBotScreenTexts {
                 "พนักงาน: ตามตารางวันนี้ {rostered} เครื่องสแกนนิ้วไม่ตอบสนอง จึงไม่แสดงว่าใครอยู่ในกะหรือขาดงาน",
                 "Персонал: по графику сегодня {rostered}. Терминал посещаемости не отвечает, поэтому кто на смене и кто отсутствует - не показано.");
         add(SUM_REQUESTS, "Shift requests waiting for a decision: {count}.", "คำขอเปลี่ยนกะที่รอการตัดสินใจ: {count}", "Заявок на смены, ждущих решения: {count}.");
+        add(SUM_CONFLICTS, "Room conflicts: {count}.", "ห้องที่มีปัญหาซ้อน: {count}", "Конфликтов по номерам: {count}.");
+        add(SUM_CONFLICT_OVERSTAY, "- {room}: a guest past check-out, an arrival today", "- {room}: แขกเลยกำหนดเช็คเอาท์ และมีแขกเข้าพักวันนี้",
+                "- {room}: гость просрочил выезд, сегодня заезд");
+        add(SUM_CONFLICT_ARRIVAL_OCCUPIED, "- {room}: still occupied, an arrival today", "- {room}: ยังมีผู้พักอยู่ และมีแขกเข้าพักวันนี้",
+                "- {room}: ещё занят, сегодня заезд");
+        add(SUM_CONFLICT_MOVE_OCCUPIED, "- {room}: a guest moved in while it is still occupied", "- {room}: ย้ายแขกเข้าขณะยังมีผู้พักอยู่",
+                "- {room}: переезд в ещё занятый номер");
+        add(SUM_CONFLICT_MOVE_NO_ROOM, "- {room}: a move with no new room chosen", "- {room}: ถึงวันย้ายแต่ยังไม่ได้เลือกห้องใหม่",
+                "- {room}: переезд без выбранного номера");
+        add(SUM_CONFLICT_ARRIVAL_NO_ROOM, "- {room}: an arrival with no room assigned", "- {room}: แขกเข้าพักวันนี้ยังไม่มีห้อง",
+                "- {room}: заезд без назначенного номера");
         add(SUM_NOTHING, "No blocks are switched on for the summary.", "ไม่ได้เปิดส่วนใดของสรุป", "В настройках сводки ничего не включено.");
         add(MORNING_SUMMARY, "{summary}", "{summary}", "{summary}");
     }

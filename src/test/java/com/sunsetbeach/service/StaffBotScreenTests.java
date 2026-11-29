@@ -660,6 +660,7 @@ class StaffBotScreenTests extends NotificationTestBase {
             s.setSummaryOccupancy(false);
             s.setSummaryRooms(false);
             s.setSummaryStaff(false);
+            s.setSummaryRoomConflicts(false);
         });
 
         say(managerChat, "/summary");

@@ -102,6 +102,8 @@ public class StaffBotSettingsEntity {
 
     private boolean summaryRequests;
 
+    private boolean summaryRoomConflicts;
+
     @UtcUpdateTimestamp
     private LocalDateTime updatedAt;
 
@@ -451,6 +453,14 @@ public class StaffBotSettingsEntity {
 
     public boolean isSummaryRequests() {
         return summaryRequests;
+    }
+
+    public boolean isSummaryRoomConflicts() {
+        return summaryRoomConflicts;
+    }
+
+    public void setSummaryRoomConflicts(boolean summaryRoomConflicts) {
+        this.summaryRoomConflicts = summaryRoomConflicts;
     }
 
     public void setSummaryRequests(boolean summaryRequests) {
