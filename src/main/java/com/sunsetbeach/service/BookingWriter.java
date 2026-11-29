@@ -4,6 +4,7 @@ import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.BookingSegmentNightlyRateEntity;
 import com.sunsetbeach.entity.BookingSource;
+import com.sunsetbeach.entity.OverstayChargeEntity;
 import com.sunsetbeach.entity.RatePlanEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitBlockEntity;
@@ -22,6 +23,7 @@ import com.sunsetbeach.model.RelocationRateMode;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.BookingSegmentNightlyRateRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
+import com.sunsetbeach.repository.OverstayChargeRepository;
 import com.sunsetbeach.repository.RatePlanRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
@@ -121,8 +123,8 @@ public class BookingWriter {
 
     private static final String NIGHTS_PASSED = "These nights have passed; use Relocate from a past date (manager)";
 
-    private static final String SLEPT_NIGHTS_DROPPED =
-            "Nights already slept can't be taken off the stay in the same change - keep the arrival date and change the room.";
+    private static final String STAYED_NIGHTS_REMOVED =
+            "These nights have been stayed and stay on the booking. To shorten the stay, change the departure or check out early.";
 
     private static final String ROOMS_CHANGED = "The rooms have changed since this was shown - check the dates again.";
 
@@ -138,6 +140,7 @@ public class BookingWriter {
     private final BookingSegmentNightlyRateRepository nightlyRateRepository;
     private final RoomNightPricing roomNightPricing;
     private final OverstayRule overstayRule;
+    private final OverstayChargeRepository overstayChargeRepository;
     private final Clock clock;
 
     public BookingWriter(
@@ -149,9 +152,11 @@ public class BookingWriter {
             BookingSegmentNightlyRateRepository nightlyRateRepository,
             RoomNightPricing roomNightPricing,
             OverstayRule overstayRule,
+            OverstayChargeRepository overstayChargeRepository,
             Clock clock) {
         this.clock = clock;
         this.overstayRule = overstayRule;
+        this.overstayChargeRepository = overstayChargeRepository;
         this.roomRepository = roomRepository;
         this.roomUnitRepository = roomUnitRepository;
         this.roomUnitBlockRepository = roomUnitBlockRepository;
@@ -343,27 +348,37 @@ public class BookingWriter {
     }
 
     /**
-     * Replaces every night's frozen price on a single-segment booking with {@code agreedTotal}
-     * spread evenly - the SiteMinder import applying a total the guest re-agreed on the OTA. Not
-     * a general reprice: unlike {@link #reprice} it rewrites past nights too, because the new
-     * total is for the whole stay, not for what's left of it. Refuses a booking split by a
-     * relocation, where there is no honest way to say which leg the change belongs to.
+     * Replaces every night's frozen price with {@code agreedTotal} spread evenly over the stay - the SiteMinder import
+     * applying a total the guest re-agreed on the OTA. Not a general reprice: unlike {@link #reprice} it rewrites past
+     * nights too, because the new total is for the whole stay, not for what's left of it. A stay split across rooms by
+     * moves that kept the price takes it the same way, each part its own nights; whether a moved stay may take it at all
+     * is the caller's question ({@link BookingSegmentEntity#isHotelRate}).
      */
     @Transactional
     public BookingEntity applyAgreedTotal(String bookingId, BigDecimal agreedTotal) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
-        BookingSegmentEntity segment = requireSoleSegment(bookingId);
-        Map<LocalDate, BigDecimal> prices = spreadEvenly(agreedTotal, DateRangeUtil.getNights(segment.getCheckIn(), segment.getCheckOut()));
-        // Every row for the segment, including any left outside its range by an earlier
-        // relocation that was since undone - none of them is the agreed price any more. Flushed
-        // before the insert for the same unique (segmentId, date) reason as reprice.
-        nightlyRateRepository.deleteAll(nightlyRateRepository.findBySegmentIdOrderByDateAsc(segment.getId()));
-        nightlyRateRepository.flush();
-        saveNightlyRates(segment.getId(), prices);
-        segment.setTotalPrice(sumPrices(prices));
-        segmentRepository.saveAndFlush(segment);
-        syncBookingFromSegments(booking, List.of(segment));
+        List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        Map<LocalDate, BigDecimal> prices =
+                spreadEvenly(agreedTotal, DateRangeUtil.getNights(booking.getCheckIn(), booking.getCheckOut()));
+        for (BookingSegmentEntity segment : segments) {
+            // Every row for the segment - none of them is the agreed price any more. Flushed before the insert for the
+            // same unique (segmentId, date) reason as reprice.
+            nightlyRateRepository.deleteAll(nightlyRateRepository.findBySegmentIdOrderByDateAsc(segment.getId()));
+            nightlyRateRepository.flush();
+            // A part also keeps rows for the nights after its own: they are what undoing a move restores (see splitAt),
+            // and that has to be the new price too.
+            saveNightlyRates(segment.getId(), pricesBetween(prices, segment.getCheckIn(), booking.getCheckOut()));
+            segment.setTotalPrice(sumPrices(pricesBetween(prices, segment.getCheckIn(), segment.getCheckOut())));
+            segmentRepository.saveAndFlush(segment);
+        }
+        syncBookingFromSegments(booking, segments);
         return bookingRepository.saveAndFlush(booking);
+    }
+
+    private static Map<LocalDate, BigDecimal> pricesBetween(Map<LocalDate, BigDecimal> prices, LocalDate from, LocalDate to) {
+        Map<LocalDate, BigDecimal> part = new LinkedHashMap<>();
+        DateRangeUtil.getNights(from, to).forEach(night -> part.put(night, prices.get(night)));
+        return part;
     }
 
     /**
@@ -465,6 +480,10 @@ public class BookingWriter {
         }
         failIfUnassignable(lockedOccupantConflict(
                 booking, segments, segment, unit, segment.getRoomId(), booking.getCheckOut(), Set.of(), Set.of()));
+        if (slept == Slept.TAKEN_ALONG) {
+            failIfUnassignable(pastNightsConflict(
+                    booking, unit, segment.getRoomId(), segment.getCheckIn(), segment.getCheckOut(), segmentIds(segments)));
+        }
         failIfUnassignable(checkUnitAssignable(unit, segment.getRoomId(), segment.getCheckIn(), segment.getCheckOut(), booking.getId()));
 
         segment.setRoomUnitId(unit.getId());
@@ -492,10 +511,10 @@ public class BookingWriter {
      * relocation from a past date (a manager's, {@link #relocate}) and a guest due out or past check-out, who has no
      * night left to split off.
      *
-     * <p>{@code from}/{@code to} are the part's nights as the write leaves them. A night is slept from the hotel day of
-     * check-in ({@link OverstayRule#arrivalDay}): a guest who came today has slept none, so the whole part changes - unless
-     * somebody else has the earlier nights in the new room, when those stay where they were. Nothing is protected for a
-     * guest not checked in, for the room the part already has, or for a waiting guest recorded in the room they are in.
+     * <p>{@code from}/{@code to} are the part's nights as the write leaves them. Nights are slept from the first one of
+     * the check-in ({@link OverstayRule#firstSleptNight}): a guest who came today (from 06:00) has slept none, so the
+     * whole part changes - unless somebody else has the earlier nights in the new room, when those stay where they were.
+     * Nothing is protected for a guest not checked in, for the room the part already has, or for a waiting guest recorded in the room they are in.
      * {@code leaving} are the segments that do not count against the new room (this booking's own; both sides of a swap).
      */
     private Slept sleptNights(
@@ -511,7 +530,7 @@ public class BookingWriter {
             return Slept.WHOLE;
         }
         LocalDate today = LocalDate.now(clock);
-        LocalDate arrived = OverstayRule.arrivalDay(booking, clock);
+        LocalDate arrived = OverstayRule.firstSleptNight(booking, clock);
         LocalDate firstSlept = arrived != null && arrived.isAfter(from) ? arrived : from;
         boolean slept = firstSlept.isBefore(today) && firstSlept.isBefore(to);
         if (!to.isAfter(today)) {
@@ -536,7 +555,7 @@ public class BookingWriter {
     }
 
     private static Set<String> segmentIds(List<BookingSegmentEntity> segments) {
-        return segments.stream().map(BookingSegmentEntity::getId).collect(Collectors.toSet());
+        return segments.stream().map(BookingSegmentEntity::getId).collect(Collectors.toCollection(HashSet::new));
     }
 
     /** A part split at today: {@code rest} holds the nights from today, still in the room the part had. */
@@ -570,7 +589,9 @@ public class BookingWriter {
         part.setCheckOut(at);
         part.setTotalPrice(retained);
         segmentRepository.saveAndFlush(part);
-        return saveSegment(part.getBookingId(), roomId, unitId, at, end, prices);
+        BookingSegmentEntity rest = saveSegment(part.getBookingId(), roomId, unitId, at, end, prices);
+        rest.setHotelRate(part.isHotelRate());
+        return segmentRepository.saveAndFlush(rest);
     }
 
     /**
@@ -583,7 +604,6 @@ public class BookingWriter {
             BookingEntity booking, List<BookingSegmentEntity> segments, BookingSegmentEntity part, LocalDate upTo) {
         LocalDate today = LocalDate.now(clock);
         if (upTo.isAfter(today)
-                || !part.getCheckIn().isBefore(upTo)
                 || !isCurrentSegment(segments, part)
                 || !OverstayRule.awaitsRoom(booking, segments, today)) {
             return "";
@@ -609,6 +629,29 @@ public class BookingWriter {
         String label = roomUnitRepository.findById(held.getRoomUnitId()).map(RoomUnitEntity::getLabel).orElse("");
         return "; the nights from " + DateText.date(since) + " to " + DateText.date(upTo) + " are recorded in room " + label
                 + ", where they were slept";
+    }
+
+    /**
+     * A guest leaving while still waiting for a new room: the nights they slept since the move are recorded in the room
+     * they stayed in - what picking the room does ({@link #recordWhereSlept}), done at departure. Nights from today on,
+     * which nobody slept, are split off and stay without a room. Called while the booking is still {@code CHECKED_IN},
+     * in the check-out's own transaction. Returns what the history says, empty when there was nothing to record.
+     */
+    @Transactional
+    public String recordNightsSleptAtDeparture(BookingEntity booking) {
+        LocalDate today = LocalDate.now(clock);
+        List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId());
+        if (!OverstayRule.awaitsRoom(booking, segments, today)
+                || OverstayRule.roomSegmentOn(booking, segments, today, clock).getRoomUnitId() == null) {
+            return "";
+        }
+        BookingSegmentEntity part = OverstayRule.currentSegment(segments, today);
+        boolean nightsOnBothSides = part.getCheckIn().isBefore(today) && part.getCheckOut().isAfter(today);
+        String recorded = nightsOnBothSides
+                ? splitFromToday(booking, segments, part).recordedNote()
+                : recordWhereSlept(booking, segments, part, part.getCheckOut().isAfter(today) ? today : part.getCheckOut());
+        syncBookingFromSegments(booking, segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId()));
+        return recorded;
     }
 
     /** SERIALIZABLE for a guest in the house, whom clearing a room can send back to an earlier one - see {@link #requireGuestStillHasARoom}. */
@@ -764,26 +807,27 @@ public class BookingWriter {
                 booking, ownSegments, segment, segmentsNewUnit, room.getId(), booking.getCheckOut(), vacating, excluded));
         failIfUnassignable(lockedOccupantConflict(
                 otherBooking, theirSegments, other, othersNewUnit, room.getId(), otherBooking.getCheckOut(), vacating, excluded));
+        // A side with no night ahead takes its past nights along: never into a room where they would name two guests.
+        if (mine == Slept.TAKEN_ALONG) {
+            failIfUnassignable(swapPastNightsConflict(
+                    booking, segment, ownSegments, segmentsNewUnit, otherBooking, other, theirSegments, theirs));
+        }
+        if (theirs == Slept.TAKEN_ALONG) {
+            failIfUnassignable(swapPastNightsConflict(
+                    otherBooking, other, theirSegments, othersNewUnit, booking, segment, ownSegments, mine));
+        }
         String stayedIn = mine == Slept.FROM_TODAY ? segment.getRoomUnitId() : null;
         String otherStayedIn = theirs == Slept.FROM_TODAY ? other.getRoomUnitId() : null;
         BookingSegmentEntity moving = mine == Slept.FROM_TODAY ? splitFromToday(booking, ownSegments, segment).rest() : segment;
         BookingSegmentEntity otherMoving =
                 theirs == Slept.FROM_TODAY ? splitFromToday(otherBooking, theirSegments, other).rest() : other;
 
-        // What each side moves has to fit. A part that cannot be split takes its past nights along even over the ones the
-        // other guest keeps in that room: the record then names both, which is what an exchange of rooms leaves.
-        Set<String> notCounted = new HashSet<>(Set.of(moving.getId(), otherMoving.getId()));
-        if (mine == Slept.TAKEN_ALONG) {
-            notCounted.add(other.getId());
-        }
+        // What each side moves has to fit.
+        Set<String> notCounted = Set.of(moving.getId(), otherMoving.getId());
         failIfUnassignable(
                 checkUnitAssignableExcludingSegments(segmentsNewUnit, room.getId(), moving.getCheckIn(), moving.getCheckOut(), notCounted));
-        Set<String> notCountedForOther = new HashSet<>(Set.of(moving.getId(), otherMoving.getId()));
-        if (theirs == Slept.TAKEN_ALONG) {
-            notCountedForOther.add(segment.getId());
-        }
         failIfUnassignable(checkUnitAssignableExcludingSegments(
-                othersNewUnit, room.getId(), otherMoving.getCheckIn(), otherMoving.getCheckOut(), notCountedForOther));
+                othersNewUnit, room.getId(), otherMoving.getCheckIn(), otherMoving.getCheckOut(), notCounted));
 
         String movingOldUnitId = moving.getRoomUnitId();
         moving.setRoomUnitId(otherMoving.getRoomUnitId());
@@ -870,6 +914,9 @@ public class BookingWriter {
         if (segments.isEmpty()) {
             throw new NotFoundException("Booking not found");
         }
+        if (removesStayedNights(booking, newCheckIn)) {
+            throw new ConflictException(STAYED_NIGHTS_REMOVED);
+        }
         ScheduleTarget target = resolveScheduleTarget(segments, newCheckIn, newCheckOut, earlyDeparture);
         if (target.isRejected()) {
             if (target.badRequest()) {
@@ -932,6 +979,10 @@ public class BookingWriter {
             nightlyRateRepository.flush();
         }
         if (!reprice.nightsToAdd().isEmpty()) {
+            // A night added now may still have the row an earlier move left behind (see splitAt) - a part that took a
+            // move back after the stay had been shortened. It is priced anew, as any added night is.
+            nightlyRateRepository.deleteBySegmentIdAndDateIn(segment.getId(), reprice.nightsToAdd());
+            nightlyRateRepository.flush();
             saveNightlyRates(segment.getId(), reprice.addedPrices());
         }
         String stayedIn = null;
@@ -998,9 +1049,6 @@ public class BookingWriter {
         if (slept == Slept.PASSED) {
             return new UnitConflict(NIGHTS_PASSED, true);
         }
-        if (dropsSleptNights(booking, part, unit, from)) {
-            return new UnitConflict(SLEPT_NIGHTS_DROPPED, true);
-        }
         if (unit == null) {
             return slept == Slept.FROM_TODAY ? new UnitConflict(GUEST_NEEDS_A_ROOM, true) : null;
         }
@@ -1011,7 +1059,10 @@ public class BookingWriter {
             return occupant;
         }
         if (slept != Slept.FROM_TODAY) {
-            return checkUnitAssignable(unit, roomId, from, to, booking.getId());
+            UnitConflict past = slept == Slept.TAKEN_ALONG
+                    ? pastNightsConflict(booking, unit, roomId, from, to, segmentIds(segments))
+                    : null;
+            return past != null ? past : checkUnitAssignable(unit, roomId, from, to, booking.getId());
         }
         LocalDate today = LocalDate.now(clock);
         UnitConflict ahead = checkUnitAssignable(unit, roomId, today, to, booking.getId());
@@ -1026,18 +1077,16 @@ public class BookingWriter {
     }
 
     /**
-     * Whether a change that gives the part another room also moves its start past a night already slept there - on the
-     * calendar, a bar dragged a day later onto another row. The night would leave the stay altogether, which is the one
-     * way {@link #sleptNights} cannot keep it in its room. {@code part} still has the dates it had.
+     * Whether new dates would start the stay of a guest in the house after the first night they slept here
+     * ({@link OverstayRule#firstSleptNight}; the arrival date itself where no check-in time says). Such nights stay on the
+     * booking: it is shortened from the other end.
      */
-    private boolean dropsSleptNights(BookingEntity booking, BookingSegmentEntity part, RoomUnitEntity unit, LocalDate from) {
-        if (booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN
-                || Objects.equals(part.getRoomUnitId(), unit == null ? null : unit.getId())) {
+    public boolean removesStayedNights(BookingEntity booking, LocalDate newCheckIn) {
+        if (booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN || !newCheckIn.isAfter(booking.getCheckIn())) {
             return false;
         }
-        LocalDate arrived = OverstayRule.arrivalDay(booking, clock);
-        LocalDate firstSlept = arrived != null && arrived.isAfter(part.getCheckIn()) ? arrived : part.getCheckIn();
-        return firstSlept.isBefore(LocalDate.now(clock)) && firstSlept.isBefore(part.getCheckOut()) && from.isAfter(firstSlept);
+        LocalDate came = OverstayRule.firstSleptNight(booking, clock);
+        return came == null || newCheckIn.isAfter(came);
     }
 
     /** One booking in the way of an extension, as the desk confirmed it: its segment, and the room to go to (null: none). */
@@ -1120,6 +1169,10 @@ public class BookingWriter {
         if (segments.isEmpty()) {
             throw new NotFoundException("Booking not found");
         }
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        if (removesStayedNights(booking, newCheckIn)) {
+            return new ScheduleQuote(BigDecimal.ZERO, 0, false, STAYED_NIGHTS_REMOVED);
+        }
         ScheduleTarget target = resolveScheduleTarget(segments, newCheckIn, newCheckOut, earlyDeparture);
         if (target.isRejected()) {
             return new ScheduleQuote(BigDecimal.ZERO, 0, false, target.rejectionReason());
@@ -1137,7 +1190,6 @@ public class BookingWriter {
         BigDecimal totalPrice = othersTotal.add(reprice.newSegmentTotal());
         int nights = DateRangeUtil.getNights(newCheckIn, newCheckOut).size();
 
-        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         Optional<TakenRoom> taken = extensionIntoTakenRoom(booking, segments, segment, roomUnitId, segCheckIn, segCheckOut, mayBackdate);
         if (taken.isPresent()) {
             return new ScheduleQuote(totalPrice, nights, false, taken.get().sentence(), taken.get().wayOn(), taken.get().blockers(),
@@ -1569,6 +1621,10 @@ public class BookingWriter {
                 failIfUnassignable(lockedOccupantConflict(
                         booking, segments, target, newUnit, newRoom.getId(), booking.getCheckOut(), Set.of(), Set.of()));
             }
+            if (hasNoNightAhead(booking, segments, target) && !newUnit.getId().equals(target.getRoomUnitId())) {
+                failIfUnassignable(pastNightsConflict(
+                        booking, newUnit, newRoom.getId(), effectiveDate, oldCheckOut, segmentIds(segments)));
+            }
             failIfUnassignable(checkUnitAssignable(newUnit, newRoom.getId(), effectiveDate, oldCheckOut, bookingId));
         }
         String newUnitId = newUnit != null ? newUnit.getId() : null;
@@ -1598,11 +1654,18 @@ public class BookingWriter {
                 nightlyRateRepository.flush();
                 saveNightlyRates(target.getId(), changed);
                 target.setTotalPrice(sumPrices(prices));
+                target.setHotelRate(true);
             }
             segmentRepository.saveAndFlush(target);
         } else {
             recorded = recordWhereSlept(booking, segments, target, effectiveDate);
-            splitAt(target, effectiveDate, newRoom.getId(), newUnitId, prices, plan.retainedOnOldSegment());
+            BookingSegmentEntity moved =
+                    splitAt(target, effectiveDate, newRoom.getId(), newUnitId, prices, plan.retainedOnOldSegment());
+            // On the new part only: undoing the move deletes it and restores the price the earlier part kept.
+            if (mode == RelocationRateMode.NEW_RATE) {
+                moved.setHotelRate(true);
+                segmentRepository.saveAndFlush(moved);
+            }
         }
 
         List<BookingSegmentEntity> updated = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
@@ -1721,6 +1784,10 @@ public class BookingWriter {
                     ? null
                     : occupantConflict(
                             booking, segments, target, unit, plan.newRoom().getId(), booking.getCheckOut(), Set.of(), Set.of());
+            if (conflict == null && hasNoNightAhead(booking, segments, target) && !unit.getId().equals(target.getRoomUnitId())) {
+                conflict = pastNightsConflict(
+                        booking, unit, plan.newRoom().getId(), effectiveDate, target.getCheckOut(), segmentIds(segments));
+            }
             if (conflict == null) {
                 conflict = checkUnitAssignable(unit, plan.newRoom().getId(), effectiveDate, target.getCheckOut(), bookingId);
             }
@@ -1802,6 +1869,10 @@ public class BookingWriter {
             // Undoing the move a guest in the house is living in puts them back into the earlier room now.
             failIfUnassignable(lockedOccupantConflict(
                     booking, segments, after, unit, room.getId(), booking.getCheckOut(), Set.of(), Set.of()));
+            if (hasNoNightAhead(booking, segments, after) && !unit.getId().equals(after.getRoomUnitId())) {
+                failIfUnassignable(
+                        pastNightsConflict(booking, unit, room.getId(), splitDate, mergedCheckOut, segmentIds(segments)));
+            }
             failIfUnassignable(checkUnitAssignable(unit, room.getId(), splitDate, mergedCheckOut, bookingId));
         }
 
@@ -1859,6 +1930,7 @@ public class BookingWriter {
             nightlyRateRepository.flush();
             saveNightlyRates(segmentId, preview.newPrices());
             segment.setTotalPrice(preview.newSegmentTotal());
+            segment.setHotelRate(true);
             segmentRepository.saveAndFlush(segment);
         }
 
@@ -2092,6 +2164,112 @@ public class BookingWriter {
                         + bookingRepository.findById(s.getBookingId()).map(BookingEntity::getGuestName).orElse("another guest") + ". "
                         + whatToDo, false))
                 .orElse(null);
+    }
+
+    /** A guest due out today or past check-out, in the part they are in now: whatever moves them moves slept nights. */
+    private boolean hasNoNightAhead(BookingEntity booking, List<BookingSegmentEntity> segments, BookingSegmentEntity part) {
+        return booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN
+                && !booking.getCheckOut().isAfter(LocalDate.now(clock))
+                && isCurrentSegment(segments, part);
+    }
+
+    /**
+     * A guest with no night ahead is moved with the nights already slept, so the new room must be free on every one of
+     * them, from {@code from} to last night: of any other booking over the part's own nights ({@code [from, partEnds)}),
+     * and past that - nights slept after check-out - of anybody who slept there. The refusal ends with the way on. Null
+     * when nobody else has those nights in {@code unit}, and for a room that fails the ordinary checks over the part
+     * itself (wrong type, inactive, blocked), which say so themselves.
+     */
+    private UnitConflict pastNightsConflict(
+            BookingEntity booking, RoomUnitEntity unit, String roomId, LocalDate from, LocalDate partEnds, Set<String> ownSegmentIds) {
+        LocalDate today = LocalDate.now(clock);
+        if (!from.isBefore(today) || checkUnitBasics(unit, roomId, from, partEnds) != null) {
+            return null;
+        }
+        Optional<BookingEntity> holder = segmentRepository
+                .findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndBookingIdNot(
+                        unit.getId(), BookingStatus.CANCELLED, today, from, booking.getId())
+                .stream()
+                .filter(s -> !ownSegmentIds.contains(s.getId()))
+                .sorted(Comparator.comparing(BookingSegmentEntity::getCheckIn))
+                .map(s -> {
+                    BookingEntity other =
+                            bookingRepository.findById(s.getBookingId()).orElseThrow(() -> new NotFoundException("Booking not found"));
+                    return s.getCheckIn().isBefore(partEnds) || hasArrived(other) ? other : null;
+                })
+                .filter(Objects::nonNull)
+                .findFirst()
+                .or(() -> chargedOverstayIn(unit, from, today, booking.getId()));
+        return holder.map(other -> takenOnSleptNights(unit, other, booking)).orElse(null);
+    }
+
+    /** Somebody who stayed past check-out in {@code unit} on a night of {@code [from, to)}: no segment holds those. */
+    private Optional<BookingEntity> chargedOverstayIn(RoomUnitEntity unit, LocalDate from, LocalDate to, String exceptBookingId) {
+        return overstayChargeRepository.findByVoidedAtIsNullAndDateBetween(from, to.minusDays(1)).stream()
+                .map(OverstayChargeEntity::getBookingId)
+                .distinct()
+                .filter(id -> !id.equals(exceptBookingId))
+                .filter(id -> {
+                    BookingSegmentEntity last = OverstayRule.currentSegment(ownSegmentsOf(id), to);
+                    return last != null && unit.getId().equals(last.getRoomUnitId());
+                })
+                .map(id -> bookingRepository.findById(id).orElse(null))
+                .filter(other -> other != null && other.getStatus() != BookingStatus.CANCELLED)
+                .findFirst();
+    }
+
+    /**
+     * One side of a swap that takes its past nights along into {@code target}, the room of {@code partnerPart}: refused
+     * when the partner has slept there on any of them, or keeps one of them there, and for anybody else's as in
+     * {@link #pastNightsConflict}. A partner who has not slept there leaves the room with the whole part.
+     */
+    private UnitConflict swapPastNightsConflict(
+            BookingEntity mover,
+            BookingSegmentEntity part,
+            List<BookingSegmentEntity> moverSegments,
+            RoomUnitEntity target,
+            BookingEntity partner,
+            BookingSegmentEntity partnerPart,
+            List<BookingSegmentEntity> partnerSegments,
+            Slept partnerSlept) {
+        LocalDate today = LocalDate.now(clock);
+        boolean keeps = partnerSlept == Slept.FROM_TODAY && partnerPart.getCheckIn().isBefore(today);
+        boolean slept = false;
+        if (hasArrived(partner)) {
+            LocalDate first = later(part.getCheckIn(), partnerPart.getCheckIn());
+            LocalDate came = OverstayRule.firstSleptNight(partner, clock);
+            if (came != null) {
+                first = later(first, came);
+            }
+            boolean pastCheckOutThere = partner.getOccupancyStatus() == OccupancyStatus.CHECKED_IN
+                    && partner.getCheckOut().isBefore(today)
+                    && isCurrentSegment(partnerSegments, partnerPart);
+            LocalDate end = pastCheckOutThere || partnerPart.getCheckOut().isAfter(today) ? today : partnerPart.getCheckOut();
+            slept = first.isBefore(end);
+        }
+        if (keeps || slept) {
+            return takenOnSleptNights(target, partner, mover);
+        }
+        Set<String> notCounted = segmentIds(moverSegments);
+        notCounted.add(partnerPart.getId());
+        return pastNightsConflict(mover, target, part.getRoomId(), part.getCheckIn(), part.getCheckOut(), notCounted);
+    }
+
+    private static LocalDate later(LocalDate a, LocalDate b) {
+        return a.isAfter(b) ? a : b;
+    }
+
+    private static boolean hasArrived(BookingEntity booking) {
+        return booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN
+                || booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT;
+    }
+
+    private UnitConflict takenOnSleptNights(RoomUnitEntity unit, BookingEntity holder, BookingEntity mover) {
+        String wayOn = mover.getCheckOut().isBefore(LocalDate.now(clock))
+                ? "Extend the stay first, then move from today."
+                : "Check out, or extend and move from today.";
+        return new UnitConflict("Room " + unit.getLabel() + " is taken by " + holder.getGuestName() + " on nights "
+                + mover.getGuestName() + " has already slept. " + wayOn, false);
     }
 
     /** {@link #occupantConflict} for a write: the room's row is locked first, as check-in locks it, so the two can't both pass. */

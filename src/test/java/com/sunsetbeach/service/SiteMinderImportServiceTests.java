@@ -24,6 +24,7 @@ import com.sunsetbeach.model.BookingStatusInput;
 import com.sunsetbeach.model.JournalSourceType;
 import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationRateMode;
+import com.sunsetbeach.model.RelocationUndoInput;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.RoomUnitAssignmentInput;
 import com.sunsetbeach.model.SiteMinderImportAction;
@@ -314,8 +315,9 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
 
     /**
      * A move to another type on the stay's first night changes the whole segment in place, so the booking's own type no
-     * longer says what the channel sold. A later change from SiteMinder must still apply; only SiteMinder changing the
-     * type itself is refused.
+     * longer says what the channel sold. A later change from SiteMinder must still apply - its total too after a free
+     * upgrade, which left the channel's price on the stay, but not over a paid one; only SiteMinder changing the type
+     * itself is refused.
      */
     @Test
     void afterAnUpgradeOnTheFirstNight_aSiteMinderChangeStillApplies_aTypeChangeBySiteMinderDoesNot() {
@@ -340,15 +342,75 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
             BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow();
             assertThat(booking.getCheckOut()).isEqualTo(LocalDate.of(2035, 3, 14));
             assertThat(booking.getRoomId()).isEqualTo(upgrade.getId());
-            // The stay is the hotel's upgrade now: SiteMinder's total is reported, never written over it.
-            assertThat(booking.getTotalPrice()).isEqualByComparingTo(priceAfterUpgrade.add(new BigDecimal("1000.00")));
-            assertThat(result.getWarnings()).singleElement().asString().contains("moved to another room type", "wasn't changed");
+            if (mode == RelocationRateMode.KEEP_RATE) {
+                // Still the channel's price: its total, over the extra night too.
+                assertThat(booking.getTotalPrice()).isEqualByComparingTo("9000.00");
+                assertThat(result.getWarnings()).isEmpty();
+            } else {
+                // The price of a paid upgrade: SiteMinder's total is reported, never written over it.
+                assertThat(booking.getTotalPrice()).isEqualByComparingTo(priceAfterUpgrade.add(new BigDecimal("1000.00")));
+                assertThat(result.getWarnings()).singleElement().asString().contains("the price changed with it", "adjust it by hand");
+            }
 
             assertThatThrownBy(() -> importService.importReservation(
                             reservation(reference, SiteMinderReservationStatus.MODIFIED, upgradeName).modifiedAt(BOOKED_AT.plusDays(3))))
                     .isInstanceOf(ConflictException.class)
                     .hasMessageContaining("was made for " + sold.getName());
         }
+    }
+
+    /** A free upgrade made part-way splits the stay; the new total lands on every part, and undoing the move keeps it. */
+    @Test
+    void aNewTotalAfterAFreeUpgradeFromALaterNight_isApplied_andSurvivesUndoingTheMove() {
+        RoomEntity sold = room(2);
+        RoomEntity upgrade = room(2);
+        String soldName = mapped(sold);
+        String reference = newReference();
+        String bookingId =
+                importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, soldName)).getBookingId().orElse(null);
+        actAs(staffAuthentication());
+        bookingService.relocate(bookingId, new RelocationInput("2035-03-11", upgrade.getId()).rateMode(RelocationRateMode.KEEP_RATE));
+        actAs(siteMinderAuthentication());
+
+        SiteMinderImportResult result = importService.importReservation(
+                reservation(reference, SiteMinderReservationStatus.MODIFIED, soldName).totalPrice("7500.00").modifiedAt(BOOKED_AT.plusDays(2)));
+
+        assertThat(result.getWarnings()).isEmpty();
+        assertThat(bookingFor(reference).getTotalPrice()).isEqualByComparingTo("7500.00");
+        actAs(staffAuthentication());
+        bookingService.undoRelocation(bookingId, new RelocationUndoInput("2035-03-11"));
+        assertThat(bookingFor(reference).getTotalPrice()).isEqualByComparingTo("7500.00");
+        assertThat(nightlyPrices(bookingId)).extracting(BigDecimal::toPlainString).containsExactly("2500.00", "2500.00", "2500.00");
+    }
+
+    /** A paid upgrade from a later night that was undone leaves the channel's price, so the next total applies again. */
+    @Test
+    void aNewTotal_isAWarningWhileAPaidMoveStands_andAppliesOnceItIsUndone() {
+        RoomEntity sold = room(2);
+        RoomEntity upgrade = room(2);
+        String soldName = mapped(sold);
+        String reference = newReference();
+        String bookingId =
+                importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, soldName)).getBookingId().orElse(null);
+        actAs(staffAuthentication());
+        bookingService.relocate(bookingId, new RelocationInput("2035-03-11", upgrade.getId()).rateMode(RelocationRateMode.NEW_RATE));
+        BigDecimal paid = bookingFor(reference).getTotalPrice();
+        actAs(siteMinderAuthentication());
+
+        SiteMinderImportResult refused = importService.importReservation(
+                reservation(reference, SiteMinderReservationStatus.MODIFIED, soldName).totalPrice("7500.00").modifiedAt(BOOKED_AT.plusDays(2)));
+
+        assertThat(refused.getWarnings()).singleElement().asString().contains("adjust it by hand");
+        assertThat(bookingFor(reference).getTotalPrice()).isEqualByComparingTo(paid);
+
+        actAs(staffAuthentication());
+        bookingService.undoRelocation(bookingId, new RelocationUndoInput("2035-03-11"));
+        actAs(siteMinderAuthentication());
+        SiteMinderImportResult applied = importService.importReservation(
+                reservation(reference, SiteMinderReservationStatus.MODIFIED, soldName).totalPrice("7800.00").modifiedAt(BOOKED_AT.plusDays(3)));
+
+        assertThat(applied.getWarnings()).isEmpty();
+        assertThat(bookingFor(reference).getTotalPrice()).isEqualByComparingTo("7800.00");
     }
 
     /** Staff notes belong to the front desk: a re-poll that changes dates, party size or status never overwrites or clears them. */
@@ -519,6 +581,25 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
         actAs(staffAuthentication());
         Booking walkIn = bookingService.createStaffBooking(sameNights);
         assertThat(walkIn.getRoomId()).isEqualTo(room.getId());
+    }
+
+    /** SiteMinder moving the arrival of a guest who is staying would cut stayed nights off: reported, nothing written. */
+    @Test
+    void aLaterArrivalForAGuestWhoIsStaying_isSkipped_andNothingChanges() {
+        String roomType = mapped(room(2));
+        String reference = newReference();
+        String bookingId = importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, roomType)).getBookingId().orElse(null);
+        BookingEntity arrived = bookingRepository.findById(bookingId).orElseThrow();
+        arrived.setOccupancyStatus(com.sunsetbeach.model.OccupancyStatus.CHECKED_IN);
+        bookingRepository.saveAndFlush(arrived);
+
+        SiteMinderImportResult result = importService.importReservation(reservation(reference, SiteMinderReservationStatus.MODIFIED, roomType)
+                .checkIn("2035-03-11").totalPrice("6000.00").modifiedAt(BOOKED_AT.plusDays(2)));
+
+        assertThat(result.getAction()).isEqualTo(SiteMinderImportAction.SKIPPED);
+        assertThat(result.getMessage().get()).contains("the nights stayed stay on the booking");
+        assertThat(bookingFor(reference).getCheckIn()).isEqualTo(LocalDate.of(2035, 3, 10));
+        assertThat(bookingFor(reference).getTotalPrice()).isEqualByComparingTo("9000.00");
     }
 
     @Test

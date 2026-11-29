@@ -2469,8 +2469,15 @@ paths:
         a guest who checked in today (nothing slept yet - unless somebody else holds the earlier nights in
         the new room, which then stay in the old one). A guest due out today or past check-out has no night
         left to split off: the whole last segment changes and the history says the earlier nights are now
-        recorded in the new room. A finished part of the stay is a 400 "These nights have passed; use
-        Relocate from a past date (manager)".
+        recorded in the new room. So the new room must have been free on every one of them (for a guest past
+        check-out up to last night, nights anybody else slept past their own check-out included): 409 "Room X
+        is taken by <name> on nights <guest> has already slept." ending in "Extend the stay first, then move
+        from today." (past check-out) or "Check out, or extend and move from today." (due out today). A
+        finished part of the stay is a 400 "These nights have passed; use Relocate from a past date
+        (manager)".
+
+        The first night slept is the hotel day of check-in - or the day before it, for a check-in before 06:00
+        on a day after the arrival date.
 
         A guest past check-out sleeps in their room tonight, so a new room must also be free tonight
         (not blocked, not booked by anybody else): 409 naming the guest it is booked for. The same
@@ -2651,6 +2658,12 @@ paths:
         have to be free), a guest due out today or past check-out has the whole last segment exchanged with
         a history line about the earlier nights, and a finished segment is a 400 "These nights have passed;
         use Relocate from a past date (manager)". `roomMoveNote` says whose earlier nights stayed.
+
+        A swap never leaves two guests on one past night: where the side with no night ahead would take
+        past nights into a room the other guest (or anybody else) has slept in, or keeps, on any of them, the
+        swap is a 409 "Room X is taken by <name> on nights <guest> has already slept." with the same way on as
+        `PUT /bookings/{id}/room-unit` gives. Two guests with no night ahead who slept the same nights are
+        therefore not swapped either.
 
         Both segments must already have a physical room assigned - swapping with nothing isn't a
         swap, it's a single-sided assignment; use `PUT .../room-unit` for that. Two segments that
@@ -2958,9 +2971,14 @@ paths:
         were slept: the segment is split at today and the new room starts there (`roomMoveNote`), so only
         the nights from today have to be free in it; `roomUnitId: null` is then a 400. A guest due out
         today or past check-out with no night left ahead has the whole segment changed, and the history
-        says so; a finished segment is a 400, and so is another room together with a later start that would
-        take a slept night off the stay. A later departure into nights other bookings hold in the
+        says so (the room having to be free on those nights, as for `PUT /bookings/{id}/room-unit`); a
+        finished segment is a 400. A later departure into nights other bookings hold in the
         room is answered by the quote with what can be done (`BookingScheduleQuote.blockers`).
+
+        The arrival date of a guest in the house is never moved past the first night they slept (see
+        `PUT /bookings/{id}/room-unit` for which that is): 409 "These nights have been stayed and stay on the
+        booking. To shorten the stay, change the departure or check out early.", and the quote answers the
+        same. An earlier arrival and the departure change as before.
 
         For a booking split across more than one room by `POST /bookings/{id}/relocate` (see
         `Booking.segments`), a single `checkIn`/`checkOut`/`roomUnitId` triple only has a
@@ -3553,6 +3571,11 @@ paths:
         booking's current room `DIRTY` (`PATCH /room-units/{id}/housekeeping` is the way to mark
         it cleaned again) and reports any outstanding balance - see `CheckOutResult`. Recorded in
         the audit log.
+
+
+        A guest who leaves while still waiting for a new room (`Booking.pendingRoomMove`) has the nights
+        slept since the move recorded in the room they stayed in, prices unchanged; nights from today on
+        stay without a room.
 
 
         An early checkout (before `checkOut`) can also shorten the stay to the day the guest
@@ -10802,7 +10825,11 @@ paths:
           `adults`/`children`. Guest name and channel are not updated. A room type that differs
           from the one originally booked is rejected with 409 (there's no path that changes a
           whole stay's room type - staff have to handle it). A booking cancelled in this system is
-          never reinstated by an import (`SKIPPED`).
+          never reinstated by an import (`SKIPPED`). A guest moved here by a move that kept the price
+          (a free upgrade, another room of the type) still takes the new total, spread over the
+          whole stay; when the price changed with the move (a move at the new rate, or a reprice), the
+          total is only reported in `warnings` and left for a person. An arrival date past the first
+          night a guest in the house has slept changes nothing (`SKIPPED`).
         - `CANCELLED`, reference seen before: cancels the booking through the same path as a
           staff cancellation (`PATCH /bookings/{id}/status`), with the same effects - the room is
           released, and a `PAID` booking's settlement is reversed in the ledger.

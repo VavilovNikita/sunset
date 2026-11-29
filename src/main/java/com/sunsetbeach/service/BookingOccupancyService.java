@@ -244,6 +244,8 @@ public class BookingOccupancyService {
         requireCheckedIn(booking);
         // The nights slept past check-out are charged up to last night; tonight's, accrued at the start of the day, is released.
         overstayChargeService.settleAtCheckOut(booking);
+        // A new room never picked: the nights since the move are recorded where they were slept, while still in the house.
+        String recorded = bookingWriter.recordNightsSleptAtDeparture(booking);
 
         booking.setOccupancyStatus(OccupancyStatus.CHECKED_OUT);
         booking.setCheckedOutAt(nowUtc());
@@ -277,6 +279,7 @@ public class BookingOccupancyService {
                 saved.getId(),
                 "Checked out " + saved.getGuestName() + (roomLabel != null ? " (" + roomLabel + ", now marked dirty)" : "")
                         + shortened
+                        + recorded
                         + (gymCancelled > 0 ? "; " + gymCancelled + " gym reservation(s) cancelled" : "")
                         + (outstanding.signum() > 0
                                 ? "; checkout confirmed with " + PriceFormat.baht(outstanding) + " unpaid"

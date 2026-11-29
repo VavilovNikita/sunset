@@ -224,6 +224,16 @@ public class SiteMinderImportService {
                     + ". Changing a whole stay's room type isn't automated - move the guest by hand.");
         }
 
+        // The desk's paths refuse to take stayed nights off a booking (409), and an import must not fail the poll on
+        // every cycle over it - report it and leave the decision to a person, as for a cancellation after arrival.
+        if (bookingWriter.removesStayedNights(booking, r.checkIn())) {
+            log.warn("SiteMinder reservation {} moves its arrival past nights the guest of booking {} has stayed - not applied",
+                    r.reference(), bookingId);
+            return skipped(bookingId, "SiteMinder now shows reservation " + r.reference() + " arriving on "
+                    + DateText.date(r.checkIn()) + ", but the guest is staying here and the nights stayed stay on the booking. "
+                    + "Nothing was changed - a person needs to look at it.");
+        }
+
         List<String> changes = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
 
@@ -238,18 +248,20 @@ public class SiteMinderImportService {
         // when the sum happens to match - SiteMinder's total, not our rate, is what was agreed.
         BookingEntity current = bookingRepository.findById(bookingId).orElseThrow();
         boolean totalChanges = current.getTotalPrice().compareTo(r.totalPrice()) != 0;
-        // The hotel's own move - split across rooms, or moved to another type in place - leaves a price the channel's
-        // total cannot be laid over: it may hold a paid upgrade. A person decides.
-        String moved = segments.size() > 1 ? "the booking has been split by a relocation"
-                : segments.stream().anyMatch(s -> !s.getRoomId().equals(soldRoomId)) ? "the guest was moved to another room type here"
-                : null;
-        if (datesChange && !totalChanges && moved == null) {
+        // A move that kept the price (a free upgrade, another room of the type) leaves the channel's price on the stay, so
+        // its new total still applies. One that changed it - a move at the new rate, or a reprice - holds a price the
+        // channel's total cannot be laid over: a person decides. Read after the date change, from the parts as they are.
+        List<BookingSegmentEntity> now = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        boolean moved = now.size() > 1 || now.stream().anyMatch(s -> !s.getRoomId().equals(soldRoomId));
+        boolean hotelPrice = moved && now.stream().anyMatch(BookingSegmentEntity::isHotelRate);
+        if (datesChange && !totalChanges && !hotelPrice) {
             bookingWriter.applyAgreedTotal(bookingId, r.totalPrice());
         }
         if (totalChanges) {
-            if (moved != null) {
+            if (hotelPrice) {
                 warnings.add("SiteMinder's total ฿" + r.totalPrice() + " differs from this booking's ฿" + current.getTotalPrice()
-                        + ", but " + moved + ", so the price wasn't changed - adjust it by hand.");
+                        + ", but the guest was moved here and the price changed with it (a new rate or a reprice), so it wasn't"
+                        + " overwritten - adjust it by hand.");
             } else {
                 BigDecimal oldTotal = current.getTotalPrice();
                 bookingWriter.applyAgreedTotal(bookingId, r.totalPrice());

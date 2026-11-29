@@ -239,7 +239,8 @@ class RoomChangeHousekeepingTests extends AbstractIntegrationTest {
         RoomEntity type = type();
         RoomUnitEntity first = unit(type);
         RoomUnitEntity second = unit(type);
-        Booking staying = arrived(booking(first, "Staying", TODAY.minusDays(1), TODAY.plusDays(2)));
+        // The one staying came today: nobody else slept last night in the room the leaving guest's nights go to.
+        Booking staying = arrived(booking(first, "Staying", TODAY, TODAY.plusDays(2)));
         Booking leaving = arrived(booking(second, "Leaving", TODAY.minusDays(1), TODAY));
 
         bookingService.swapSegmentRoomUnit(staying.getId(), staying.getSegments().get(0).getId(),

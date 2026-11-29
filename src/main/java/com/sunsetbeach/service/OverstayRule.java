@@ -11,7 +11,9 @@ import com.sunsetbeach.repository.RoomRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -419,8 +421,8 @@ public class OverstayRule {
                 || holder.getCheckIn().isAfter(LocalDate.now(clock))) {
             return holder;
         }
-        // The hotel day they came: a part that had ended by then was never slept in (a late arrival).
-        LocalDate arrived = arrivalDay(booking, clock);
+        // The first night they slept here: a part that had ended by then was never slept in (a late arrival).
+        LocalDate arrived = firstSleptNight(booking, clock);
         return segments.stream()
                 .filter(s -> s.getCheckIn().isBefore(holder.getCheckIn()) && s.getRoomUnitId() != null)
                 .filter(s -> arrived == null || arrived.isBefore(s.getCheckOut()))
@@ -428,11 +430,26 @@ public class OverstayRule {
                 .orElse(holder);
     }
 
-    /** The hotel day the guest checked in, null without a check-in time. No night before it was slept here. */
-    public static LocalDate arrivalDay(BookingEntity booking, Clock clock) {
-        return booking.getCheckedInAt() == null
-                ? null
-                : booking.getCheckedInAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDate();
+    /**
+     * Until this hotel time a check-in on a day after the booked arrival still belongs to the night before: the guest
+     * sleeps what is left of it in the room they are given (a flight that lands after midnight). From this time on it is
+     * the new day, and the night before was not slept here.
+     */
+    static final LocalTime NIGHT_ARRIVAL_UNTIL = LocalTime.of(6, 0);
+
+    /**
+     * The date of the first night the guest slept here: the hotel day they checked in - or the day before it, for a
+     * check-in before {@link #NIGHT_ARRIVAL_UNTIL} when that night is one of the stay's. Null without a check-in time.
+     * No night before it was slept here.
+     */
+    public static LocalDate firstSleptNight(BookingEntity booking, Clock clock) {
+        if (booking.getCheckedInAt() == null) {
+            return null;
+        }
+        ZonedDateTime came = booking.getCheckedInAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone());
+        LocalDate day = came.toLocalDate();
+        boolean nightBefore = came.toLocalTime().isBefore(NIGHT_ARRIVAL_UNTIL) && day.isAfter(booking.getCheckIn());
+        return nightBefore ? day.minusDays(1) : day;
     }
 
     /** A guest in the house whose part of the stay holding {@code today} has no room: someone has to pick it. */

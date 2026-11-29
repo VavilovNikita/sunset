@@ -48,17 +48,21 @@ class SleptNightsTests extends RoomScenarioTestBase {
         assertThat(lastEntry(ben).getSummary()).contains("; moved from today, earlier nights stay in room " + type.unit(1).getLabel());
     }
 
-    /** The one due out today has no night left to split off: their part moves whole, and the history says what went along. */
+    /**
+     * The one due out today has no night left to split off: their part moves whole, and the history says what went along -
+     * here beside a guest who came today, so nobody else slept in that room on those nights.
+     */
     @Test
     void aSwapWithAGuestDueOut_movesThatPartWhole_andSaysSo() {
         Type type = type(2);
-        Booking stays = arrived(booking(type, 0, "Stays", TODAY.minusDays(2), TODAY.plusDays(3)));
+        Booking stays = booking(type, 0, "Came Today", TODAY, TODAY.plusDays(3));
+        occupancyService.checkIn(stays.getId());
         Booking leaves = arrived(booking(type, 1, "Leaves", TODAY.minusDays(3), TODAY));
 
         Booking swapped = bookingService.swapSegmentRoomUnit(
                 stays.getId(), segment(stays, 0), new SwapSegmentRoomUnitInput(segment(leaves, 0)));
 
-        assertThat(parts(swapped)).containsExactly(part(TODAY.minusDays(2), TODAY, type.unit(0)), part(TODAY, TODAY.plusDays(3), type.unit(1)));
+        assertThat(parts(swapped)).containsExactly(part(TODAY, TODAY.plusDays(3), type.unit(1)));
         assertThat(parts(read(leaves))).containsExactly(part(TODAY.minusDays(3), TODAY, type.unit(0)));
         assertThat(lastEntry(leaves).getSummary()).contains("; the earlier nights (" + DateText.date(TODAY.minusDays(3)) + " to "
                 + DateText.date(TODAY) + ") are now recorded in room " + type.unit(0).getLabel());
@@ -114,11 +118,12 @@ class SleptNightsTests extends RoomScenarioTestBase {
         Booking guest = arrived(booking(type, 0, "Dragged", TODAY.minusDays(1), TODAY.plusDays(2)));
         BookingScheduleInput input =
                 new BookingScheduleInput(TODAY.toString(), TODAY.plusDays(3).toString()).roomUnitId(type.unit(1).getId());
-        String sentence = "Nights already slept can't be taken off the stay in the same change - keep the arrival date and change the room.";
+        String sentence =
+                "These nights have been stayed and stay on the booking. To shorten the stay, change the departure or check out early.";
 
         assertThat(bookingService.quoteSchedule(guest.getId(), input).getReason().get()).isEqualTo(sentence);
         assertThatThrownBy(() -> bookingService.updateSchedule(guest.getId(), input))
-                .isInstanceOf(BadRequestException.class).hasMessage(sentence);
+                .isInstanceOf(ConflictException.class).hasMessage(sentence);
         assertThat(parts(read(guest))).containsExactly(part(TODAY.minusDays(1), TODAY.plusDays(2), type.unit(0)));
     }
 

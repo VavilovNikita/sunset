@@ -51,11 +51,25 @@ public class BookingSegmentEntity {
 
     private BigDecimal totalPrice;
 
+    /**
+     * The price of this part is the hotel's own now, not what was agreed when the booking was made: a move at the new
+     * room type's rate or a reprice set it (V167). A part split off carries it along. Read by the SiteMinder import.
+     */
+    private boolean hotelRate;
+
     @UtcCreationTimestamp
     private LocalDateTime createdAt;
 
     public String getId() {
         return id;
+    }
+
+    public boolean isHotelRate() {
+        return hotelRate;
+    }
+
+    public void setHotelRate(boolean hotelRate) {
+        this.hotelRate = hotelRate;
     }
 
     public String getBookingId() {
