@@ -29,7 +29,7 @@ public class MedicalCertificateController implements MedicalCertificatesApi {
 
     @Override
     public ResponseEntity<List<MedicalCertificate>> listMedicalCertificates(String employeeUserId, String from, String to) {
-        return ResponseEntity.ok(service.list(employeeUserId, from, to));
+        return ResponseEntity.ok(service.list(employeeUserId, from, to, CertificateAccess.ofCaller()));
     }
 
     @Override

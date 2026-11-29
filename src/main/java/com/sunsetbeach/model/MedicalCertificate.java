@@ -20,7 +20,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * A medical certificate kept for one employee and a period of hotel dates (both ends inclusive, at most 90 days). It stands on its own: removing a roster day never removes it, and nothing deletes it automatically. 
+ * A medical certificate kept for one employee and a period of hotel dates (both ends inclusive, at most 90 days). It stands on its own: removing a roster day never removes it, and nothing deletes it automatically. &#x60;note&#x60; and &#x60;files&#x60; are health data, present only for the &#x60;HR&#x60; job function and ADMIN; for anyone else the two properties are absent. 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -45,6 +45,8 @@ public class MedicalCertificate {
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime createdAt;
 
+  private Integer fileCount;
+
   @Valid
   private List<@Valid MedicalCertificateFile> files = new ArrayList<>();
 
@@ -55,7 +57,7 @@ public class MedicalCertificate {
   /**
    * Constructor with only required parameters
    */
-  public MedicalCertificate(String id, String employeeUserId, String employeeName, String fromDate, String toDate, String uploadedByUserId, String uploadedByName, OffsetDateTime createdAt, List<@Valid MedicalCertificateFile> files) {
+  public MedicalCertificate(String id, String employeeUserId, String employeeName, String fromDate, String toDate, String uploadedByUserId, String uploadedByName, OffsetDateTime createdAt, Integer fileCount) {
     this.id = id;
     this.employeeUserId = employeeUserId;
     this.employeeName = employeeName;
@@ -64,7 +66,7 @@ public class MedicalCertificate {
     this.uploadedByUserId = uploadedByUserId;
     this.uploadedByName = uploadedByName;
     this.createdAt = createdAt;
-    this.files = files;
+    this.fileCount = fileCount;
   }
 
   public MedicalCertificate id(String id) {
@@ -168,9 +170,10 @@ public class MedicalCertificate {
   }
 
   /**
-   * Get note
+   * `HR` and ADMIN only. Absent when there is no note, and absent for anyone else.
    * @return note
    */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   
   @JsonProperty("note")
   public String getNote() {
@@ -238,6 +241,25 @@ public class MedicalCertificate {
     this.createdAt = createdAt;
   }
 
+  public MedicalCertificate fileCount(Integer fileCount) {
+    this.fileCount = fileCount;
+    return this;
+  }
+
+  /**
+   * How many files the certificate holds. For every reader.
+   * @return fileCount
+   */
+  @NotNull 
+  @JsonProperty("fileCount")
+  public Integer getFileCount() {
+    return fileCount;
+  }
+
+  public void setFileCount(Integer fileCount) {
+    this.fileCount = fileCount;
+  }
+
   public MedicalCertificate files(List<@Valid MedicalCertificateFile> files) {
     this.files = files;
     return this;
@@ -252,10 +274,11 @@ public class MedicalCertificate {
   }
 
   /**
-   * Get files
+   * `HR` and ADMIN only; absent for anyone else, who gets `fileCount` alone.
    * @return files
    */
-  @NotNull @Valid 
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  @Valid 
   @JsonProperty("files")
   public List<@Valid MedicalCertificateFile> getFiles() {
     return files;
@@ -283,12 +306,13 @@ public class MedicalCertificate {
         Objects.equals(this.uploadedByUserId, medicalCertificate.uploadedByUserId) &&
         Objects.equals(this.uploadedByName, medicalCertificate.uploadedByName) &&
         Objects.equals(this.createdAt, medicalCertificate.createdAt) &&
+        Objects.equals(this.fileCount, medicalCertificate.fileCount) &&
         Objects.equals(this.files, medicalCertificate.files);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, employeeUserId, employeeName, fromDate, toDate, note, uploadedByUserId, uploadedByName, createdAt, files);
+    return Objects.hash(id, employeeUserId, employeeName, fromDate, toDate, note, uploadedByUserId, uploadedByName, createdAt, fileCount, files);
   }
 
   @Override
@@ -304,6 +328,7 @@ public class MedicalCertificate {
     sb.append("    uploadedByUserId: ").append(toIndentedString(uploadedByUserId)).append("\n");
     sb.append("    uploadedByName: ").append(toIndentedString(uploadedByName)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
+    sb.append("    fileCount: ").append(toIndentedString(fileCount)).append("\n");
     sb.append("    files: ").append(toIndentedString(files)).append("\n");
     sb.append("}");
     return sb.toString();

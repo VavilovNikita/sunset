@@ -8,8 +8,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
  * What the signed-in member of staff may do with medical certificates: the HR job function (an authority of its
- * own, never part of the role ladder) or the ADMIN role handle files; only ADMIN deletes. A MANAGER holds
- * neither.
+ * own, never part of the role ladder) or the ADMIN role handle files and read notes and file names; only ADMIN
+ * deletes. A MANAGER holds neither.
  */
 final class CertificateAccess {
 

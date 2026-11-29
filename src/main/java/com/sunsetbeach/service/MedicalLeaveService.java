@@ -123,7 +123,7 @@ public class MedicalLeaveService {
         RosterMedicalLeaveResult result = new RosterMedicalLeaveResult(
                 text(days.created()), text(days.replaced()), text(days.unchanged()), text(days.unlocked()));
         if (outcome.certificateId() != null) {
-            result.certificate(certificateService.get(outcome.certificateId()));
+            result.certificate(certificateService.get(outcome.certificateId(), access));
         }
         return result;
     }

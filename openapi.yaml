@@ -9743,10 +9743,13 @@ paths:
     get:
       operationId: listMedicalCertificates
       tags: [MedicalCertificates]
-      summary: List certificates, with their files' metadata
+      summary: List certificates
       description: >
         Requires MANAGER or above, or the `HR` job function. `from`/`to` select the certificates whose
-        period overlaps that range (either may be omitted). Newest first. No file content.
+        period overlaps that range (either may be omitted). Newest first. No file content. **A caller
+        who is neither `HR` nor ADMIN gets no `note` and no `files`** - a note and a file name can
+        carry a diagnosis - only who the certificate is for, its dates, who uploaded it and when, and
+        `fileCount`. Both properties are left out of the response, not sent as null.
       parameters:
         - name: employeeUserId
           in: query
@@ -19794,8 +19797,9 @@ components:
       description: >
         A medical certificate kept for one employee and a period of hotel dates (both ends
         inclusive, at most 90 days). It stands on its own: removing a roster day never removes it,
-        and nothing deletes it automatically.
-      required: [id, employeeUserId, employeeName, fromDate, toDate, uploadedByUserId, uploadedByName, createdAt, files]
+        and nothing deletes it automatically. `note` and `files` are health data, present only for the
+        `HR` job function and ADMIN; for anyone else the two properties are absent.
+      required: [id, employeeUserId, employeeName, fromDate, toDate, uploadedByUserId, uploadedByName, createdAt, fileCount]
       properties:
         id:
           type: string
@@ -19812,6 +19816,8 @@ components:
         note:
           type: string
           x-sensitive: true
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: "`HR` and ADMIN only. Absent when there is no note, and absent for anyone else."
         uploadedByUserId:
           type: string
         uploadedByName:
@@ -19819,8 +19825,13 @@ components:
         createdAt:
           type: string
           format: date-time
+        fileCount:
+          type: integer
+          description: How many files the certificate holds. For every reader.
         files:
           type: array
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          description: "`HR` and ADMIN only; absent for anyone else, who gets `fileCount` alone."
           items:
             $ref: "#/components/schemas/MedicalCertificateFile"
 

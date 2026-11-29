@@ -239,7 +239,7 @@ class MedicalCertificateTests extends NotificationTestBase {
 
         MockHttpServletResponse list = send(get("/medical-certificates").param("employeeUserId", employee.getId()), manager);
         assertThat(list.getStatus()).isEqualTo(200);
-        assertThat(json(list).get(0).get("files")).hasSize(1);
+        assertThat(json(list).get(0).get("fileCount").asInt()).isEqualTo(1);
 
         assertThat(send(get(fileUrl(certificate, 0)), manager).getStatus()).isEqualTo(403);
         assertThat(send(upload(D1, D2, null, file("a.pdf", PDF)), manager).getStatus()).isEqualTo(403);
@@ -262,6 +262,97 @@ class MedicalCertificateTests extends NotificationTestBase {
         assertThat(auditOfPeople()).filteredOn(a -> a.getAction() == AuditAction.MEDICAL_CERTIFICATE_FILE_DOWNLOADED)
                 .extracting(com.sunsetbeach.entity.AuditLogEntity::getActorUserId)
                 .containsExactlyInAnyOrder(hr.getId(), admin.getId());
+    }
+
+    @Test
+    void aManagerWithoutHrGetsNoNoteAndNoFileNameInAnyResponse() throws Exception {
+        entry(employee, D1, mc);
+        JsonNode certificate = certificate(D1, D2, NOTE, file(FILE_NAME, PDF), file("dengue-followup.png", PNG));
+        certificate(D3, D3, null, file(FILE_NAME, PDF));
+        String base = "/medical-certificates/" + id(certificate);
+
+        MockHttpServletResponse list = send(get("/medical-certificates").param("employeeUserId", employee.getId()), manager);
+
+        assertThat(list.getStatus()).isEqualTo(200);
+        assertThat(json(list)).hasSize(2).allSatisfy(c -> {
+            // Left out altogether: not null, not an empty list, not a placeholder.
+            assertThat(c.has("note")).isFalse();
+            assertThat(c.has("files")).isFalse();
+            assertThat(c.propertyNames()).containsExactlyInAnyOrder(
+                    "id", "employeeUserId", "employeeName", "fromDate", "toDate", "uploadedByUserId", "uploadedByName", "createdAt", "fileCount");
+        });
+        assertThat(json(list).valueStream().map(c -> c.get("fileCount").asInt())).containsExactlyInAnyOrder(1, 2);
+
+        // Everything else a manager can ask about it, refusals included.
+        List<MockHttpServletResponse> responses = new ArrayList<>(List.of(list));
+        for (AbstractMockHttpServletRequestBuilder<?> request : List.<AbstractMockHttpServletRequestBuilder<?>>of(
+                get("/medical-certificates"), get("/roster?year=2033&month=5"), get("/audit-log?entityType=MEDICAL_CERTIFICATE"),
+                sickLeave(mc, D1, D1, null), upload(D1, D1, null, file("a.pdf", PDF)), get(fileUrl(certificate, 0)),
+                patch(base).contentType(MediaType.APPLICATION_JSON).content("{}"), delete(base), delete(fileUrl(certificate, 0)))) {
+            responses.add(send(request, manager));
+        }
+        for (MockHttpServletResponse response : responses) {
+            assertThat(response.getContentAsString(StandardCharsets.UTF_8).toLowerCase()).doesNotContain("dengue");
+            assertThat(String.valueOf(response.getHeader("Content-Disposition"))).doesNotContain("dengue");
+        }
+
+        // The HR director, an administrator, and a manager who is also the HR director get both.
+        UserEntity hrManager = user("Harriet", Role.MANAGER, "HR");
+        for (UserEntity reader : List.of(hr, admin, hrManager)) {
+            JsonNode full = json(send(get("/medical-certificates").param("employeeUserId", employee.getId()).param("to", D2.toString()), reader)).get(0);
+            assertThat(full.get("note").asString()).isEqualTo(NOTE);
+            assertThat(full.get("fileCount").asInt()).isEqualTo(2);
+            assertThat(full.get("files").valueStream().map(f -> f.get("originalName").asString()))
+                    .containsExactlyInAnyOrder(FILE_NAME, "dengue-followup.png");
+        }
+    }
+
+    @Test
+    void theMigrationFlagsEveryVersionOfMc_andRunningItAgainTouchesNothing() throws IOException {
+        String sql = new String(
+                getClass().getResourceAsStream("/db/migration/V170__medical_certificate_flag_on_every_mc_version.sql").readAllBytes(),
+                StandardCharsets.UTF_8);
+        String retired = version("mc", ShiftCodeKind.ABSENCE, false, null, "2019-01-01", false);
+        String beforeKind = version(" Mc ", null, false, null, "2019-02-01", false);
+        String active = version("MC", ShiftCodeKind.ABSENCE, true, null, "2019-03-01", true);
+        String worked = version("MC", ShiftCodeKind.MORNING, false, "09:00", "2018-01-01", false);
+        String other = version("MCX", ShiftCodeKind.ABSENCE, false, null, "2019-01-01", false);
+
+        jdbc.execute(sql);
+
+        for (String id : List.of(retired, beforeKind, active)) {
+            assertThat(shiftCodeRepository.findById(id).orElseThrow()).satisfies(c -> {
+                assertThat(c.isRequiresCertificate()).as(c.getCode() + " " + c.getEffectiveFrom()).isTrue();
+                assertThat(c.getKind()).isEqualTo(ShiftCodeKind.ABSENCE);
+            });
+        }
+        assertThat(shiftCodeRepository.findById(worked).orElseThrow().isRequiresCertificate()).isFalse();
+        assertThat(shiftCodeRepository.findById(other).orElseThrow().isRequiresCertificate()).isFalse();
+
+        // A row Postgres rewrote gets a new xmin, so an unchanged list means the second run updated no row.
+        String versions = "SELECT id || ':' || xmin::text FROM \"ShiftCode\" ORDER BY id";
+        List<String> after = jdbc.queryForList(versions, String.class);
+        jdbc.execute(sql);
+        assertThat(jdbc.queryForList(versions, String.class)).isEqualTo(after);
+    }
+
+    private String version(String code, ShiftCodeKind kind, boolean requiresCertificate, String start, String effectiveFrom, boolean current) {
+        com.sunsetbeach.entity.ShiftCodeEntity entity = new com.sunsetbeach.entity.ShiftCodeEntity();
+        entity.setCode(code);
+        entity.setKind(kind);
+        entity.setRequiresCertificate(requiresCertificate);
+        if (start != null) {
+            entity.setStartTime1(java.time.LocalTime.parse(start));
+            entity.setEndTime1(java.time.LocalTime.parse(start).plusHours(8));
+            entity.setCountsAsWorked(true);
+        }
+        entity.setPaid(true);
+        entity.setEffectiveFrom(LocalDate.parse(effectiveFrom));
+        entity.setActive(current);
+        entity.setCreatedByUserId(manager.getId());
+        String id = shiftCodeRepository.saveAndFlush(entity).getId();
+        shiftCodeIds.add(id);
+        return id;
     }
 
     @Test
