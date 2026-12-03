@@ -10,6 +10,8 @@ import com.sunsetbeach.model.LifecycleEmailSettings;
 import com.sunsetbeach.model.LifecycleEmailSettingsUpdateInput;
 import com.sunsetbeach.model.NotificationSettings;
 import com.sunsetbeach.model.NotificationSettingsUpdateInput;
+import com.sunsetbeach.model.PayslipSettings;
+import com.sunsetbeach.model.PayslipSettingsInput;
 import com.sunsetbeach.model.PrintAttemptResult;
 import com.sunsetbeach.model.PrintLayout;
 import com.sunsetbeach.model.PrintLayoutDocument;
@@ -150,6 +152,47 @@ public interface SettingsApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"lateGraceMinutes\" : 20, \"terminalAlertsEnabled\" : true, \"absenceMinutes\" : 211, \"manualUpdatesEnabled\" : true, \"quietEnd\" : \"quietEnd\", \"lateEnabled\" : true, \"terminalSilenceMinutes\" : 858, \"minLateGraceMinutes\" : 6, \"quietStart\" : \"quietStart\", \"defaultLanguage\" : \"EN\", \"blockLastDayEnabled\" : true, \"blockCreatedEnabled\" : true, \"morningTime\" : \"morningTime\", \"lateRecipientUserIds\" : [ \"lateRecipientUserIds\", \"lateRecipientUserIds\" ], \"absenceEnabled\" : true, \"quietHoursEnabled\" : true, \"directorUserIds\" : [ \"directorUserIds\", \"directorUserIds\" ], \"blockExpiredEnabled\" : true, \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * GET /settings/payslip : Read the payslip template
+     * Requires role &#x60;ADMIN&#x60;, like every &#x60;/settings/_*&#x60; route. The template a NEW payslip copies: the printed texts and the two ordered label lists. An existing slip never changes with it. 
+     *
+     * @return The template. (status code 200)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     */
+    @RequestMapping(
+        method = RequestMethod.GET,
+        value = "/settings/payslip",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<PayslipSettings> getPayslipSettings(
+        
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"incomeLines\" : [ { \"allowsNote\" : true, \"label\" : \"label\" }, { \"allowsNote\" : true, \"label\" : \"label\" } ], \"companyNameTh\" : \"companyNameTh\", \"deductionLines\" : [ { \"allowsNote\" : true, \"label\" : \"label\" }, { \"allowsNote\" : true, \"label\" : \"label\" } ], \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -500,6 +543,55 @@ public interface SettingsApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"lateGraceMinutes\" : 20, \"terminalAlertsEnabled\" : true, \"absenceMinutes\" : 211, \"manualUpdatesEnabled\" : true, \"quietEnd\" : \"quietEnd\", \"lateEnabled\" : true, \"terminalSilenceMinutes\" : 858, \"minLateGraceMinutes\" : 6, \"quietStart\" : \"quietStart\", \"defaultLanguage\" : \"EN\", \"blockLastDayEnabled\" : true, \"blockCreatedEnabled\" : true, \"morningTime\" : \"morningTime\", \"lateRecipientUserIds\" : [ \"lateRecipientUserIds\", \"lateRecipientUserIds\" ], \"absenceEnabled\" : true, \"quietHoursEnabled\" : true, \"directorUserIds\" : [ \"directorUserIds\", \"directorUserIds\" ], \"blockExpiredEnabled\" : true, \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * PUT /settings/payslip : Change the payslip template
+     * Requires role &#x60;ADMIN&#x60;. Replaces the texts and both label lists (1 to 20 lines a side, labels 1 to 60 characters, order &#x3D; array order). Audited &#x60;PAYSLIP_SETTINGS_UPDATED&#x60; naming what changed (texts and labels as a count of changes, not their content); an unchanged PUT writes and audits nothing. 
+     *
+     * @param payslipSettingsInput  (required)
+     * @return The saved template. (status code 200)
+     *         or A text is empty or too long, a list is empty or too long, or a label is empty or too long. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     */
+    @RequestMapping(
+        method = RequestMethod.PUT,
+        value = "/settings/payslip",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<PayslipSettings> updatePayslipSettings(
+         @Valid @RequestBody PayslipSettingsInput payslipSettingsInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"incomeLines\" : [ { \"allowsNote\" : true, \"label\" : \"label\" }, { \"allowsNote\" : true, \"label\" : \"label\" } ], \"companyNameTh\" : \"companyNameTh\", \"deductionLines\" : [ { \"allowsNote\" : true, \"label\" : \"label\" }, { \"allowsNote\" : true, \"label\" : \"label\" } ], \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

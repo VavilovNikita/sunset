@@ -221,6 +221,12 @@ tags:
       (`PATCH /room-units/positions`) and replacing the background image are MANAGER or above;
       viewing is CASHIER or above, same floor as `GET /bookings/today`. Internal only - unlike
       Rooms' image endpoints, nothing here is reachable from the public site.
+  - name: Payslips
+    description: >
+      Payslips typed in by the HR director or an administrator (pay is a monthly salary kept off-system, so
+      nothing is calculated from the roster, attendance or pay rates): stored, totalled by the server, issued and
+      printed by the browser. Every route is ADMIN or the `HR` job function - a manager without `HR` gets 403,
+      salaries being more sensitive than medical certificates. Amounts never appear in the audit log.
   - name: MedicalCertificates
     description: >
       Medical (sick leave) certificates kept per employee and period. The route floor is MANAGER or
@@ -9739,6 +9745,430 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /payslips:
+    get:
+      operationId: listPayslips
+      tags: [Payslips]
+      summary: List payslips of a month or of one employee
+      description: >
+        Requires ADMIN or the `HR` job function (a MANAGER without `HR` gets 403). At least one of `period`
+        and `employeeUserId` is required (400 otherwise); with both, that employee's slips of that month. A month
+        lists every slip of it, voided ones included, ordered by employee name; one employee's history is
+        newest month first. Each row carries the server's `netIncome`.
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}$'
+        - name: employeeUserId
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The matching payslips.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PayslipSummary"
+        "400":
+          description: Neither filter given, or `period` is not `YYYY-MM`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+    post:
+      operationId: createPayslip
+      tags: [Payslips]
+      summary: Start a payslip (a draft) for an employee and a month
+      description: >
+        Requires ADMIN or `HR`. Creates a `DRAFT` prefilled with the snapshot fields and the amounts of the
+        employee's most recent non-void payslip, if there is one (a line is matched by side and label; a line
+        the template has and that slip had not starts at zero); otherwise from the user record (name, the area's
+        name as department) and zero amounts. The line labels are the current template's - a later change of
+        the template never alters a slip. Nothing is read from the roster, attendance, certificates or pay
+        rates. `period` may be at most one month after the hotel's current month; the past is open. A
+        deactivated employee gets no new payslip (400). One live (not void) payslip per employee and month:
+        a second is 409 naming the existing one. Audited `PAYSLIP_CREATED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipCreateInput"
+      responses:
+        "201":
+          description: The new draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        "400":
+          description: Bad `period`, one too far ahead, or a deactivated employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The employee already has a live payslip for that month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /payslips/prepare:
+    post:
+      operationId: preparePayslips
+      tags: [Payslips]
+      summary: Create the month's drafts for everyone who had a payslip the month before
+      description: >
+        Requires ADMIN or `HR`. For every active employee who has a non-void payslip in the previous month and
+        none (live) in `period`, creates a draft prefilled as `POST /payslips` does. Never overwrites and is
+        safe to repeat: a second call creates nothing. Same `period` limits as `POST /payslips`. One audit entry
+        per draft created.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipPrepareInput"
+      responses:
+        "200":
+          description: The drafts created by this call (empty when there was nothing to prepare).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipPrepareResult"
+        "400":
+          description: Bad `period` or one too far ahead.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+
+  /payslips/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getPayslip
+      tags: [Payslips]
+      summary: One payslip, with its lines and the server's totals
+      description: >
+        Requires ADMIN or `HR`. A void or issued slip is returned exactly as it was, whatever the template or
+        the user record say now, and can be printed again identically at any time.
+      responses:
+        "200":
+          description: The payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    patch:
+      operationId: updatePayslip
+      tags: [Payslips]
+      summary: Save a draft - the snapshot fields and every line's amount
+      description: >
+        Requires ADMIN or `HR`. `DRAFT` only (409 once issued or void). The whole content is sent each time:
+        `lines` must name every line of the slip exactly once (400 on `lines` otherwise); a snapshot field left
+        out is cleared (`employeeName` is required). Labels are not editable - the template is the place; a
+        note is accepted only on a line whose template allowed one. Amounts are decimal strings, 0 to
+        9,999,999.99, at most two decimals; a bad one is a 400 on `lines` in the server's words. A save whose
+        `netIncome` would be below zero is a 400 on `lines`. Totals are recomputed by the server and returned.
+        Audited `PAYSLIP_UPDATED` naming the employee and month, never an amount.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipUpdateInput"
+      responses:
+        "200":
+          description: The saved draft with its totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        "400":
+          description: A field or an amount is not acceptable, or the net would be negative.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The payslip is not a draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      operationId: deletePayslip
+      tags: [Payslips]
+      summary: Delete a draft
+      description: >
+        Requires ADMIN or `HR`. `DRAFT` only - an issued slip is never deleted (void it), 409 otherwise.
+        Audited `PAYSLIP_DELETED`.
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkTrue"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The payslip is issued or void.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /payslips/{id}/issue:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: issuePayslip
+      tags: [Payslips]
+      summary: Issue a draft - freeze it
+      description: >
+        Requires ADMIN or `HR`. `DRAFT` -> `ISSUED` (409 otherwise): the slip can no longer be edited or deleted,
+        only voided. The company texts (title, name, addresses) are copied from the current template at this
+        moment, so what is issued is what is printed from then on. Audited `PAYSLIP_ISSUED`.
+      responses:
+        "200":
+          description: The issued payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Not a draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /payslips/{id}/void:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: voidPayslip
+      tags: [Payslips]
+      summary: Void an issued payslip
+      description: >
+        Requires ADMIN or `HR`. `ISSUED` -> `VOID` with a required reason (a draft is deleted instead; 409).
+        The slip stays on record, printed with a VOID mark, and a new draft can be started for that month.
+        Audited `PAYSLIP_VOIDED` with the reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipVoidInput"
+      responses:
+        "200":
+          description: The voided payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        "400":
+          description: No reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Not an issued payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /payslips/{id}/correct:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: correctPayslip
+      tags: [Payslips]
+      summary: Void an issued payslip and start its replacement, in one transaction
+      description: >
+        Requires ADMIN or `HR`. What "Correct" does on the screen: `ISSUED` -> `VOID` (reason required, as for
+        `/void`) and a new `DRAFT` for the same employee and month prefilled from the voided slip itself
+        (its snapshot fields, labels, notes and amounts - not the template's), with the company texts of the
+        current template. Either both happen or neither. Audited `PAYSLIP_VOIDED` and `PAYSLIP_CREATED`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipVoidInput"
+      responses:
+        "200":
+          description: The new draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payslip"
+        "400":
+          description: No reason.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Not an issued payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /settings/payslip:
+    get:
+      operationId: getPayslipSettings
+      tags: [Settings]
+      summary: Read the payslip template
+      description: >
+        Requires role `ADMIN`, like every `/settings/*` route. The template a NEW payslip copies: the printed
+        texts and the two ordered label lists. An existing slip never changes with it.
+      responses:
+        "200":
+          description: The template.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: updatePayslipSettings
+      tags: [Settings]
+      summary: Change the payslip template
+      description: >
+        Requires role `ADMIN`. Replaces the texts and both label lists (1 to 20 lines a side, labels 1 to 60
+        characters, order = array order). Audited `PAYSLIP_SETTINGS_UPDATED` naming what changed (texts and
+        labels as a count of changes, not their content); an unchanged PUT writes and audits nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipSettingsInput"
+      responses:
+        "200":
+          description: The saved template.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipSettings"
+        "400":
+          description: A text is empty or too long, a list is empty or too long, or a label is empty or too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /medical-certificates:
     get:
       operationId: listMedicalCertificates
@@ -13325,6 +13755,14 @@ components:
             error: Forbidden
     ForbiddenManagerPlus:
       description: Token is valid but lacks the required role (`MANAGER` or above).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorMessage"
+          example:
+            error: Forbidden
+    ForbiddenAdminOrHr:
+      description: Token is valid but the caller is neither `ADMIN` nor holds the `HR` job function (a manager without `HR` included).
       content:
         application/json:
           schema:
@@ -19126,6 +19564,12 @@ components:
         - MEDICAL_CERTIFICATE_DELETED
         - MEDICAL_CERTIFICATE_FILE_DELETED
         - MEDICAL_CERTIFICATE_FILE_DOWNLOADED
+        - PAYSLIP_CREATED
+        - PAYSLIP_UPDATED
+        - PAYSLIP_ISSUED
+        - PAYSLIP_VOIDED
+        - PAYSLIP_DELETED
+        - PAYSLIP_SETTINGS_UPDATED
 
     AuditEntityType:
       type: string
@@ -19139,7 +19583,7 @@ components:
         (`entityType=Booking` 400s while `entityType=BOOKING` works), which is exactly the
         asymmetry every other enum in this API avoids by keeping its JSON value identical to its
         Java constant name.
-      enum: [BOOKING, ROOM, ORDER, SHIFT, USER, ROOM_UNIT, PROPERTY_MAP, PRINT_JOB, MAINTENANCE_TASK, TABLE, SPA_APPOINTMENT, GUEST, SPA_MAP, SHIFT_CODE, ROSTER_ENTRY, STAFF_AREA_COVERAGE_RULE, ATTENDANCE_PUNCH, EMPLOYEE_PAY_RATE, ATTENDANCE_DEVICE, MENU_ITEM, PAYMENT, SETTINGS, NIGHT_AUDIT, LEDGER_ENTRY, LEDGER_ACCOUNT, SITEMINDER_ROOM_TYPE_MAPPING, RESTAURANT_MAP, GYM_DEVICE, GYM_RESERVATION, GYM_HALL_SETTINGS, LIGHTING_DEVICE, SHIFT_CHANGE_REQUEST, MEDICAL_CERTIFICATE]
+      enum: [BOOKING, ROOM, ORDER, SHIFT, USER, ROOM_UNIT, PROPERTY_MAP, PRINT_JOB, MAINTENANCE_TASK, TABLE, SPA_APPOINTMENT, GUEST, SPA_MAP, SHIFT_CODE, ROSTER_ENTRY, STAFF_AREA_COVERAGE_RULE, ATTENDANCE_PUNCH, EMPLOYEE_PAY_RATE, ATTENDANCE_DEVICE, MENU_ITEM, PAYMENT, SETTINGS, NIGHT_AUDIT, LEDGER_ENTRY, LEDGER_ACCOUNT, SITEMINDER_ROOM_TYPE_MAPPING, RESTAURANT_MAP, GYM_DEVICE, GYM_RESERVATION, GYM_HALL_SETTINGS, LIGHTING_DEVICE, SHIFT_CHANGE_REQUEST, MEDICAL_CERTIFICATE, PAYSLIP]
 
     AuditLogEntry:
       type: object
@@ -19871,6 +20315,297 @@ components:
           type: string
           nullable: true
           x-sensitive: true
+
+    PayslipSide:
+      type: string
+      enum: [INCOME, DEDUCTION]
+      description: Which column of the slip a line is printed in.
+
+    PayslipStatus:
+      type: string
+      enum: [DRAFT, ISSUED, VOID]
+      description: >
+        `DRAFT` is freely edited and can be deleted; `ISSUED` is frozen; `VOID` is an issued slip withdrawn
+        with a reason (kept on record, printed with a VOID mark).
+
+    PayslipLine:
+      type: object
+      description: >
+        One line of a slip. `label` is a frozen copy of the template's label; `displayLabel` is what is printed
+        ("Other (uniform)" - the label with its note). `amount` is a decimal string with two decimals; a zero
+        line prints "-".
+      required: [id, side, position, label, displayLabel, allowsNote, amount]
+      properties:
+        id:
+          type: string
+        side:
+          $ref: "#/components/schemas/PayslipSide"
+        position:
+          type: integer
+        label:
+          type: string
+        displayLabel:
+          type: string
+        allowsNote:
+          type: boolean
+        note:
+          type: string
+          description: Up to 60 characters, only on a line whose template allowed a note.
+        amount:
+          type: string
+          x-sensitive: true
+
+    Payslip:
+      type: object
+      description: >
+        One employee's month as printed. The employee block and the company block are copies taken when the slip
+        was made (the company block again when it was issued). `totalIncome`, `totalDeduction` and `netIncome` are
+        computed by the server from the lines on every read - a client never sums.
+      required: [id, employeeUserId, period, employeeName, title, companyNameTh, addressTh, addressEn, status, lines, totalIncome, totalDeduction, netIncome, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        employeeUserId:
+          type: string
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: The month, `YYYY-MM`.
+        employeeName:
+          type: string
+        department:
+          type: string
+        position:
+          type: string
+        joinDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        codeName:
+          type: string
+        title:
+          type: string
+        companyNameTh:
+          type: string
+        addressTh:
+          type: string
+        addressEn:
+          type: string
+        status:
+          $ref: "#/components/schemas/PayslipStatus"
+        lines:
+          type: array
+          description: Income lines then deduction lines, each in template order.
+          items:
+            $ref: "#/components/schemas/PayslipLine"
+        totalIncome:
+          type: string
+          x-sensitive: true
+        totalDeduction:
+          type: string
+          x-sensitive: true
+        netIncome:
+          type: string
+          x-sensitive: true
+        issuedAt:
+          type: string
+          format: date-time
+        issuedByName:
+          type: string
+        voidedAt:
+          type: string
+          format: date-time
+        voidedByName:
+          type: string
+        voidReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PayslipSummary:
+      type: object
+      description: One row of `GET /payslips`.
+      required: [id, employeeUserId, employeeName, period, status, netIncome]
+      properties:
+        id:
+          type: string
+        employeeUserId:
+          type: string
+        employeeName:
+          type: string
+        department:
+          type: string
+        period:
+          type: string
+        status:
+          $ref: "#/components/schemas/PayslipStatus"
+        netIncome:
+          type: string
+          x-sensitive: true
+        issuedAt:
+          type: string
+          format: date-time
+
+    PayslipCreateInput:
+      type: object
+      required: [employeeUserId, period]
+      properties:
+        employeeUserId:
+          type: string
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+
+    PayslipPrepareInput:
+      type: object
+      required: [period]
+      properties:
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+
+    PayslipPrepareResult:
+      type: object
+      required: [created]
+      properties:
+        created:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipSummary"
+
+    PayslipLineInput:
+      type: object
+      required: [id, amount]
+      properties:
+        id:
+          type: string
+        amount:
+          type: string
+          x-sensitive: true
+          description: A decimal string, 0 to 9,999,999.99, at most two decimals. Checked by the service so the refusal is in words.
+        note:
+          type: string
+          description: Up to 60 characters; blank = none.
+
+    PayslipUpdateInput:
+      type: object
+      description: >
+        Body of `PATCH /payslips/{id}`: the whole editable content. A snapshot field left out is cleared; `lines`
+        names every line of the slip once.
+      required: [employeeName, lines]
+      properties:
+        employeeName:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 120
+        department:
+          type: string
+          maxLength: 80
+        position:
+          type: string
+          maxLength: 80
+        joinDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        codeName:
+          type: string
+          maxLength: 80
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipLineInput"
+
+    PayslipVoidInput:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 300
+
+    PayslipTemplateLine:
+      type: object
+      required: [label, allowsNote]
+      properties:
+        label:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 60
+        allowsNote:
+          type: boolean
+          description: A line of this label may carry a short note printed after it ("Other (uniform)").
+
+    PayslipSettings:
+      type: object
+      description: >
+        The template a new payslip copies. Texts as the hotel prints them (Thai name and address, English
+        address, title).
+      required: [title, companyNameTh, addressTh, addressEn, incomeLines, deductionLines, updatedAt]
+      properties:
+        title:
+          type: string
+        companyNameTh:
+          type: string
+        addressTh:
+          type: string
+        addressEn:
+          type: string
+        incomeLines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipTemplateLine"
+        deductionLines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipTemplateLine"
+        updatedAt:
+          type: string
+          format: date-time
+
+    PayslipSettingsInput:
+      type: object
+      description: Body of `PUT /settings/payslip`. Replaces everything.
+      required: [title, companyNameTh, addressTh, addressEn, incomeLines, deductionLines]
+      properties:
+        title:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 120
+        companyNameTh:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 160
+        addressTh:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 300
+        addressEn:
+          type: string
+          x-trim: true
+          minLength: 1
+          maxLength: 300
+        incomeLines:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PayslipTemplateLine"
+        deductionLines:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PayslipTemplateLine"
 
     RosterMedicalLeaveResult:
       type: object

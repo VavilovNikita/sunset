@@ -35,6 +35,7 @@ public class SettingsController implements SettingsApi {
     private final NotificationSettingsService notificationSettingsService;
     private final StaffBotSettingsService staffBotSettingsService;
     private final ManualUpdateService manualUpdateService;
+    private final com.sunsetbeach.service.PayslipSettingsService payslipSettingsService;
 
     public SettingsController(
             LifecycleEmailSettingsService lifecycleEmailSettingsService,
@@ -43,7 +44,9 @@ public class SettingsController implements SettingsApi {
             PrintLayoutService printLayoutService,
             NotificationSettingsService notificationSettingsService,
             StaffBotSettingsService staffBotSettingsService,
-            ManualUpdateService manualUpdateService) {
+            ManualUpdateService manualUpdateService,
+            com.sunsetbeach.service.PayslipSettingsService payslipSettingsService) {
+        this.payslipSettingsService = payslipSettingsService;
         this.manualUpdateService = manualUpdateService;
         this.staffBotSettingsService = staffBotSettingsService;
         this.notificationSettingsService = notificationSettingsService;
@@ -108,6 +111,16 @@ public class SettingsController implements SettingsApi {
     public ResponseEntity<com.sunsetbeach.model.ServiceChargeSettings> updateServiceChargeSettings(
             com.sunsetbeach.model.ServiceChargeSettingsUpdateInput input) {
         return ResponseEntity.ok(serviceChargeSettingsService.update(input));
+    }
+
+    @Override
+    public ResponseEntity<com.sunsetbeach.model.PayslipSettings> getPayslipSettings() {
+        return ResponseEntity.ok(payslipSettingsService.get());
+    }
+
+    @Override
+    public ResponseEntity<com.sunsetbeach.model.PayslipSettings> updatePayslipSettings(com.sunsetbeach.model.PayslipSettingsInput input) {
+        return ResponseEntity.ok(payslipSettingsService.update(input));
     }
 
     @Override

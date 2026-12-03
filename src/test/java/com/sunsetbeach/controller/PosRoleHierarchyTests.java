@@ -271,6 +271,12 @@ class PosRoleHierarchyTests {
     private com.sunsetbeach.service.LifecycleEmailSettingsService lifecycleEmailSettingsService;
 
     @MockitoBean
+    private com.sunsetbeach.service.PayslipService payslipService;
+
+    @MockitoBean
+    private com.sunsetbeach.service.PayslipSettingsService payslipSettingsService;
+
+    @MockitoBean
     private com.sunsetbeach.service.VatSettingsService vatSettingsService;
 
     @MockitoBean

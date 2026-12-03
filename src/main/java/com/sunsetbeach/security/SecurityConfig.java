@@ -434,6 +434,11 @@ public class SecurityConfig {
                         // Certificates: MANAGER+ or HR may see that one exists. Who adds, opens or deletes a file is
                         // decided in MedicalCertificateService (HR and ADMIN; deleting ADMIN only).
                         .requestMatchers("/medical-certificates", "/medical-certificates/**").access(managerPlusOrHr())
+                        // Payslips: ADMIN or the HR job function, whatever the role - not "MANAGER+ or HR". A salary is
+                        // more sensitive than a medical certificate, so a manager without HR gets 403 on every route.
+                        // HR is hasAuthority(FUNCTION_HR), never hasRole. The template (/settings/payslip) stays under
+                        // the ADMIN-only /settings/** rule.
+                        .requestMatchers("/payslips", "/payslips/**").access(adminOrHr())
                         // Shift requests (employees' asks to move/remove a shift, filed in the staff bot): reading is
                         // MANAGER+ or HR; deciding, withdrawing and the HR director's leave are ADMIN or HR here, and the
                         // service then asks "are you one of today's deciders" (leave dates and the fallback setting
