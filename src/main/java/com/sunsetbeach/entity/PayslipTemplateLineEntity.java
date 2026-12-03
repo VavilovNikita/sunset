@@ -5,7 +5,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.UuidGenerator;
 
-/** One line of the payslip template (V171): what a new slip's line of this side and position is called. */
+/** One line of the payslip template (V172): what a new slip's line of this side and position is called. */
 @Entity
 @Table(name = "PayslipTemplateLine")
 public class PayslipTemplateLineEntity {

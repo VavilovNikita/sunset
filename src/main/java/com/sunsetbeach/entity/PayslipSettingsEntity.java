@@ -5,7 +5,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
-/** The single row of payslip template texts (V171) - id is always {@link #SINGLETON_ID}, seeded, only updated. */
+/** The single row of payslip template texts (V172) - id is always {@link #SINGLETON_ID}, seeded, only updated. */
 @Entity
 @Table(name = "PayslipSettings")
 public class PayslipSettingsEntity {

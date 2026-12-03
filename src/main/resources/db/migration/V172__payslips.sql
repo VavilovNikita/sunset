@@ -1,6 +1,6 @@
 -- Payslips (Staff -> Payslips): pay is a monthly salary the accountant keeps off-system, so a payslip is typed in by
 -- hand, stored, totalled by the server and printed by the browser. Nothing here reads the roster, attendance or pay
--- rates. The audit values this feature writes are in V170.
+-- rates. The audit values this feature writes are in V171.
 
 -- The template a NEW payslip copies: the printed texts and the two ordered label lists. Singleton like
 -- "ServiceChargeSettings" (V161): id pinned to 1 by a CHECK, seeded here, only ever updated.

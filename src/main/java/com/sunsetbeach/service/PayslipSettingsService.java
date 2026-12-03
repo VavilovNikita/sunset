@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * {@code GET/PUT /settings/payslip}: the template a NEW payslip copies - the printed texts and the two ordered
- * label lists (V171 seeds the hotel's own). ADMIN only like every {@code /settings/**} route. A payslip made
+ * label lists (V172 seeds the hotel's own). ADMIN only like every {@code /settings/**} route. A payslip made
  * earlier is never touched by a change here: its labels are copies, its company texts are copied again only when
  * it is issued.
  */
@@ -48,10 +48,10 @@ public class PayslipSettingsService {
         return toDto(entity(), lineRepository.findAllByOrderBySideAscPositionAsc());
     }
 
-    /** The row always exists - V171 seeds it and nothing deletes it. */
+    /** The row always exists - V172 seeds it and nothing deletes it. */
     PayslipSettingsEntity entity() {
         return settingsRepository.findById(PayslipSettingsEntity.SINGLETON_ID)
-                .orElseThrow(() -> new IllegalStateException("PayslipSettings row is missing - V171 seeds it"));
+                .orElseThrow(() -> new IllegalStateException("PayslipSettings row is missing - V172 seeds it"));
     }
 
     /** The template's lines of one side, in order. */

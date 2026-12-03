@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * One employee's payslip for a month (V171), as it is printed. Every text on it is a copy taken when the slip
+ * One employee's payslip for a month (V172), as it is printed. Every text on it is a copy taken when the slip
  * was made, so a later change to the user record or the template never alters it. {@code status} is DRAFT,
  * ISSUED or VOID - an issued slip is never edited or deleted. The amounts are in {@link PayslipLineEntity}.
  */

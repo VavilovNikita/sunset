@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 import org.hibernate.annotations.UuidGenerator;
 
 /**
- * One line of a payslip (V171): a frozen copy of the template's label and the amount typed for it. {@code side}
+ * One line of a payslip (V172): a frozen copy of the template's label and the amount typed for it. {@code side}
  * is INCOME or DEDUCTION. Amounts are never logged or audited.
  */
 @Entity
