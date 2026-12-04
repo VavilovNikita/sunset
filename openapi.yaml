@@ -9789,10 +9789,13 @@ paths:
       tags: [Payslips]
       summary: Start a payslip (a draft) for an employee and a month
       description: >
-        Requires ADMIN or `HR`. Creates a `DRAFT` prefilled with the snapshot fields and the amounts of the
-        employee's most recent non-void payslip, if there is one (a line is matched by side and label; a line
-        the template has and that slip had not starts at zero); otherwise from the user record (name, the area's
-        name as department) and zero amounts. The line labels are the current template's - a later change of
+        Requires ADMIN or `HR`. Creates a `DRAFT`. Snapshot fields: the employee's payroll profile where it has
+        a value, else the most recent non-void payslip's, else the user record (name, the area's name as
+        department). Amounts: if the profile has any standard amount, the lines take the profile's standard
+        amounts and every other line starts at zero (a standard amount whose label the template no longer has is
+        ignored); otherwise the previous non-void payslip's (a line is matched by side and label; a line the
+        template has and that slip had not starts at zero), or zero with no slip. The response says where it
+        came from in `prefilledFrom` (only on this response). The line labels are the current template's - a later change of
         the template never alters a slip. Nothing is read from the roster, attendance, certificates or pay
         rates. `period` may be at most one month after the hotel's current month; the past is open. A
         deactivated employee gets no new payslip (400). One live (not void) payslip per employee and month:
@@ -9837,10 +9840,10 @@ paths:
     post:
       operationId: preparePayslips
       tags: [Payslips]
-      summary: Create the month's drafts for everyone who had a payslip the month before
+      summary: Create the month's drafts for everyone who had a payslip the month before or has a payroll profile
       description: >
-        Requires ADMIN or `HR`. For every active employee who has a non-void payslip in the previous month and
-        none (live) in `period`, creates a draft prefilled as `POST /payslips` does. Never overwrites and is
+        Requires ADMIN or `HR`. For every active employee who has a non-void payslip in the previous month or a
+        payroll profile with something in it, and none (live) in `period`, creates a draft prefilled as `POST /payslips` does. Never overwrites and is
         safe to repeat: a second call creates nothing. Same `period` limits as `POST /payslips`. One audit entry
         per draft created.
       requestBody:
@@ -10113,6 +10116,133 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
         "409":
           description: Not an issued payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /payslips/profiles:
+    get:
+      operationId: listPayslipProfiles
+      tags: [Payslips]
+      summary: Every employee's payroll profile (empty where none), with the template's lines
+      description: >
+        Requires ADMIN or `HR`. The "Employees" tab: every active employee, with their payroll profile or an
+        empty one (`hasProfile: false`), plus deactivated employees who have a profile (`active: false`), ordered
+        by name. The two label lists are the payslip template's current lines - `GET /settings/payslip` is
+        ADMIN-only, so HR gets them here. A profile holds the details that do not change from one payslip to the
+        next and the standard amounts of template lines; see `PUT /payslips/profiles/{employeeUserId}`.
+      responses:
+        "200":
+          description: The employees' profiles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipProfileOverview"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+
+  /payslips/profiles/{employeeUserId}:
+    parameters:
+      - name: employeeUserId
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: updatePayslipProfile
+      tags: [Payslips]
+      summary: Save an employee's payroll profile (the whole profile)
+      description: >
+        Requires ADMIN or `HR`. Replaces the profile of this employee: the text fields (blank = not set) and the
+        standard amounts (a line with a blank amount is simply not a standard amount). Created on the first save,
+        updated in place afterwards - it is a fact about the person; the history is the audit log and the issued
+        slips. Amounts are decimal strings 0 to 9,999,999.99 with at most two decimals, checked by the service so
+        a refusal is in words on `standardLines`; the same side and label twice is a 400. A label the template no
+        longer has may stay (it is ignored when a slip is made and `inTemplate` says so). Slips already made
+        (draft, issued or void) are never touched. An unchanged save writes and audits nothing; otherwise one
+        `PAYSLIP_PROFILE_UPDATED` entry naming the employee and which fields changed - never an amount or a text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipProfileInput"
+      responses:
+        "200":
+          description: The saved profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipProfile"
+        "400":
+          description: A field or an amount is not acceptable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /payslips/{id}/save-as-profile:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: savePayslipAsProfile
+      tags: [Payslips]
+      summary: Keep this slip's permanent details and the marked lines' amounts on the employee
+      description: >
+        Requires ADMIN or `HR`. Copies the slip's name (as `displayName`), department, position, join date and code
+        name into the employee's payroll profile, and sets the standard amount of each line in `fixedLines`
+        (side + label) to that line's amount on this slip. A line of this slip that is not listed is no longer a
+        standard amount. Standard amounts for labels this slip does not have are left alone. Works on a draft or an
+        issued slip, not a void one (409); the slip itself is never changed. 400 on `fixedLines` for a line the slip
+        does not have or one named twice. Audited like `PUT /payslips/profiles/{employeeUserId}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipSaveAsProfileInput"
+      responses:
+        "200":
+          description: The saved profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipProfile"
+        "400":
+          description: A listed line is not on this slip, or is listed twice.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "404":
+          description: No such payslip.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The payslip is void.
           content:
             application/json:
               schema:
@@ -19570,6 +19700,7 @@ components:
         - PAYSLIP_VOIDED
         - PAYSLIP_DELETED
         - PAYSLIP_SETTINGS_UPDATED
+        - PAYSLIP_PROFILE_UPDATED
 
     AuditEntityType:
       type: string
@@ -20424,6 +20555,8 @@ components:
         updatedAt:
           type: string
           format: date-time
+        prefilledFrom:
+          $ref: "#/components/schemas/PayslipPrefillSource"
 
     PayslipSummary:
       type: object
@@ -20606,6 +20739,148 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/PayslipTemplateLine"
+
+    PayslipPrefillSource:
+      type: string
+      enum: [EMPLOYEE_DEFAULTS, PREVIOUS_SLIP, EMPLOYEE_RECORD]
+      description: >
+        Where a new draft's content came from, in the order tried: `EMPLOYEE_DEFAULTS` (the employee has a payroll
+        profile with something in it), `PREVIOUS_SLIP` (their latest non-void slip), `EMPLOYEE_RECORD` (the user
+        record). Per field the profile's value wins where it is set; the amounts come from the profile's standard
+        amounts if it has any, otherwise from the previous slip.
+
+    PayslipProfileLine:
+      type: object
+      description: One standard amount - a template line (side + label) and the amount that line starts at on every new slip.
+      required: [side, label, amount, inTemplate]
+      properties:
+        side:
+          $ref: "#/components/schemas/PayslipSide"
+        label:
+          type: string
+        amount:
+          type: string
+          x-sensitive: true
+          description: A decimal string with two decimals.
+        inTemplate:
+          type: boolean
+          description: False when the template no longer has this label - the amount is ignored when a slip is made.
+
+    PayslipProfile:
+      type: object
+      description: >
+        An employee's payroll profile: what stays the same from one payslip to the next. Text fields are free text
+        as printed ("Mr.Somchai Example", "F&B Dept."); all are optional. With none set, `hasProfile` is false.
+      required: [employeeUserId, employeeName, active, hasProfile, standardLines]
+      properties:
+        employeeUserId:
+          type: string
+        employeeName:
+          type: string
+          description: The name on the user record (full name, else name) - what a slip is prefilled with when no profile name is set.
+        active:
+          type: boolean
+        hasProfile:
+          type: boolean
+        displayName:
+          type: string
+          description: The name as printed on the slip.
+        department:
+          type: string
+        position:
+          type: string
+        joinDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        codeName:
+          type: string
+        standardLines:
+          type: array
+          description: Sorted income then deduction, in template order; labels the template no longer has last.
+          items:
+            $ref: "#/components/schemas/PayslipProfileLine"
+
+    PayslipProfileOverview:
+      type: object
+      required: [incomeLines, deductionLines, employees]
+      properties:
+        incomeLines:
+          type: array
+          description: The template's current income lines - the rows of the amounts column.
+          items:
+            $ref: "#/components/schemas/PayslipTemplateLine"
+        deductionLines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipTemplateLine"
+        employees:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipProfile"
+
+    PayslipProfileLineInput:
+      type: object
+      required: [side, label, amount]
+      properties:
+        side:
+          $ref: "#/components/schemas/PayslipSide"
+        label:
+          type: string
+          maxLength: 60
+        amount:
+          type: string
+          x-sensitive: true
+          description: A decimal string, 0 to 9,999,999.99, at most two decimals; blank = not a standard amount. Checked by the service so the refusal is in words.
+
+    PayslipProfileInput:
+      type: object
+      description: Body of `PUT /payslips/profiles/{employeeUserId}` - the whole profile. A field left out is cleared.
+      required: [standardLines]
+      properties:
+        displayName:
+          type: string
+          x-trim: true
+          maxLength: 80
+        department:
+          type: string
+          x-trim: true
+          maxLength: 80
+        position:
+          type: string
+          x-trim: true
+          maxLength: 80
+        joinDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        codeName:
+          type: string
+          x-trim: true
+          maxLength: 80
+        standardLines:
+          type: array
+          maxItems: 60
+          items:
+            $ref: "#/components/schemas/PayslipProfileLineInput"
+
+    PayslipFixedLineInput:
+      type: object
+      required: [side, label]
+      properties:
+        side:
+          $ref: "#/components/schemas/PayslipSide"
+        label:
+          type: string
+
+    PayslipSaveAsProfileInput:
+      type: object
+      required: [fixedLines]
+      properties:
+        fixedLines:
+          type: array
+          maxItems: 60
+          description: The lines of this slip that are the same every month (side + label).
+          items:
+            $ref: "#/components/schemas/PayslipFixedLineInput"
 
     RosterMedicalLeaveResult:
       type: object

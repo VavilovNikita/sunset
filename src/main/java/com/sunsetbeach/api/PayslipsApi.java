@@ -11,6 +11,10 @@ import com.sunsetbeach.model.Payslip;
 import com.sunsetbeach.model.PayslipCreateInput;
 import com.sunsetbeach.model.PayslipPrepareInput;
 import com.sunsetbeach.model.PayslipPrepareResult;
+import com.sunsetbeach.model.PayslipProfile;
+import com.sunsetbeach.model.PayslipProfileInput;
+import com.sunsetbeach.model.PayslipProfileOverview;
+import com.sunsetbeach.model.PayslipSaveAsProfileInput;
 import com.sunsetbeach.model.PayslipSummary;
 import com.sunsetbeach.model.PayslipUpdateInput;
 import com.sunsetbeach.model.PayslipVoidInput;
@@ -65,7 +69,7 @@ public interface PayslipsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"voidReason\" : \"voidReason\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"totalIncome\" : \"totalIncome\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"totalDeduction\" : \"totalDeduction\", \"codeName\" : \"codeName\", \"netIncome\" : \"netIncome\", \"id\" : \"id\", \"position\" : \"position\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -103,7 +107,7 @@ public interface PayslipsApi {
 
     /**
      * POST /payslips : Start a payslip (a draft) for an employee and a month
-     * Requires ADMIN or &#x60;HR&#x60;. Creates a &#x60;DRAFT&#x60; prefilled with the snapshot fields and the amounts of the employee&#39;s most recent non-void payslip, if there is one (a line is matched by side and label; a line the template has and that slip had not starts at zero); otherwise from the user record (name, the area&#39;s name as department) and zero amounts. The line labels are the current template&#39;s - a later change of the template never alters a slip. Nothing is read from the roster, attendance, certificates or pay rates. &#x60;period&#x60; may be at most one month after the hotel&#39;s current month; the past is open. A deactivated employee gets no new payslip (400). One live (not void) payslip per employee and month: a second is 409 naming the existing one. Audited &#x60;PAYSLIP_CREATED&#x60;. 
+     * Requires ADMIN or &#x60;HR&#x60;. Creates a &#x60;DRAFT&#x60;. Snapshot fields: the employee&#39;s payroll profile where it has a value, else the most recent non-void payslip&#39;s, else the user record (name, the area&#39;s name as department). Amounts: if the profile has any standard amount, the lines take the profile&#39;s standard amounts and every other line starts at zero (a standard amount whose label the template no longer has is ignored); otherwise the previous non-void payslip&#39;s (a line is matched by side and label; a line the template has and that slip had not starts at zero), or zero with no slip. The response says where it came from in &#x60;prefilledFrom&#x60; (only on this response). The line labels are the current template&#39;s - a later change of the template never alters a slip. Nothing is read from the roster, attendance, certificates or pay rates. &#x60;period&#x60; may be at most one month after the hotel&#39;s current month; the past is open. A deactivated employee gets no new payslip (400). One live (not void) payslip per employee and month: a second is 409 naming the existing one. Audited &#x60;PAYSLIP_CREATED&#x60;. 
      *
      * @param payslipCreateInput  (required)
      * @return The new draft. (status code 201)
@@ -126,7 +130,7 @@ public interface PayslipsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"voidReason\" : \"voidReason\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"totalIncome\" : \"totalIncome\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"totalDeduction\" : \"totalDeduction\", \"codeName\" : \"codeName\", \"netIncome\" : \"netIncome\", \"id\" : \"id\", \"position\" : \"position\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -238,7 +242,7 @@ public interface PayslipsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"voidReason\" : \"voidReason\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"totalIncome\" : \"totalIncome\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"totalDeduction\" : \"totalDeduction\", \"codeName\" : \"codeName\", \"netIncome\" : \"netIncome\", \"id\" : \"id\", \"position\" : \"position\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -287,7 +291,7 @@ public interface PayslipsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"voidReason\" : \"voidReason\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"totalIncome\" : \"totalIncome\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"totalDeduction\" : \"totalDeduction\", \"codeName\" : \"codeName\", \"netIncome\" : \"netIncome\", \"id\" : \"id\", \"position\" : \"position\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -298,6 +302,47 @@ public interface PayslipsApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * GET /payslips/profiles : Every employee&#39;s payroll profile (empty where none), with the template&#39;s lines
+     * Requires ADMIN or &#x60;HR&#x60;. The \&quot;Employees\&quot; tab: every active employee, with their payroll profile or an empty one (&#x60;hasProfile: false&#x60;), plus deactivated employees who have a profile (&#x60;active: false&#x60;), ordered by name. The two label lists are the payslip template&#39;s current lines - &#x60;GET /settings/payslip&#x60; is ADMIN-only, so HR gets them here. A profile holds the details that do not change from one payslip to the next and the standard amounts of template lines; see &#x60;PUT /payslips/profiles/{employeeUserId}&#x60;. 
+     *
+     * @return The employees&#39; profiles. (status code 200)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
+     */
+    @RequestMapping(
+        method = RequestMethod.GET,
+        value = "/payslips/profiles",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<PayslipProfileOverview> listPayslipProfiles(
+        
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"incomeLines\" : [ { \"allowsNote\" : true, \"label\" : \"label\" }, { \"allowsNote\" : true, \"label\" : \"label\" } ], \"deductionLines\" : [ { \"allowsNote\" : true, \"label\" : \"label\" }, { \"allowsNote\" : true, \"label\" : \"label\" } ], \"employees\" : [ { \"employeeName\" : \"employeeName\", \"joinDate\" : \"joinDate\", \"displayName\" : \"displayName\", \"codeName\" : \"codeName\", \"active\" : true, \"position\" : \"position\", \"standardLines\" : [ { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" }, { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" } ], \"department\" : \"department\", \"hasProfile\" : true, \"employeeUserId\" : \"employeeUserId\" }, { \"employeeName\" : \"employeeName\", \"joinDate\" : \"joinDate\", \"displayName\" : \"displayName\", \"codeName\" : \"codeName\", \"active\" : true, \"position\" : \"position\", \"standardLines\" : [ { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" }, { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" } ], \"department\" : \"department\", \"hasProfile\" : true, \"employeeUserId\" : \"employeeUserId\" } ] }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -369,8 +414,8 @@ public interface PayslipsApi {
 
 
     /**
-     * POST /payslips/prepare : Create the month&#39;s drafts for everyone who had a payslip the month before
-     * Requires ADMIN or &#x60;HR&#x60;. For every active employee who has a non-void payslip in the previous month and none (live) in &#x60;period&#x60;, creates a draft prefilled as &#x60;POST /payslips&#x60; does. Never overwrites and is safe to repeat: a second call creates nothing. Same &#x60;period&#x60; limits as &#x60;POST /payslips&#x60;. One audit entry per draft created. 
+     * POST /payslips/prepare : Create the month&#39;s drafts for everyone who had a payslip the month before or has a payroll profile
+     * Requires ADMIN or &#x60;HR&#x60;. For every active employee who has a non-void payslip in the previous month or a payroll profile with something in it, and none (live) in &#x60;period&#x60;, creates a draft prefilled as &#x60;POST /payslips&#x60; does. Never overwrites and is safe to repeat: a second call creates nothing. Same &#x60;period&#x60; limits as &#x60;POST /payslips&#x60;. One audit entry per draft created. 
      *
      * @param payslipPrepareInput  (required)
      * @return The drafts created by this call (empty when there was nothing to prepare). (status code 200)
@@ -418,6 +463,69 @@ public interface PayslipsApi {
 
 
     /**
+     * POST /payslips/{id}/save-as-profile : Keep this slip&#39;s permanent details and the marked lines&#39; amounts on the employee
+     * Requires ADMIN or &#x60;HR&#x60;. Copies the slip&#39;s name (as &#x60;displayName&#x60;), department, position, join date and code name into the employee&#39;s payroll profile, and sets the standard amount of each line in &#x60;fixedLines&#x60; (side + label) to that line&#39;s amount on this slip. A line of this slip that is not listed is no longer a standard amount. Standard amounts for labels this slip does not have are left alone. Works on a draft or an issued slip, not a void one (409); the slip itself is never changed. 400 on &#x60;fixedLines&#x60; for a line the slip does not have or one named twice. Audited like &#x60;PUT /payslips/profiles/{employeeUserId}&#x60;. 
+     *
+     * @param id  (required)
+     * @param payslipSaveAsProfileInput  (required)
+     * @return The saved profile. (status code 200)
+     *         or A listed line is not on this slip, or is listed twice. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
+     *         or No such payslip. (status code 404)
+     *         or The payslip is void. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/payslips/{id}/save-as-profile",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<PayslipProfile> savePayslipAsProfile(
+         @PathVariable("id") String id,
+         @Valid @RequestBody PayslipSaveAsProfileInput payslipSaveAsProfileInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"joinDate\" : \"joinDate\", \"displayName\" : \"displayName\", \"codeName\" : \"codeName\", \"active\" : true, \"position\" : \"position\", \"standardLines\" : [ { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" }, { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" } ], \"department\" : \"department\", \"hasProfile\" : true, \"employeeUserId\" : \"employeeUserId\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * PATCH /payslips/{id} : Save a draft - the snapshot fields and every line&#39;s amount
      * Requires ADMIN or &#x60;HR&#x60;. &#x60;DRAFT&#x60; only (409 once issued or void). The whole content is sent each time: &#x60;lines&#x60; must name every line of the slip exactly once (400 on &#x60;lines&#x60; otherwise); a snapshot field left out is cleared (&#x60;employeeName&#x60; is required). Labels are not editable - the template is the place; a note is accepted only on a line whose template allowed one. Amounts are decimal strings, 0 to 9,999,999.99, at most two decimals; a bad one is a 400 on &#x60;lines&#x60; in the server&#39;s words. A save whose &#x60;netIncome&#x60; would be below zero is a 400 on &#x60;lines&#x60;. Totals are recomputed by the server and returned. Audited &#x60;PAYSLIP_UPDATED&#x60; naming the employee and month, never an amount. 
      *
@@ -444,7 +552,7 @@ public interface PayslipsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"voidReason\" : \"voidReason\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"totalIncome\" : \"totalIncome\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"totalDeduction\" : \"totalDeduction\", \"codeName\" : \"codeName\", \"netIncome\" : \"netIncome\", \"id\" : \"id\", \"position\" : \"position\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -455,6 +563,63 @@ public interface PayslipsApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * PUT /payslips/profiles/{employeeUserId} : Save an employee&#39;s payroll profile (the whole profile)
+     * Requires ADMIN or &#x60;HR&#x60;. Replaces the profile of this employee: the text fields (blank &#x3D; not set) and the standard amounts (a line with a blank amount is simply not a standard amount). Created on the first save, updated in place afterwards - it is a fact about the person; the history is the audit log and the issued slips. Amounts are decimal strings 0 to 9,999,999.99 with at most two decimals, checked by the service so a refusal is in words on &#x60;standardLines&#x60;; the same side and label twice is a 400. A label the template no longer has may stay (it is ignored when a slip is made and &#x60;inTemplate&#x60; says so). Slips already made (draft, issued or void) are never touched. An unchanged save writes and audits nothing; otherwise one &#x60;PAYSLIP_PROFILE_UPDATED&#x60; entry naming the employee and which fields changed - never an amount or a text. 
+     *
+     * @param employeeUserId  (required)
+     * @param payslipProfileInput  (required)
+     * @return The saved profile. (status code 200)
+     *         or A field or an amount is not acceptable. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
+     *         or No such employee. (status code 404)
+     */
+    @RequestMapping(
+        method = RequestMethod.PUT,
+        value = "/payslips/profiles/{employeeUserId}",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<PayslipProfile> updatePayslipProfile(
+         @PathVariable("employeeUserId") String employeeUserId,
+         @Valid @RequestBody PayslipProfileInput payslipProfileInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"joinDate\" : \"joinDate\", \"displayName\" : \"displayName\", \"codeName\" : \"codeName\", \"active\" : true, \"position\" : \"position\", \"standardLines\" : [ { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" }, { \"side\" : \"INCOME\", \"amount\" : \"amount\", \"inTemplate\" : true, \"label\" : \"label\" } ], \"department\" : \"department\", \"hasProfile\" : true, \"employeeUserId\" : \"employeeUserId\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -507,7 +672,7 @@ public interface PayslipsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"voidReason\" : \"voidReason\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"totalIncome\" : \"totalIncome\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"totalDeduction\" : \"totalDeduction\", \"codeName\" : \"codeName\", \"netIncome\" : \"netIncome\", \"id\" : \"id\", \"position\" : \"position\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

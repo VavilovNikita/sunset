@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.sunsetbeach.model.PayslipLine;
+import com.sunsetbeach.model.PayslipPrefillSource;
 import com.sunsetbeach.model.PayslipStatus;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -80,6 +81,8 @@ public class Payslip {
 
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime updatedAt;
+
+  private PayslipPrefillSource prefilledFrom;
 
   public Payslip() {
     super();
@@ -570,6 +573,25 @@ public class Payslip {
     this.updatedAt = updatedAt;
   }
 
+  public Payslip prefilledFrom(PayslipPrefillSource prefilledFrom) {
+    this.prefilledFrom = prefilledFrom;
+    return this;
+  }
+
+  /**
+   * Get prefilledFrom
+   * @return prefilledFrom
+   */
+  @Valid 
+  @JsonProperty("prefilledFrom")
+  public PayslipPrefillSource getPrefilledFrom() {
+    return prefilledFrom;
+  }
+
+  public void setPrefilledFrom(PayslipPrefillSource prefilledFrom) {
+    this.prefilledFrom = prefilledFrom;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -602,12 +624,13 @@ public class Payslip {
         Objects.equals(this.voidedByName, payslip.voidedByName) &&
         Objects.equals(this.voidReason, payslip.voidReason) &&
         Objects.equals(this.createdAt, payslip.createdAt) &&
-        Objects.equals(this.updatedAt, payslip.updatedAt);
+        Objects.equals(this.updatedAt, payslip.updatedAt) &&
+        Objects.equals(this.prefilledFrom, payslip.prefilledFrom);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, employeeUserId, period, employeeName, department, position, joinDate, codeName, title, companyNameTh, addressTh, addressEn, status, lines, totalIncome, totalDeduction, netIncome, issuedAt, issuedByName, voidedAt, voidedByName, voidReason, createdAt, updatedAt);
+    return Objects.hash(id, employeeUserId, period, employeeName, department, position, joinDate, codeName, title, companyNameTh, addressTh, addressEn, status, lines, totalIncome, totalDeduction, netIncome, issuedAt, issuedByName, voidedAt, voidedByName, voidReason, createdAt, updatedAt, prefilledFrom);
   }
 
   @Override
@@ -638,6 +661,7 @@ public class Payslip {
     sb.append("    voidReason: ").append(toIndentedString(voidReason)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");
+    sb.append("    prefilledFrom: ").append(toIndentedString(prefilledFrom)).append("\n");
     sb.append("}");
     return sb.toString();
   }

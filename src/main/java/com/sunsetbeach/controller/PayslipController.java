@@ -5,11 +5,16 @@ import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.Payslip;
 import com.sunsetbeach.model.PayslipCreateInput;
 import com.sunsetbeach.model.PayslipPrepareInput;
+import com.sunsetbeach.model.PayslipProfile;
+import com.sunsetbeach.model.PayslipProfileInput;
+import com.sunsetbeach.model.PayslipProfileOverview;
+import com.sunsetbeach.model.PayslipSaveAsProfileInput;
 import com.sunsetbeach.model.PayslipPrepareResult;
 import com.sunsetbeach.model.PayslipSummary;
 import com.sunsetbeach.model.PayslipUpdateInput;
 import com.sunsetbeach.model.PayslipVoidInput;
 import com.sunsetbeach.security.StaffPrincipal;
+import com.sunsetbeach.service.PayslipProfileService;
 import com.sunsetbeach.service.PayslipService;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -22,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class PayslipController implements PayslipsApi {
 
     private final PayslipService service;
+    private final PayslipProfileService profileService;
 
-    public PayslipController(PayslipService service) {
+    public PayslipController(PayslipService service, PayslipProfileService profileService) {
         this.service = service;
+        this.profileService = profileService;
     }
 
     private static String callerId() {
@@ -75,5 +82,20 @@ public class PayslipController implements PayslipsApi {
     @Override
     public ResponseEntity<Payslip> correctPayslip(String id, PayslipVoidInput input) {
         return ResponseEntity.ok(service.correct(id, input.getReason(), callerId()));
+    }
+
+    @Override
+    public ResponseEntity<PayslipProfileOverview> listPayslipProfiles() {
+        return ResponseEntity.ok(profileService.overview());
+    }
+
+    @Override
+    public ResponseEntity<PayslipProfile> updatePayslipProfile(String employeeUserId, PayslipProfileInput input) {
+        return ResponseEntity.ok(profileService.update(employeeUserId, input, callerId()));
+    }
+
+    @Override
+    public ResponseEntity<PayslipProfile> savePayslipAsProfile(String id, PayslipSaveAsProfileInput input) {
+        return ResponseEntity.ok(profileService.saveAsProfile(id, input, callerId()));
     }
 }

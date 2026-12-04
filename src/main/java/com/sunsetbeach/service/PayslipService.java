@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.entity.EmployeePayrollProfileEntity;
 import com.sunsetbeach.entity.PayslipEntity;
 import com.sunsetbeach.entity.PayslipLineEntity;
 import com.sunsetbeach.entity.PayslipSettingsEntity;
@@ -17,6 +18,7 @@ import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Payslip;
 import com.sunsetbeach.model.PayslipLine;
 import com.sunsetbeach.model.PayslipLineInput;
+import com.sunsetbeach.model.PayslipPrefillSource;
 import com.sunsetbeach.model.PayslipPrepareResult;
 import com.sunsetbeach.model.PayslipSide;
 import com.sunsetbeach.model.PayslipStatus;
@@ -71,6 +73,7 @@ public class PayslipService {
     private final PayslipRepository payslipRepository;
     private final PayslipLineRepository lineRepository;
     private final PayslipSettingsService settingsService;
+    private final PayslipProfileService profileService;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final Clock clock;
@@ -79,12 +82,14 @@ public class PayslipService {
             PayslipRepository payslipRepository,
             PayslipLineRepository lineRepository,
             PayslipSettingsService settingsService,
+            PayslipProfileService profileService,
             UserRepository userRepository,
             AuditLogService auditLogService,
             Clock clock) {
         this.payslipRepository = payslipRepository;
         this.lineRepository = lineRepository;
         this.settingsService = settingsService;
+        this.profileService = profileService;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.clock = clock;
@@ -139,31 +144,42 @@ public class PayslipService {
                 .ifPresent(existing -> {
                     throw alreadyThere(existing);
                 });
-        PayslipEntity draft = newDraftFromTemplate(employee, month, callerId);
-        auditCreated(draft);
-        return toDto(draft, lineRepository.findByPayslipId(draft.getId()));
+        Prefilled made = newDraftFromTemplate(employee, month, callerId);
+        auditCreated(made.slip());
+        Payslip dto = toDto(made.slip(), lineRepository.findByPayslipId(made.slip().getId()));
+        dto.setPrefilledFrom(made.from());
+        return dto;
     }
 
     @Transactional
     public PayslipPrepareResult prepare(String period, String callerId) {
         YearMonth month = parsePeriod("period", period);
         requireNotTooFarAhead(month);
-        List<PayslipEntity> previous = payslipRepository.findByPeriodAndStatusNot(month.minusMonths(1).toString(), PayslipEntity.VOID);
-        Set<String> seen = new HashSet<>();
+        // Who gets a draft: everyone with a live slip last month, and everyone whose profile has something in it.
+        Map<String, String> sortName = new LinkedHashMap<>();
+        for (PayslipEntity before : payslipRepository.findByPeriodAndStatusNot(month.minusMonths(1).toString(), PayslipEntity.VOID)) {
+            sortName.putIfAbsent(before.getEmployeeUserId(), before.getEmployeeName());
+        }
+        profileService.employeesWithContent().forEach((employeeId, name) -> sortName.putIfAbsent(employeeId, name));
+        Map<String, UserEntity> users = userRepository.findAllById(sortName.keySet()).stream()
+                .collect(Collectors.toMap(UserEntity::getId, u -> u));
         List<PayslipEntity> created = new ArrayList<>();
-        for (PayslipEntity before : previous.stream().sorted(Comparator.comparing(p -> p.getEmployeeName().toLowerCase())).toList()) {
-            String employeeId = before.getEmployeeUserId();
-            if (!seen.add(employeeId)) {
-                continue;
-            }
-            UserEntity employee = userRepository.findById(employeeId).orElse(null);
+        List<String> ordered = sortName.keySet().stream()
+                .sorted(Comparator.comparing((String id) -> {
+                    String name = sortName.get(id);
+                    UserEntity user = users.get(id);
+                    return (name != null ? name : user == null ? "" : displayName(user)).toLowerCase();
+                }).thenComparing(Comparator.naturalOrder()))
+                .toList();
+        for (String employeeId : ordered) {
+            UserEntity employee = users.get(employeeId);
             if (employee == null || !employee.isActive()) {
                 continue;
             }
             if (payslipRepository.findFirstByEmployeeUserIdAndPeriodAndStatusNot(employeeId, month.toString(), PayslipEntity.VOID).isPresent()) {
                 continue;
             }
-            PayslipEntity draft = newDraftFromTemplate(employee, month, callerId);
+            PayslipEntity draft = newDraftFromTemplate(employee, month, callerId).slip();
             auditCreated(draft);
             created.add(draft);
         }
@@ -175,24 +191,32 @@ public class PayslipService {
         return result;
     }
 
-    /** A draft with the current template's labels, prefilled from the employee's latest non-void slip, saved. */
-    private PayslipEntity newDraftFromTemplate(UserEntity employee, YearMonth month, String callerId) {
+    /** A new draft and where its content came from. */
+    private record Prefilled(PayslipEntity slip, PayslipPrefillSource from) {}
+
+    /**
+     * A draft with the current template's labels, saved. Snapshot fields: the employee's profile where it has a value,
+     * else their latest non-void slip's, else the user record. Amounts: the profile's standard amounts if it has any
+     * (every other line starts at zero), else the latest non-void slip's. Existing slips are never read for writing.
+     */
+    private Prefilled newDraftFromTemplate(UserEntity employee, YearMonth month, String callerId) {
+        PayslipProfileService.Loaded loaded = profileService.load(employee.getId()).filter(PayslipProfileService.Loaded::hasContent).orElse(null);
+        EmployeePayrollProfileEntity profile = loaded == null ? null : loaded.profile();
+        Map<String, BigDecimal> standard = loaded == null ? Map.of() : loaded.standardAmounts();
         PayslipEntity source = payslipRepository
                 .findFirstByEmployeeUserIdAndStatusNotOrderByPeriodDescCreatedAtDescIdDesc(employee.getId(), PayslipEntity.VOID)
                 .orElse(null);
         PayslipEntity draft = blankDraft(employee.getId(), month, callerId);
-        if (source != null) {
-            draft.setEmployeeName(source.getEmployeeName());
-            draft.setDepartment(source.getDepartment());
-            draft.setPosition(source.getPosition());
-            draft.setJoinDate(source.getJoinDate());
-            draft.setCodeName(source.getCodeName());
-        } else {
-            draft.setEmployeeName(displayName(employee));
-            draft.setDepartment(departmentLabel(employee.getStaffArea()));
-        }
+        draft.setEmployeeName(firstNonNull(profile == null ? null : profile.getDisplayName(),
+                source != null ? source.getEmployeeName() : displayName(employee)));
+        draft.setDepartment(firstNonNull(profile == null ? null : profile.getDepartment(),
+                source != null ? source.getDepartment() : departmentLabel(employee.getStaffArea())));
+        draft.setPosition(firstNonNull(profile == null ? null : profile.getPosition(), source != null ? source.getPosition() : null));
+        draft.setJoinDate(firstNonNull(profile == null ? null : profile.getJoinDate(), source != null ? source.getJoinDate() : null));
+        draft.setCodeName(firstNonNull(profile == null ? null : profile.getCodeName(), source != null ? source.getCodeName() : null));
+
         Map<String, List<PayslipLineEntity>> sourceLines = new HashMap<>();
-        if (source != null) {
+        if (source != null && standard.isEmpty()) {
             for (PayslipLineEntity line : lineRepository.findByPayslipId(source.getId()).stream()
                     .sorted(Comparator.comparingInt(PayslipLineEntity::getPosition)).toList()) {
                 sourceLines.computeIfAbsent(line.getSide() + "|" + line.getLabel(), k -> new ArrayList<>()).add(line);
@@ -201,6 +225,7 @@ public class PayslipService {
         PayslipEntity saved = saveNew(draft, employee.getId(), month);
         for (PayslipSide side : PayslipSide.values()) {
             List<PayslipTemplateLineEntity> template = settingsService.templateLines(side);
+            Set<String> standardTaken = new HashSet<>();
             for (int i = 0; i < template.size(); i++) {
                 PayslipTemplateLineEntity t = template.get(i);
                 PayslipLineEntity line = new PayslipLineEntity();
@@ -209,16 +234,30 @@ public class PayslipService {
                 line.setPosition(i);
                 line.setLabel(t.getLabel());
                 line.setAllowsNote(t.isAllowsNote());
-                List<PayslipLineEntity> matches = sourceLines.get(side.getValue() + "|" + t.getLabel());
-                if (matches != null && !matches.isEmpty()) {
-                    PayslipLineEntity match = matches.remove(0);
-                    line.setAmount(match.getAmount());
-                    line.setNote(t.isAllowsNote() ? match.getNote() : null);
+                String key = side.getValue() + "|" + t.getLabel();
+                if (!standard.isEmpty()) {
+                    // A label twice in the template takes the standard amount once; the profile has one per label.
+                    if (standard.containsKey(key) && standardTaken.add(key)) {
+                        line.setAmount(standard.get(key));
+                    }
+                } else {
+                    List<PayslipLineEntity> matches = sourceLines.get(key);
+                    if (matches != null && !matches.isEmpty()) {
+                        PayslipLineEntity match = matches.remove(0);
+                        line.setAmount(match.getAmount());
+                        line.setNote(t.isAllowsNote() ? match.getNote() : null);
+                    }
                 }
                 lineRepository.save(line);
             }
         }
-        return saved;
+        PayslipPrefillSource from = loaded != null ? PayslipPrefillSource.EMPLOYEE_DEFAULTS
+                : source != null ? PayslipPrefillSource.PREVIOUS_SLIP : PayslipPrefillSource.EMPLOYEE_RECORD;
+        return new Prefilled(saved, from);
+    }
+
+    private static <T> T firstNonNull(T first, T second) {
+        return first != null ? first : second;
     }
 
     private PayslipEntity blankDraft(String employeeUserId, YearMonth month, String callerId) {
@@ -471,7 +510,7 @@ public class PayslipService {
         }
     }
 
-    private static String optionalText(String field, String value) {
+    static String optionalText(String field, String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
@@ -485,7 +524,7 @@ public class PayslipService {
         return clean;
     }
 
-    private static LocalDate parseJoinDate(String value) {
+    static LocalDate parseJoinDate(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
