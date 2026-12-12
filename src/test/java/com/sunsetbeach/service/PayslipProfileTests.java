@@ -250,6 +250,18 @@ class PayslipProfileTests extends NotificationTestBase {
     }
 
     @Test
+    void aStandardAmountOfZero_isAStandardAmount_soThePreviousSlipsFigureForThatLineIsNotCarried() throws Exception {
+        saved(draft(employee, LAST_MONTH), Map.of("INCOME:Salary", "20000", "DEDUCTION:Staff Meal", "750"));
+        // The only fixed amount is a 0 - it still counts as "the profile has amounts", so nothing is carried over.
+        profile(employee, profileBody(Map.of(), Map.of("DEDUCTION:Staff Meal", "0")));
+
+        JsonNode may = draft(employee, THIS_MONTH);
+        assertThat(amountOf(may, "DEDUCTION", "Staff Meal")).as("the fixed 0, not last month's 750").isEqualTo("0.00");
+        assertThat(amountOf(may, "INCOME", "Salary")).as("last month's amount is not carried").isEqualTo("0.00");
+        assertThat(may.get("prefilledFrom").asString()).isEqualTo("EMPLOYEE_DEFAULTS");
+    }
+
+    @Test
     void withoutStandardAmounts_thePreviousSlipsAmountsStillCarry_whateverTheProfileSays() throws Exception {
         saved(draft(employee, LAST_MONTH), Map.of("INCOME:Salary", "20000", "DEDUCTION:Electricity", "150"));
         profile(employee, profileBody(Map.of("position", "Waiter"), Map.of()));

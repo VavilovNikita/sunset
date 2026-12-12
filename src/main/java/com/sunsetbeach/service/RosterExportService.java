@@ -305,7 +305,7 @@ public class RosterExportService {
         List<RosterEmployee> result = new java.util.ArrayList<>(data.getEmployees());
         ids.removeAll(result.stream().map(RosterEmployee::getId).collect(Collectors.toSet()));
         userRepository.findAllById(ids).forEach(u -> result.add(RosterService.toEmployeeDto(u)));
-        result.sort((a, b) -> a.getName().compareTo(b.getName()));
+        result.sort(java.util.Comparator.comparing(RosterEmployee::getName, RosterService.EMPLOYEE_NAME_ORDER).thenComparing(RosterEmployee::getId));
         return result;
     }
 
@@ -348,7 +348,7 @@ public class RosterExportService {
         // present in the other.
         Set<String> employeeIds = exportEmployeeIds(entries.stream().map(RosterEntryEntity::getEmployeeUserId).toList(), punchesByEmployee.keySet());
         Map<String, UserEntity> employees = userRepository.findAllById(employeeIds).stream().collect(Collectors.toMap(UserEntity::getId, u -> u));
-        List<String> orderedEmployeeIds = employeeIds.stream().sorted((a, b) -> employees.get(a).getName().compareTo(employees.get(b).getName())).toList();
+        List<String> orderedEmployeeIds = employeeIds.stream().sorted((a, b) -> RosterService.EMPLOYEE_NAME_ORDER.compare(employees.get(a).getName(), employees.get(b).getName())).toList();
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
             writeActualsSummarySheet(workbook, orderedEmployeeIds, employees, assignedByEmployee, shiftCodesById, punchesByEmployee, today);
@@ -565,7 +565,7 @@ public class RosterExportService {
             }
         }
 
-        rows.sort(java.util.Comparator.comparing((String[] r) -> r[1]));
+        rows.sort(java.util.Comparator.comparing((String[] r) -> r[1], RosterService.EMPLOYEE_NAME_ORDER));
         int out = 1;
         for (String[] r : rows) {
             Row row = sheet.createRow(out++);

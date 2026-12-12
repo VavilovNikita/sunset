@@ -49,6 +49,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class RosterService {
 
+    /**
+     * How employees are ordered on the roster grid, the attendance screens and both exports: by name ignoring case, so
+     * "admin" and "tee" do not fall behind every capital letter, with the exact spelling then the id only to make
+     * the order stable.
+     */
+    public static final java.util.Comparator<String> EMPLOYEE_NAME_ORDER =
+            String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder());
+
     private final RosterEntryRepository rosterEntryRepository;
     private final EmployeePatternRepository employeePatternRepository;
     private final ShiftCodeRepository shiftCodeRepository;
@@ -93,7 +101,7 @@ public class RosterService {
                 // name, not email: the roster's whole reason for existing is a grid with
                 // someone to point at, and a no-login account (see UserCreateInput) has no
                 // email to sort by at all.
-                .sorted((a, b) -> a.getName().compareTo(b.getName()))
+                .sorted(java.util.Comparator.comparing(RosterEmployee::getName, EMPLOYEE_NAME_ORDER).thenComparing(RosterEmployee::getId))
                 .toList();
     }
 
@@ -112,7 +120,7 @@ public class RosterService {
         return userRepository.findAll().stream()
                 .filter(u -> u.isActive() || extraIds.contains(u.getId()))
                 .map(RosterService::toEmployeeDto)
-                .sorted((a, b) -> a.getName().compareTo(b.getName()))
+                .sorted(java.util.Comparator.comparing(RosterEmployee::getName, EMPLOYEE_NAME_ORDER).thenComparing(RosterEmployee::getId))
                 .toList();
     }
 
