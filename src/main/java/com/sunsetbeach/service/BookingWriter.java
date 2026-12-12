@@ -1974,6 +1974,9 @@ public class BookingWriter {
             segment.setTotalPrice(preview.newSegmentTotal());
             segment.setHotelRate(true);
             segmentRepository.saveAndFlush(segment);
+            // The nights are now at the rate plan, not at a price staff typed: a later shift of the dates re-prices
+            // like any booking's (owner's decision, 12 December 2026). A reprice that changes nothing keeps the flag.
+            booking.setPriceSetManually(false);
         }
 
         List<BookingSegmentEntity> allSegments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);

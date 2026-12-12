@@ -295,4 +295,20 @@ class BookingScheduleManualPriceTests extends AbstractIntegrationTest {
         Booking longer = bookingService.updateSchedule(b.getId(), dates(5, 3));
         assertThat(longer.getTotalPrice()).isEqualTo("13345.50");
     }
+
+    @Test
+    void anExplicitReprice_clearsTheTypedPriceFlag_soTheNextShiftIsPricedAsForAnyBooking() throws Exception {
+        Booking b = stay(5, 2, "12345.50");
+        assertThat(reload(b.getId()).isPriceSetManually()).isTrue();
+        String segmentId = segmentRepository.findByBookingIdOrderByCheckInAsc(b.getId()).get(0).getId();
+
+        Booking repriced = bookingService.reprice(b.getId(), new com.sunsetbeach.model.RepriceInput(segmentId));
+        assertThat(repriced.getTotalPrice()).isEqualTo("2000.00");
+        flushAndForget();
+        assertThat(reload(b.getId()).isPriceSetManually()).isFalse();
+
+        // Shifted both dates: the nights keep the rate-plan prices they now have, nothing typed is carried.
+        Booking moved = bookingService.updateSchedule(b.getId(), dates(6, 2));
+        assertThat(moved.getTotalPrice()).isEqualTo("2000.00");
+    }
 }
