@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.EmployeePayRateEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.NotFoundException;
@@ -63,7 +64,7 @@ public class EmployeePayRateService {
 
         EmployeePayRateEntity entity = new EmployeePayRateEntity();
         entity.setEmployeeUserId(employee.getId());
-        entity.setDailyRate(new BigDecimal(input.getDailyRate()));
+        entity.setDailyRate(MoneyText.parse("dailyRate", input.getDailyRate()));
         entity.setEffectiveFrom(LocalDate.parse(input.getEffectiveFrom()));
         entity.setCreatedByUserId(actorUserId);
         EmployeePayRateEntity saved = employeePayRateRepository.saveAndFlush(entity);

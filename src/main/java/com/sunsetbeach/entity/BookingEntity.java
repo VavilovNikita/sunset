@@ -63,6 +63,10 @@ public class BookingEntity {
     @Column(precision = 10, scale = 2)
     private BigDecimal earlyDepartureFee = BigDecimal.ZERO;
 
+    // The price was typed by staff at creation (agreedTotal) - see V175.
+    @Column(nullable = false)
+    private boolean priceSetManually = false;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private BookingStatus status;
@@ -371,6 +375,14 @@ public class BookingEntity {
 
     public void setExternalChannel(String externalChannel) {
         this.externalChannel = externalChannel;
+    }
+
+    public boolean isPriceSetManually() {
+        return priceSetManually;
+    }
+
+    public void setPriceSetManually(boolean priceSetManually) {
+        this.priceSetManually = priceSetManually;
     }
 
     public BigDecimal getEarlyDepartureFee() {

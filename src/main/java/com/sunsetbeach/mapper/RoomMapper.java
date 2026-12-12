@@ -1,5 +1,6 @@
 package com.sunsetbeach.mapper;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.model.Room;
 import com.sunsetbeach.model.RoomInput;
@@ -45,6 +46,6 @@ public class RoomMapper {
         entity.setName(input.getName().trim());
         entity.setDescription(input.getDescription().trim());
         entity.setCapacity(input.getCapacity());
-        entity.setBasePrice(input.getBasePrice());
+        entity.setBasePrice(MoneyText.exactToSatang("basePrice", input.getBasePrice()));
     }
 }

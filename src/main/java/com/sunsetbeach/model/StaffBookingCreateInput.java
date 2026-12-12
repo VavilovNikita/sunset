@@ -51,7 +51,7 @@ public class StaffBookingCreateInput {
 
   private JsonNullable<String> guestId = JsonNullable.<String>undefined();
 
-  private JsonNullable<@Pattern(regexp = "^\\d{1,8}(\\.\\d{1,2})?$") String> agreedTotal = JsonNullable.<String>undefined();
+  private JsonNullable<@Pattern(regexp = "^\\d{1,8}(\\.\\d+)?$") String> agreedTotal = JsonNullable.<String>undefined();
 
   private BookingStatus status;
 
@@ -312,9 +312,9 @@ public class StaffBookingCreateInput {
    * Optional price for the whole stay, entered by staff instead of the rate-plan price (a negotiated or package rate). MANAGER or above only - a CASHIER sending it gets 403; leave it out (or `null`) and the stay is priced from `Room.basePrice`/`RatePlan` as usual. Zero or more, at most two decimals (400 on this field otherwise). The total is spread over the nights like a SiteMinder price and frozen per night, so a later extension prices only the new nights at the current rate. The audit entry records that the price was manual, with this figure and the rate-plan figure it replaced. 
    * @return agreedTotal
    */
-  @Pattern(regexp = "^\\d{1,8}(\\.\\d{1,2})?$") 
+  @Pattern(regexp = "^\\d{1,8}(\\.\\d+)?$") 
   @JsonProperty("agreedTotal")
-  public JsonNullable<@Pattern(regexp = "^\\d{1,8}(\\.\\d{1,2})?$") String> getAgreedTotal() {
+  public JsonNullable<@Pattern(regexp = "^\\d{1,8}(\\.\\d+)?$") String> getAgreedTotal() {
     return agreedTotal;
   }
 

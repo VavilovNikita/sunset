@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.BookingSegmentNightlyRateEntity;
@@ -641,11 +642,7 @@ public class BookingTrackerService {
 
     private static BigDecimal parseMoney(String value) {
         if (value == null) return null;
-        BigDecimal parsed = new BigDecimal(value);
-        if (parsed.scale() > 2) {
-            throw ValidationException.field("baselineNetRevenue", "At most two decimals");
-        }
-        return parsed.setScale(2, RoundingMode.UNNECESSARY);
+        return MoneyText.parse("baselineNetRevenue", value);
     }
 
     private static String cleanText(String text) {

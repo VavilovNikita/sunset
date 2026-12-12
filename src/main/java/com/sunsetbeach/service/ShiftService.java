@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
@@ -136,7 +137,7 @@ public class ShiftService {
 
         ShiftEntity entity = new ShiftEntity();
         entity.setOpenedByUserId(userId);
-        entity.setOpeningCashFloat(input.getOpeningCashFloat());
+        entity.setOpeningCashFloat(MoneyText.exactToSatang("openingCashFloat", input.getOpeningCashFloat()));
         ShiftEntity saved;
         try {
             saved = shiftRepository.saveAndFlush(entity);
@@ -209,10 +210,11 @@ public class ShiftService {
         // A drawer that doesn't match the books is explained, not just recorded: counted cash that
         // differs from the expected figure (float + cash payments + folio cash) needs a note saying why.
         String notes = input.getNotes().orElse(null);
+        BigDecimal closingCounted = MoneyText.exactToSatang("closingCashCounted", input.getClosingCashCounted());
         if (input.getClosingCashCounted() != null && (notes == null || com.sunsetbeach.util.NameText.strip(notes).isEmpty())) {
             PaymentAggregation.Totals totals = PaymentAggregation.aggregate(paymentRepository.findByShiftId(shift.getId()));
             BigDecimal expected = expectedCash(shift, totals.cash(), folioTotals(shift.getId()));
-            BigDecimal difference = input.getClosingCashCounted().subtract(expected);
+            BigDecimal difference = closingCounted.subtract(expected);
             if (difference.signum() != 0) {
                 throw ValidationException.field("notes", "The counted cash differs from the expected " + PriceFormat.asDecimalString(expected)
                         + " by " + PriceFormat.asDecimalString(difference) + " - write a note saying why before closing the shift.");
@@ -220,7 +222,7 @@ public class ShiftService {
         }
         shift.setClosedByUserId(callerId);
         shift.setClosedAt(TimestampFormat.nowUtc(clock));
-        shift.setClosingCashCounted(input.getClosingCashCounted());
+        shift.setClosingCashCounted(closingCounted);
         shift.setNotes(notes == null ? null : com.sunsetbeach.util.NameText.strip(notes));
         shift.setStatus(ShiftStatus.CLOSED);
         ShiftEntity saved = shiftRepository.saveAndFlush(shift);

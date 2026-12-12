@@ -1,5 +1,6 @@
 package com.sunsetbeach.mapper;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.model.MenuDepartment;
 import com.sunsetbeach.model.MenuItem;
@@ -30,7 +31,7 @@ public class MenuItemMapper {
         entity.setDescription(input.getDescription() != null ? input.getDescription().trim() : "");
         entity.setCategory(normalizeCategory(input.getCategory()));
         entity.setDepartment(input.getDepartment() != null ? input.getDepartment() : MenuDepartment.KITCHEN);
-        entity.setPrice(input.getPrice());
+        entity.setPrice(MoneyText.exactToSatang("price", input.getPrice()));
         entity.setAvailable(input.getIsAvailable() != null ? input.getIsAvailable() : true);
         entity.setDurationMinutes(input.getDurationMinutes().orElse(null));
     }

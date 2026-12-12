@@ -86,7 +86,7 @@ public class CloseOrderInput {
    * `CASH` only, optional: the cash the guest handed over, as the cashier counted it in the close dialog. Never what is charged - the payment is still exactly `Order.total`. The server rejects it (400) when it's less than the total, or sent with any other method, and records it with the change due in the audit entry. 
    * @return amountTendered
    */
-  @Pattern(regexp = "^\\d{1,8}(\\.\\d{1,2})?$") 
+  @Pattern(regexp = "^\\d{1,8}(\\.\\d+)?$") 
   @JsonProperty("amountTendered")
   public String getAmountTendered() {
     return amountTendered;

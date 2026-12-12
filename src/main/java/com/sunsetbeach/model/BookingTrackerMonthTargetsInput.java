@@ -27,7 +27,7 @@ public class BookingTrackerMonthTargetsInput {
 
   private JsonNullable<@Min(0) @Max(100000) Integer> baselineRoomNights = JsonNullable.<Integer>undefined();
 
-  private JsonNullable<@Pattern(regexp = "^\\d{1,12}(\\.\\d{1,2})?$") String> baselineNetRevenue = JsonNullable.<String>undefined();
+  private JsonNullable<@Pattern(regexp = "^\\d{1,12}(\\.\\d+)?$") String> baselineNetRevenue = JsonNullable.<String>undefined();
 
   public BookingTrackerMonthTargetsInput targetRoomNights(Integer targetRoomNights) {
     this.targetRoomNights = JsonNullable.of(targetRoomNights);
@@ -80,9 +80,9 @@ public class BookingTrackerMonthTargetsInput {
    * Baht, a decimal string with at most two decimals.
    * @return baselineNetRevenue
    */
-  @Pattern(regexp = "^\\d{1,12}(\\.\\d{1,2})?$") 
+  @Pattern(regexp = "^\\d{1,12}(\\.\\d+)?$") 
   @JsonProperty("baselineNetRevenue")
-  public JsonNullable<@Pattern(regexp = "^\\d{1,12}(\\.\\d{1,2})?$") String> getBaselineNetRevenue() {
+  public JsonNullable<@Pattern(regexp = "^\\d{1,12}(\\.\\d+)?$") String> getBaselineNetRevenue() {
     return baselineNetRevenue;
   }
 

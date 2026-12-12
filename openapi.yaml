@@ -15886,7 +15886,7 @@ components:
         agreedTotal:
           type: string
           nullable: true
-          pattern: '^\d{1,8}(\.\d{1,2})?$'
+          pattern: '^\d{1,8}(\.\d+)?$'
           description: >
             Optional price for the whole stay, entered by staff instead of the rate-plan price
             (a negotiated or package rate). MANAGER or above only - a CASHIER sending it gets 403;
@@ -17732,7 +17732,7 @@ components:
         baselineNetRevenue:
           type: string
           nullable: true
-          pattern: '^\d{1,12}(\.\d{1,2})?$'
+          pattern: '^\d{1,12}(\.\d+)?$'
           description: Baht, a decimal string with at most two decimals.
 
     BookingTrackerSnapshotUpdateInput:
@@ -19043,7 +19043,7 @@ components:
           type: string
         amountTendered:
           type: string
-          pattern: '^\d{1,8}(\.\d{1,2})?$'
+          pattern: '^\d{1,8}(\.\d+)?$'
           description: >
             `CASH` only, optional: the cash the guest handed over, as the cashier counted it in the
             close dialog. Never what is charged - the payment is still exactly `Order.total`. The

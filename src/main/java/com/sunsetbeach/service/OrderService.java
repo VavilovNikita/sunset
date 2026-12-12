@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.mapper.TimestampFormat;
@@ -690,7 +691,7 @@ public class OrderService {
         if (input.getMethod() != PaymentMethod.CASH) {
             throw ValidationException.field("amountTendered", "only applies to a CASH payment");
         }
-        BigDecimal tendered = new BigDecimal(raw);
+        BigDecimal tendered = MoneyText.parse("amountTendered", raw);
         if (tendered.compareTo(total) < 0) {
             throw ValidationException.field("amountTendered", "is less than the order total (" + total + ")");
         }

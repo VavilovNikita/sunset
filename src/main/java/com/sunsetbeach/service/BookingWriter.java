@@ -266,6 +266,7 @@ public class BookingWriter {
                         sumPrices(nightlyPrices));
         entity.setStatus(status);
         entity.setNotes(notes);
+        entity.setPriceSetManually(agreedTotal != null);
 
         String assignedUnitId = null;
         if (roomUnitId != null) {
@@ -958,7 +959,7 @@ public class BookingWriter {
         // else about the segment (its remaining nights' own frozen prices) is left exactly as it
         // was, which is the whole point: this used to recompute the segment's *entire* new range
         // from current rates, silently repricing nights nobody asked to reprice.
-        ScheduleReprice reprice = repriceSchedule(segment, room, segCheckIn, segCheckOut);
+        ScheduleReprice reprice = repriceSchedule(booking, segment, room, segCheckIn, segCheckOut);
         segment.setCheckIn(segCheckIn);
         segment.setCheckOut(segCheckOut);
         segment.setTotalPrice(reprice.newSegmentTotal());
@@ -1182,7 +1183,7 @@ public class BookingWriter {
         LocalDate segCheckOut = target.segmentCheckOut();
         RoomEntity room = roomRepository.findById(segment.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
 
-        ScheduleReprice reprice = repriceSchedule(segment, room, segCheckIn, segCheckOut);
+        ScheduleReprice reprice = repriceSchedule(booking, segment, room, segCheckIn, segCheckOut);
         BigDecimal othersTotal = segments.stream()
                 .filter(s -> !s.getId().equals(segment.getId()) && !target.dropped().contains(s))
                 .map(BookingSegmentEntity::getTotalPrice)
@@ -1443,7 +1444,11 @@ public class BookingWriter {
      * both old and new are untouched, nights only in the new range are priced at today's rate,
      * nights only in the old range are dropped with no repricing of anything else.
      */
-    private ScheduleReprice repriceSchedule(BookingSegmentEntity segment, RoomEntity room, LocalDate newCheckIn, LocalDate newCheckOut) {
+    private ScheduleReprice repriceSchedule(
+            BookingEntity booking, BookingSegmentEntity segment, RoomEntity room, LocalDate newCheckIn, LocalDate newCheckOut) {
+        if (booking.isPriceSetManually() && !newCheckIn.equals(segment.getCheckIn()) && !newCheckOut.equals(segment.getCheckOut())) {
+            return shiftAgreedPrices(booking, segment, room, newCheckIn, newCheckOut);
+        }
         List<LocalDate> oldNights = DateRangeUtil.getNights(segment.getCheckIn(), segment.getCheckOut());
         List<LocalDate> newNights = DateRangeUtil.getNights(newCheckIn, newCheckOut);
         Set<LocalDate> oldSet = new HashSet<>(oldNights);
@@ -1456,6 +1461,43 @@ public class BookingWriter {
         Map<LocalDate, BigDecimal> addedPrices = priceNightsAtCurrentRate(room, nightsToAdd);
         BigDecimal newTotal = segment.getTotalPrice().subtract(removedSum).add(sumPrices(addedPrices));
         return new ScheduleReprice(newTotal, nightsToAdd, addedPrices, nightsToRemove);
+    }
+
+    /**
+     * A stay whose price staff typed at creation, with both its dates moved (a drag on the calendar, the dates form):
+     * the agreed nightly prices travel with the nights, in order - the first new night takes the first night's price and
+     * so on, so a shift by days keeps the total. More nights than before: the carried ones keep their prices and the
+     * added (last) ones are priced at the rate plan, as an extension is; fewer: the last nights, with their prices,
+     * go. Not for a guest who has arrived and has nights behind them - their nights are not rewritten, so that is a
+     * 409 here (the arrival and the departure can still be changed one at a time).
+     */
+    private ScheduleReprice shiftAgreedPrices(
+            BookingEntity booking, BookingSegmentEntity segment, RoomEntity room, LocalDate newCheckIn, LocalDate newCheckOut) {
+        List<LocalDate> oldNights = DateRangeUtil.getNights(segment.getCheckIn(), segment.getCheckOut());
+        List<LocalDate> newNights = DateRangeUtil.getNights(newCheckIn, newCheckOut);
+        if (booking.getOccupancyStatus() != OccupancyStatus.EXPECTED && oldNights.get(0).isBefore(LocalDate.now(clock))) {
+            throw new ConflictException("This booking's price was set by hand and the guest has already stayed some of its nights, "
+                    + "so the stay cannot be shifted as a whole. Change the arrival and the departure one at a time.");
+        }
+        Map<LocalDate, BigDecimal> existing = existingRatesByDate(segment.getId());
+        List<LocalDate> unpriced = oldNights.stream().filter(n -> !existing.containsKey(n)).toList();
+        Map<LocalDate, BigDecimal> fallback = unpriced.isEmpty() ? Map.of() : priceNightsAtCurrentRate(room, unpriced);
+        Map<LocalDate, BigDecimal> prices = new LinkedHashMap<>();
+        List<LocalDate> beyond = new java.util.ArrayList<>();
+        for (int i = 0; i < newNights.size(); i++) {
+            if (i < oldNights.size()) {
+                LocalDate was = oldNights.get(i);
+                prices.put(newNights.get(i), existing.getOrDefault(was, fallback.get(was)));
+            } else {
+                beyond.add(newNights.get(i));
+            }
+        }
+        if (!beyond.isEmpty()) {
+            prices.putAll(priceNightsAtCurrentRate(room, beyond));
+        }
+        BigDecimal oldSum = oldNights.stream().map(n -> existing.getOrDefault(n, fallback.get(n))).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal newTotal = segment.getTotalPrice().subtract(oldSum).add(sumPrices(prices));
+        return new ScheduleReprice(newTotal, newNights, prices, oldNights);
     }
 
     /** Result of {@link #repriceSchedule}. */

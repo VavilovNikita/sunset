@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.FolioPaymentEntity;
@@ -285,7 +286,7 @@ public class BookingService {
      */
     public Booking createStaffBooking(StaffBookingCreateInput input, boolean mayBackdate, boolean mayEnterPrice) {
         BigDecimal agreedTotal = input.getAgreedTotal() != null && input.getAgreedTotal().isPresent() && input.getAgreedTotal().get() != null
-                ? new BigDecimal(input.getAgreedTotal().get())
+                ? MoneyText.parse("agreedTotal", input.getAgreedTotal().get())
                 : null;
         if (agreedTotal != null && !mayEnterPrice) {
             throw new ForbiddenException("Only a manager can set the price of a booking by hand");
@@ -1749,12 +1750,7 @@ public class BookingService {
     }
 
     private static BigDecimal parseFolioAmount(FolioPaymentInput input) {
-        BigDecimal amount;
-        try {
-            amount = new BigDecimal(input.getAmount());
-        } catch (NumberFormatException e) {
-            throw ValidationException.field("amount", "amount must be a decimal number");
-        }
+        BigDecimal amount = MoneyText.parse("amount", input.getAmount());
         if (amount.signum() <= 0) {
             throw ValidationException.field("amount", "amount must be greater than zero");
         }

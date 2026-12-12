@@ -1,5 +1,6 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.RatePlanEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.error.BadRequestException;
@@ -76,6 +77,7 @@ public class PricingService {
             throw new BadRequestException("Range too large (max " + DateRangeUtil.MAX_RANGE_DAYS + " days)");
         }
 
+        BigDecimal price = MoneyText.exactToSatang("price", input.getPrice());
         for (LocalDate date : dates) {
             RatePlanEntity plan = ratePlanRepository.findByRoomIdAndDate(room.getId(), date)
                     .orElseGet(() -> {
@@ -84,7 +86,7 @@ public class PricingService {
                         created.setDate(date);
                         return created;
                     });
-            plan.setPrice(input.getPrice());
+            plan.setPrice(price);
             ratePlanRepository.save(plan);
         }
 
