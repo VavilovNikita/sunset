@@ -32,6 +32,7 @@ import com.sunsetbeach.repository.ShiftCodeRepository;
 import com.sunsetbeach.repository.UserRepository;
 import com.sunsetbeach.rosterimport.ParseIssue;
 import com.sunsetbeach.rosterimport.ParsedCell;
+import com.sunsetbeach.rosterimport.ParsedPerson;
 import com.sunsetbeach.rosterimport.ParsedSchedule;
 import com.sunsetbeach.rosterimport.ScheduleParseException;
 import com.sunsetbeach.rosterimport.ScheduleWorkbookParser;
@@ -347,6 +348,8 @@ public class RosterImportService {
         final List<RosterImportCollision> collisions = new ArrayList<>();
         java.util.Set<String> existingEntryDates = java.util.Set.of();
         boolean replace;
+        /** Replace mode: every mapped person the file has a row for, with codes or without. */
+        final java.util.Set<String> fileEmployeeIds = new java.util.LinkedHashSet<>();
         /** The cells that become a new entry: free days, plus (replace mode) the days whose entry is replaced. */
         final List<ResolvedCell> creates = new ArrayList<>();
         /** Replace mode: the entries deleted. */
@@ -396,6 +399,28 @@ public class RosterImportService {
         Map<String, Optional<UserEntity>> nameLookupCache = new java.util.HashMap<>();
         Map<String, Optional<ShiftCodeEntity>> shiftCodeLookupCache = new java.util.HashMap<>();
         Map<String, Optional<RosterImportShiftColorMappingEntity>> colorLookupCache = new java.util.HashMap<>();
+
+        // Replace mode: a person whose row is empty all month is still in the file, and what the file says
+        // about them is "no shifts". They must be mapped like any name - without it the import cannot know
+        // whose shifts to remove. The ordinary mode has nothing to create for them and ignores the row.
+        if (replace) {
+            for (ParsedPerson person : schedule.people()) {
+                NameStatus nameStatus = resolution.namesByRawName.computeIfAbsent(person.rawName(), n -> new NameStatus());
+                if (nameStatus.suggestedStaffArea == null) {
+                    nameStatus.suggestedStaffArea = person.staffArea();
+                }
+                if (nameStatus.employeeUserId == null) {
+                    UserEntity employee = nameLookupCache
+                            .computeIfAbsent(person.rawName(), n -> nameMappingRepository.findByRawName(n).flatMap(m -> userRepository.findById(m.getEmployeeUserId())))
+                            .orElse(null);
+                    if (employee != null) {
+                        nameStatus.mapped = true;
+                        nameStatus.employeeUserId = employee.getId();
+                        nameStatus.employeeName = employee.getName();
+                    }
+                }
+            }
+        }
 
         for (ParsedCell cell : schedule.cells()) {
             NameStatus nameStatus =
@@ -462,6 +487,10 @@ public class RosterImportService {
             }
         }
 
+        if (replace) {
+            resolution.namesByRawName.values().stream().filter(n -> n.employeeUserId != null).forEach(n -> resolution.fileEmployeeIds.add(n.employeeUserId));
+        }
+
         // Existing entries: batched over the whole month, not one query per cell.
         if (replace || !resolution.resolvedCells.isEmpty()) {
             List<RosterEntryEntity> existing = rosterEntryRepository.findByDateBetween(ym.atDay(1), ym.atEndOfMonth());
@@ -472,8 +501,10 @@ public class RosterImportService {
             Map<String, ShiftCodeEntity> existingShiftCodes = shiftCodeRepository
                     .findAllById(existing.stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList()).stream()
                     .collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
+            java.util.Set<String> employeeIds = new java.util.LinkedHashSet<>(resolution.fileEmployeeIds);
+            resolution.resolvedCells.forEach(c -> employeeIds.add(c.employeeUserId()));
             Map<String, UserEntity> employeesById = userRepository
-                    .findAllById(resolution.resolvedCells.stream().map(ResolvedCell::employeeUserId).distinct().toList()).stream()
+                    .findAllById(employeeIds).stream()
                     .collect(Collectors.toMap(UserEntity::getId, u -> u));
 
             if (!replace) {
@@ -511,10 +542,22 @@ public class RosterImportService {
         for (ResolvedCell cell : resolution.resolvedCells) {
             cellByKey.putIfAbsent(cell.employeeUserId() + "|" + cell.parsed().date(), cell);
         }
+        java.util.Set<String> withCodes = new java.util.HashSet<>();
+        resolution.resolvedCells.forEach(c -> withCodes.add(c.employeeUserId()));
         java.util.Set<String> keysSeen = new java.util.HashSet<>();
         for (RosterEntryEntity entry : existing) {
             if (!employeesById.containsKey(entry.getEmployeeUserId())) {
                 continue; // not in the file
+            }
+            UserEntity owner = employeesById.get(entry.getEmployeeUserId());
+            if (!owner.isActive() && !withCodes.contains(owner.getId())) {
+                // Nothing to write for them, and a deactivated employee keeps their entries: listed, never removed.
+                // (One with codes in the file still refuses the commit, as before.)
+                ShiftCodeEntity kept = existingShiftCodes.get(entry.getShiftCodeId());
+                resolution.kept.add(new RosterImportKeptEntry(
+                        owner.getName(), entry.getDate().toString(), kept != null ? kept.getCode() : "?",
+                        kept != null ? describeHours(kept) : "(unknown)", RosterImportKeptEntry.ReasonEnum.INACTIVE));
+                continue;
             }
             String key = entry.getEmployeeUserId() + "|" + entry.getDate();
             keysSeen.add(key);

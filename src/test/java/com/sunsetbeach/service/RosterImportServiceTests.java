@@ -447,6 +447,81 @@ class RosterImportServiceTests extends AbstractIntegrationTest {
         assertThat(after).extracting(RosterEntryEntity::getShiftCodeId).containsExactly(early.getId(), late.getId());
     }
 
+    private MockMultipartFile fileWithAnEmptyRow() throws IOException {
+        InputStream in = new ScheduleWorkbookBuilder("Jan26", 1, 2, 3)
+                .department("Front Office")
+                .person("Alice", "E", "E", "E")
+                .person("Away", null, null, null)
+                .stopMarker()
+                .build();
+        return new MockMultipartFile("file", "schedule.xlsx", "application/vnd.openxmlformats", in.readAllBytes());
+    }
+
+    @Test
+    void replaceMonth_aPersonWhoseRowIsEmptyAllMonth_losesTheirShifts_exceptLockedAndSickLeave() throws IOException {
+        ShiftCode early = createCode(StaffArea.FRONT_OFFICE, "E", true, "07:00", "15:00", null, null);
+        ShiftCode sick = createCode(StaffArea.FRONT_OFFICE, "MC", false, null, null, null, null);
+        shiftCodeService.updateRequiresCertificate(sick.getId(), true);
+        UserEntity alice = createUser(Role.WAITER);
+        UserEntity away = createUser(Role.WAITER);
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Alice").employeeUserId(alice.getId()), admin.getId());
+        entry(away, 1, early, false, null);
+        entry(away, 2, sick, false, null);
+        entry(away, 3, early, true, null);
+        entry(away, 5, early, false, null);
+
+        // Unmapped empty row: a name to map, so the import cannot be committed yet - in replace mode only.
+        RosterImportPreview unmapped = rosterImportService.preview(fileWithAnEmptyRow(), 2026, 1, true);
+        assertThat(unmapped.getCanCommit()).isFalse();
+        assertThat(unmapped.getNames()).anySatisfy(n -> {
+            assertThat(n.getRawName()).isEqualTo("Away");
+            assertThat(n.getOccurrences()).isZero();
+            assertThat(n.getMapped()).isFalse();
+        });
+        RosterImportPreview ordinary = rosterImportService.preview(fileWithAnEmptyRow(), 2026, 1);
+        assertThat(ordinary.getNames()).extracting(n -> n.getRawName()).containsExactly("Alice");
+
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Away").employeeUserId(away.getId()), admin.getId());
+
+        // The ordinary mode changes nothing for them.
+        RosterImportPreview plain = rosterImportService.preview(fileWithAnEmptyRow(), 2026, 1);
+        rosterImportService.commit(plain.getImportId(), admin.getId());
+        assertThat(januaryOf(away)).hasSize(4);
+
+        RosterImportPreview preview = rosterImportService.preview(fileWithAnEmptyRow(), 2026, 1, true);
+        assertThat(preview.getCanCommit()).isTrue();
+        assertThat(preview.getEntriesToRemove()).isEqualTo(2); // days 1 and 5
+        assertThat(preview.getKept()).extracting(RosterImportKeptEntry::getReason)
+                .containsExactlyInAnyOrder(RosterImportKeptEntry.ReasonEnum.SICK_LEAVE, RosterImportKeptEntry.ReasonEnum.LOCKED);
+        assertThat(januaryOf(away)).hasSize(4); // a preview writes nothing
+
+        RosterImportResult result = rosterImportService.commit(preview.getImportId(), admin.getId());
+        assertThat(result.getRemoved()).isEqualTo(2);
+        assertThat(januaryOf(away)).extracting(e -> e.getDate().getDayOfMonth()).containsExactly(2, 3);
+    }
+
+    @Test
+    void replaceMonth_aDeactivatedPersonWithAnEmptyRow_commitsAndKeepsTheirShifts() throws IOException {
+        ShiftCode early = createCode(StaffArea.FRONT_OFFICE, "E", true, "07:00", "15:00", null, null);
+        UserEntity alice = createUser(Role.WAITER);
+        UserEntity away = createUser(Role.WAITER);
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Alice").employeeUserId(alice.getId()), admin.getId());
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Away").employeeUserId(away.getId()), admin.getId());
+        entry(away, 1, early, false, null);
+        away.setActive(false);
+        userRepository.saveAndFlush(away);
+
+        RosterImportPreview preview = rosterImportService.preview(fileWithAnEmptyRow(), 2026, 1, true);
+        assertThat(preview.getEntriesToRemove()).isZero();
+        assertThat(preview.getKept()).singleElement().satisfies(k -> assertThat(k.getReason()).isEqualTo(RosterImportKeptEntry.ReasonEnum.INACTIVE));
+
+        RosterImportResult result = rosterImportService.commit(preview.getImportId(), admin.getId());
+        assertThat(result.getRemoved()).isZero();
+        assertThat(result.getKept()).isEqualTo(1);
+        assertThat(januaryOf(away)).hasSize(1);
+        assertThat(januaryOf(alice)).hasSize(3);
+    }
+
     @Test
     void withoutTheOption_anExistingEntryIsStillACollision() throws IOException {
         ShiftCode early = createCode(StaffArea.FRONT_OFFICE, "E", true, "07:00", "15:00", null, null);

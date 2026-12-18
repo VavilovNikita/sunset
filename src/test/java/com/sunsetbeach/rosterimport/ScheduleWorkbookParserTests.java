@@ -208,4 +208,34 @@ class ScheduleWorkbookParserTests {
                     .hasMessageContaining("Sep26");
         }
     }
+
+    @Test
+    void people_areEveryRowOfTheGrid_theCodedOnesAndTheEmptyOnes() throws IOException {
+        try (InputStream in = sample()) {
+            ParsedSchedule result = parser.parse(in, 2026, 9);
+
+            java.util.Set<String> withCodes = result.cells().stream().map(ParsedCell::rawName).collect(Collectors.toSet());
+            java.util.Set<String> people = result.people().stream().map(ParsedPerson::rawName).collect(Collectors.toSet());
+            // The same rows as before (every person with a code is still there), plus any whose month is empty.
+            assertThat(people).containsAll(withCodes);
+            assertThat(result.people()).allMatch(p -> p.staffArea() != null);
+            assertThat(result.people()).hasSize(people.size()); // no row counted twice
+        }
+    }
+
+    @Test
+    void anEmptyRowIsAPerson_andOneWithoutADepartmentIsAnIssue() throws IOException {
+        InputStream in = new ScheduleWorkbookBuilder("Jan26", 1, 2)
+                .department("Kitchen")
+                .person("Cook", "7", null)
+                .person("Away", null, null)
+                .stopMarker()
+                .build();
+
+        ParsedSchedule result = parser.parse(in, 2026, 1);
+
+        assertThat(result.cells()).hasSize(1);
+        assertThat(result.people()).extracting(ParsedPerson::rawName).containsExactly("Cook", "Away");
+        assertThat(result.issues()).isEmpty();
+    }
 }

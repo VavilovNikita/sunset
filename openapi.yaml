@@ -21091,7 +21091,11 @@ components:
           type: string
         occurrences:
           type: integer
-          description: How many day-cells in the sheet belong to this name - context for how much a wrong mapping would affect.
+          description: >
+            How many day-cells in the sheet belong to this name - context for how much a wrong mapping would
+            affect. 0 for a person whose row is empty all month: with `replaceMonth` they are still a name to map
+            (the import cannot know whose shifts to remove otherwise); without it such a row is ignored and not
+            listed.
         mapped:
           type: boolean
         employeeUserId:
@@ -21196,8 +21200,11 @@ components:
           description: Its hours, for display.
         reason:
           type: string
-          enum: [LOCKED, SICK_LEAVE]
-          description: "`LOCKED` wins when the entry is both locked and sick leave."
+          enum: [LOCKED, SICK_LEAVE, INACTIVE]
+          description: >
+            `LOCKED` wins when the entry is both locked and sick leave. `INACTIVE`: the entry belongs to a
+            deactivated employee whose row in the file is empty all month - a deactivated employee keeps their
+            entries; it takes precedence over the other two.
 
     RosterImportPreview:
       type: object
@@ -21246,7 +21253,9 @@ components:
             person the file names and every day of the month, the roster is made to match the file
             as a difference, not a wipe: the same code as in the database stays untouched (id, note
             and a waiting shift request are kept); another code removes the old entry and creates
-            the new; a day off in the file removes the entry; a free day with a code in the file
+            the new; a day off in the file removes the entry (so does a row empty all month: a person
+            the file names with no shifts loses all the month's shifts - they are in `names` with
+            `occurrences: 0` and must be mapped); a free day with a code in the file
             gets an entry. Never touched: a locked entry, and an entry whose code needs a medical
             certificate (sick leave) - they are listed in `kept`. People the file does not name are
             not touched. Past days are included; attendance punches are a separate table and do not

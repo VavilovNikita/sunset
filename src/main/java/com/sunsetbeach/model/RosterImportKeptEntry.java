@@ -30,12 +30,14 @@ public class RosterImportKeptEntry {
   private String existingShiftCodeDescription;
 
   /**
-   * `LOCKED` wins when the entry is both locked and sick leave.
+   * `LOCKED` wins when the entry is both locked and sick leave. `INACTIVE`: the entry belongs to a deactivated employee whose row in the file is empty all month - a deactivated employee keeps their entries; it takes precedence over the other two. 
    */
   public enum ReasonEnum {
     LOCKED("LOCKED"),
     
-    SICK_LEAVE("SICK_LEAVE");
+    SICK_LEAVE("SICK_LEAVE"),
+    
+    INACTIVE("INACTIVE");
 
     private String value;
 
@@ -163,7 +165,7 @@ public class RosterImportKeptEntry {
   }
 
   /**
-   * `LOCKED` wins when the entry is both locked and sick leave.
+   * `LOCKED` wins when the entry is both locked and sick leave. `INACTIVE`: the entry belongs to a deactivated employee whose row in the file is empty all month - a deactivated employee keeps their entries; it takes precedence over the other two. 
    * @return reason
    */
   @NotNull 

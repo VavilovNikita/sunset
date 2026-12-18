@@ -117,6 +117,7 @@ public class ScheduleWorkbookParser {
 
         List<ParsedCell> cells = new ArrayList<>();
         List<ParseIssue> issues = new ArrayList<>();
+        List<ParsedPerson> people = new ArrayList<>();
         StaffArea currentArea = null;
 
         int lastRow = sheet.getLastRowNum();
@@ -147,6 +148,10 @@ public class ScheduleWorkbookParser {
             }
 
             String rawName = normalizeName(nameText);
+            boolean rowHadCode = false;
+            if (currentArea != null) {
+                people.add(new ParsedPerson(rawName, currentArea));
+            }
             for (int c = FIRST_DAY_COLUMN; c <= lastDayColumn; c++) {
                 Cell codeCell = row.getCell(c);
                 String rawCode = textOrNull(codeCell);
@@ -154,6 +159,7 @@ public class ScheduleWorkbookParser {
                     continue; // a day off - no cell to read
                 }
                 String ref = cellRef(r, c);
+                rowHadCode = true;
                 if (currentArea == null) {
                     issues.add(new ParseIssue(ref, "\"" + rawName + "\" has no recognised department above this row"));
                     continue;
@@ -173,9 +179,13 @@ public class ScheduleWorkbookParser {
                 int dayNumber = c - FIRST_DAY_COLUMN + 1;
                 cells.add(new ParsedCell(rawName, currentArea, yearMonth.atDay(dayNumber), rawCode, fillColor, ref));
             }
+            if (currentArea == null && !rowHadCode) {
+                // An empty row is a person too, so it needs a department like any other (a row with codes reported it per cell).
+                issues.add(new ParseIssue(cellRef(r, NAME_COLUMN), "\"" + rawName + "\" has no recognised department above this row"));
+            }
         }
 
-        return new ParsedSchedule(cells, issues);
+        return new ParsedSchedule(cells, issues, people);
     }
 
     /**

@@ -75,7 +75,7 @@ public class RosterImportNameEntry {
   }
 
   /**
-   * How many day-cells in the sheet belong to this name - context for how much a wrong mapping would affect.
+   * How many day-cells in the sheet belong to this name - context for how much a wrong mapping would affect. 0 for a person whose row is empty all month: with `replaceMonth` they are still a name to map (the import cannot know whose shifts to remove otherwise); without it such a row is ignored and not listed. 
    * @return occurrences
    */
   @NotNull 
