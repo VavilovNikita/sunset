@@ -11526,6 +11526,16 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 12
+                replaceMonth:
+                  type: boolean
+                  default: false
+                  description: >
+                    Replace this month with the file. Off (the default): an entry already on a
+                    day is never overwritten, it is a collision. On: for the people the file
+                    names (mapped names of this import) and the days of this month, the roster
+                    is brought in line with the file - see `RosterImportPreview.replaceMonth`.
+                    The mode is stored with the staged file; `POST /roster/import/commit` uses
+                    the one the preview was made with.
       responses:
         "200":
           description: The dry-run report.
@@ -11649,8 +11659,11 @@ paths:
         against whatever is mapped by now - never trusts that a client-side "canCommit" from an
         earlier preview still holds. Refuses (400) if anything is still unresolved. An entry whose
         date already has one for that employee is skipped, never overwritten - see
-        `RosterImportCollision`'s own description. Exactly one audit entry is written for the
-        whole import, naming the month and the counts in `RosterImportResult`.
+        `RosterImportCollision`'s own description - unless the preview was made with
+        `replaceMonth`, in which case the month is replaced as `RosterImportPreview.replaceMonth`
+        describes, deletions and creations in one transaction (a failure leaves nothing removed).
+        Exactly one audit entry is written for the whole import, naming the month and the counts
+        in `RosterImportResult`.
       requestBody:
         required: true
         content:
@@ -21160,6 +21173,32 @@ components:
         newShiftCodeDescription:
           type: string
 
+    RosterImportKeptEntry:
+      type: object
+      description: >
+        An existing entry that "Replace this month" leaves as it is although the file says
+        something else for that day (another code, or a day off): the entry is locked, or its code
+        needs a medical certificate (sick leave - a fact the HR director recorded, with or without
+        a certificate). A day where the file agrees with such an entry is counted as unchanged,
+        not listed here.
+      required: [employeeName, date, existingShiftCode, existingShiftCodeDescription, reason]
+      properties:
+        employeeName:
+          type: string
+        date:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        existingShiftCode:
+          type: string
+          description: The code text of the entry that stays.
+        existingShiftCodeDescription:
+          type: string
+          description: Its hours, for display.
+        reason:
+          type: string
+          enum: [LOCKED, SICK_LEAVE]
+          description: "`LOCKED` wins when the entry is both locked and sick leave."
+
     RosterImportPreview:
       type: object
       description: >
@@ -21167,7 +21206,7 @@ components:
         not even a remembered mapping; it only reports what parsing the file, as it stands right
         now, would do. `canCommit` is true only once every name is mapped, every ambiguous "9" is
         resolved, and `issues` is empty.
-      required: [importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit]
+      required: [importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept]
       properties:
         importId:
           type: string
@@ -21194,9 +21233,36 @@ components:
             $ref: "#/components/schemas/RosterImportCollision"
         entriesToCreate:
           type: integer
-          description: How many `RosterEntry` rows committing right now would actually create - excludes collisions and anything still unresolved.
+          description: >
+            How many `RosterEntry` rows committing right now would actually create - excludes
+            collisions and anything still unresolved. With `replaceMonth` it counts both the new
+            days and the replacements of a different code.
         canCommit:
           type: boolean
+        replaceMonth:
+          type: boolean
+          description: >
+            True when the upload was made with "Replace this month with the file". Then, for every
+            person the file names and every day of the month, the roster is made to match the file
+            as a difference, not a wipe: the same code as in the database stays untouched (id, note
+            and a waiting shift request are kept); another code removes the old entry and creates
+            the new; a day off in the file removes the entry; a free day with a code in the file
+            gets an entry. Never touched: a locked entry, and an entry whose code needs a medical
+            certificate (sick leave) - they are listed in `kept`. People the file does not name are
+            not touched. Past days are included; attendance punches are a separate table and do not
+            change. `collisions` is empty in this mode. Staff get no message about the change, as
+            with every import. False: nothing of this applies and the three fields below are 0 / empty.
+        entriesToRemove:
+          type: integer
+          description: How many existing entries committing right now would delete (replacements of a different code and days off included). 0 unless `replaceMonth`.
+        entriesUnchanged:
+          type: integer
+          description: How many days already match the file (same code), left as they are. 0 unless `replaceMonth`.
+        kept:
+          type: array
+          description: Existing entries that stay although the file differs - see `RosterImportKeptEntry`. Empty unless `replaceMonth`.
+          items:
+            $ref: "#/components/schemas/RosterImportKeptEntry"
 
     RosterImportNameMappingInput:
       type: object
@@ -21268,7 +21334,7 @@ components:
     RosterImportResult:
       type: object
       description: Response of `POST /roster/import/commit`.
-      required: [year, month, created, skippedCollisions]
+      required: [year, month, created, skippedCollisions, removed, unchanged, kept]
       properties:
         year:
           type: integer
@@ -21278,6 +21344,15 @@ components:
           type: integer
         skippedCollisions:
           type: integer
+        removed:
+          type: integer
+          description: Entries deleted by "Replace this month" (those a different code or a day off in the file replaced). 0 in the ordinary mode.
+        unchanged:
+          type: integer
+          description: Days that already matched the file in "Replace this month". 0 in the ordinary mode.
+        kept:
+          type: integer
+          description: Entries left although the file differed (locked, or sick leave) in "Replace this month". 0 in the ordinary mode.
 
     RosterGridImportDiffRow:
       type: object

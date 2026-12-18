@@ -17,6 +17,7 @@ import com.sunsetbeach.model.RosterImportCollision;
 import com.sunsetbeach.model.RosterImportColorMappingInput;
 import com.sunsetbeach.model.RosterImportColorMappingResult;
 import com.sunsetbeach.model.RosterImportIssue;
+import com.sunsetbeach.model.RosterImportKeptEntry;
 import com.sunsetbeach.model.RosterImportNameEntry;
 import com.sunsetbeach.model.RosterImportNameMappingInput;
 import com.sunsetbeach.model.RosterImportNameMappingResult;
@@ -44,6 +45,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -99,7 +101,7 @@ public class RosterImportService {
     /** How long a staged upload stays resolvable before a stale one is swept - an import is a once-a-month, few-minutes-long admin task, not a long-lived session. */
     private static final Duration STAGING_TTL = Duration.ofHours(1);
 
-    private record StagedImport(byte[] fileBytes, int year, int month, Instant stagedAt) {
+    private record StagedImport(byte[] fileBytes, int year, int month, boolean replaceMonth, Instant stagedAt) {
     }
 
     private final Map<String, StagedImport> stagedImports = new ConcurrentHashMap<>();
@@ -113,6 +115,7 @@ public class RosterImportService {
     private final UserRepository userRepository;
     private final UserService userService;
     private final AuditLogService auditLogService;
+    private final ShiftChangeRequestService shiftRequestService;
 
     public RosterImportService(
             ScheduleWorkbookParser parser,
@@ -123,7 +126,8 @@ public class RosterImportService {
             RosterImportShiftColorMappingRepository colorMappingRepository,
             UserRepository userRepository,
             UserService userService,
-            AuditLogService auditLogService) {
+            AuditLogService auditLogService,
+            ShiftChangeRequestService shiftRequestService) {
         this.parser = parser;
         this.shiftCodeService = shiftCodeService;
         this.shiftCodeRepository = shiftCodeRepository;
@@ -133,10 +137,15 @@ public class RosterImportService {
         this.userRepository = userRepository;
         this.userService = userService;
         this.auditLogService = auditLogService;
+        this.shiftRequestService = shiftRequestService;
+    }
+
+    public RosterImportPreview preview(MultipartFile file, int year, int month) {
+        return preview(file, year, month, false);
     }
 
     @Transactional(readOnly = true)
-    public RosterImportPreview preview(MultipartFile file, int year, int month) {
+    public RosterImportPreview preview(MultipartFile file, int year, int month, boolean replaceMonth) {
         byte[] bytes;
         try {
             bytes = file.getBytes();
@@ -148,9 +157,9 @@ public class RosterImportService {
 
         sweepExpiredStagedImports();
         String importId = UUID.randomUUID().toString();
-        stagedImports.put(importId, new StagedImport(bytes, year, month, Instant.now()));
+        stagedImports.put(importId, new StagedImport(bytes, year, month, replaceMonth, Instant.now()));
 
-        Resolution resolution = resolve(schedule);
+        Resolution resolution = resolve(schedule, YearMonth.of(year, month), replaceMonth);
         return toPreview(importId, year, month, resolution);
     }
 
@@ -222,7 +231,7 @@ public class RosterImportService {
         }
 
         ParsedSchedule schedule = parseOrBadRequest(staged.fileBytes(), staged.year(), staged.month());
-        Resolution resolution = resolve(schedule);
+        Resolution resolution = resolve(schedule, YearMonth.of(staged.year(), staged.month()), staged.replaceMonth());
         if (!resolution.issues.isEmpty() || resolution.hasUnmappedNames() || resolution.hasUnresolvedColors()) {
             throw new BadRequestException(
                     "Cannot commit: " + resolution.issues.size() + " unreadable cell(s), " + resolution.unmappedNameCount()
@@ -236,11 +245,19 @@ public class RosterImportService {
                 .findAllById(resolution.resolvedCells.stream().map(ResolvedCell::employeeUserId).distinct().toList())
                 .forEach(RosterService::requireActiveEmployee);
 
+        // Replace mode: the waiting requests on the entries about to go expire first, then the entries go - the
+        // order an approval locks them in (MedicalLeaveService). Same transaction as the creations below.
+        List<String> expiredRequestIds = List.of();
+        if (!resolution.removeEntryIds.isEmpty()) {
+            expiredRequestIds = shiftRequestService.expireForRemovedEntries(resolution.removeEntryIds, actorUserId);
+            // Straight through the repository, not RosterService#deleteEntry: that one audits every entry and tells
+            // the employee. An import is bulk set-up and sends nothing (RosterChangeTracker is deliberately not called).
+            rosterEntryRepository.deleteAllByIdInBatch(resolution.removeEntryIds);
+            rosterEntryRepository.flush();
+        }
+
         int created = 0;
-        for (ResolvedCell cell : resolution.resolvedCells) {
-            if (resolution.existingEntryDates.contains(cell.employeeUserId() + "|" + cell.parsed().date())) {
-                continue;
-            }
+        for (ResolvedCell cell : resolution.creates) {
             RosterEntryEntity entity = new RosterEntryEntity();
             entity.setEmployeeUserId(cell.employeeUserId());
             entity.setDate(cell.parsed().date());
@@ -253,14 +270,23 @@ public class RosterImportService {
         int departmentsFilled = fillMissingStaffAreas(resolution.resolvedCells);
 
         int skipped = resolution.collisions.size();
+        int removed = resolution.removeEntryIds.size();
         YearMonth ym = YearMonth.of(staged.year(), staged.month());
-        auditLogService.record(
-                AuditAction.ROSTER_MONTH_IMPORTED, AuditEntityType.ROSTER_ENTRY, null,
-                "Imported " + DateText.month(ym) + " schedule: " + created + " entr" + (created == 1 ? "y" : "ies") + " created, " + skipped
-                        + " skipped (already scheduled)"
-                        + (departmentsFilled > 0 ? ", department set for " + departmentsFilled + " employee(s) who had none" : ""));
+        String departments = departmentsFilled > 0 ? ", department set for " + departmentsFilled + " employee(s) who had none" : "";
+        if (staged.replaceMonth()) {
+            auditLogService.record(
+                    AuditAction.ROSTER_MONTH_IMPORTED, AuditEntityType.ROSTER_ENTRY, null,
+                    "Replaced " + DateText.month(ym) + " schedule: " + created + " created, " + removed + " removed, "
+                            + resolution.unchanged + " unchanged, " + resolution.kept.size() + " kept (locked or sick leave)" + departments);
+        } else {
+            auditLogService.record(
+                    AuditAction.ROSTER_MONTH_IMPORTED, AuditEntityType.ROSTER_ENTRY, null,
+                    "Imported " + DateText.month(ym) + " schedule: " + created + " entr" + (created == 1 ? "y" : "ies") + " created, " + skipped
+                            + " skipped (already scheduled)" + departments);
+        }
+        shiftRequestService.announceExpired(expiredRequestIds, actorUserId);
 
-        return new RosterImportResult(staged.year(), staged.month(), created, skipped);
+        return new RosterImportResult(staged.year(), staged.month(), created, skipped, removed, resolution.unchanged, resolution.kept.size());
     }
 
     /**
@@ -320,6 +346,14 @@ public class RosterImportService {
         final Map<String, CodeStatus> codesByKey = new LinkedHashMap<>();
         final List<RosterImportCollision> collisions = new ArrayList<>();
         java.util.Set<String> existingEntryDates = java.util.Set.of();
+        boolean replace;
+        /** The cells that become a new entry: free days, plus (replace mode) the days whose entry is replaced. */
+        final List<ResolvedCell> creates = new ArrayList<>();
+        /** Replace mode: the entries deleted. */
+        final List<String> removeEntryIds = new ArrayList<>();
+        /** Replace mode: days that already match the file. */
+        int unchanged;
+        final List<RosterImportKeptEntry> kept = new ArrayList<>();
 
         boolean hasUnmappedNames() {
             return namesByRawName.values().stream().anyMatch(n -> !n.mapped);
@@ -354,8 +388,9 @@ public class RosterImportService {
         String shiftCodeDescription;
     }
 
-    private Resolution resolve(ParsedSchedule schedule) {
+    private Resolution resolve(ParsedSchedule schedule, YearMonth ym, boolean replace) {
         Resolution resolution = new Resolution();
+        resolution.replace = replace;
         resolution.issues.addAll(schedule.issues());
 
         Map<String, Optional<UserEntity>> nameLookupCache = new java.util.HashMap<>();
@@ -427,10 +462,8 @@ public class RosterImportService {
             }
         }
 
-        // Collisions: batched over the whole month, not one query per cell.
-        if (!resolution.resolvedCells.isEmpty()) {
-            LocalDate anyDate = resolution.resolvedCells.get(0).parsed().date();
-            YearMonth ym = YearMonth.from(anyDate);
+        // Existing entries: batched over the whole month, not one query per cell.
+        if (replace || !resolution.resolvedCells.isEmpty()) {
             List<RosterEntryEntity> existing = rosterEntryRepository.findByDateBetween(ym.atDay(1), ym.atEndOfMonth());
             Map<String, RosterEntryEntity> existingByKey =
                     existing.stream().collect(Collectors.toMap(e -> e.getEmployeeUserId() + "|" + e.getDate(), e -> e, (a, b) -> a));
@@ -443,20 +476,78 @@ public class RosterImportService {
                     .findAllById(resolution.resolvedCells.stream().map(ResolvedCell::employeeUserId).distinct().toList()).stream()
                     .collect(Collectors.toMap(UserEntity::getId, u -> u));
 
-            for (ResolvedCell cell : resolution.resolvedCells) {
-                String key = cell.employeeUserId() + "|" + cell.parsed().date();
-                RosterEntryEntity existingEntry = existingByKey.get(key);
-                if (existingEntry != null) {
+            if (!replace) {
+                for (ResolvedCell cell : resolution.resolvedCells) {
+                    String key = cell.employeeUserId() + "|" + cell.parsed().date();
+                    RosterEntryEntity existingEntry = existingByKey.get(key);
+                    if (existingEntry == null) {
+                        resolution.creates.add(cell);
+                        continue;
+                    }
                     UserEntity employee = employeesById.get(cell.employeeUserId());
                     ShiftCodeEntity existingShiftCode = existingShiftCodes.get(existingEntry.getShiftCodeId());
                     resolution.collisions.add(new RosterImportCollision(
                             employee.getName(), cell.parsed().date().toString(),
                             existingShiftCode != null ? describeHours(existingShiftCode) : "(unknown)", describeHours(cell.shiftCode())));
                 }
+            } else {
+                resolveReplacement(resolution, existing, existingShiftCodes, employeesById);
             }
         }
 
         return resolution;
+    }
+
+    /**
+     * "Replace this month": a difference against the file for the people it names and the days of the month. The one
+     * function behind the preview's numbers and the commit's writes. A locked entry and a sick-leave entry (a code that
+     * needs a certificate, with or without one on file) are never touched; they are listed when the file says something
+     * else for that day. People the file does not name are not looked at at all.
+     */
+    private void resolveReplacement(
+            Resolution resolution, List<RosterEntryEntity> existing, Map<String, ShiftCodeEntity> existingShiftCodes,
+            Map<String, UserEntity> employeesById) {
+        Map<String, ResolvedCell> cellByKey = new LinkedHashMap<>();
+        for (ResolvedCell cell : resolution.resolvedCells) {
+            cellByKey.putIfAbsent(cell.employeeUserId() + "|" + cell.parsed().date(), cell);
+        }
+        java.util.Set<String> keysSeen = new java.util.HashSet<>();
+        for (RosterEntryEntity entry : existing) {
+            if (!employeesById.containsKey(entry.getEmployeeUserId())) {
+                continue; // not in the file
+            }
+            String key = entry.getEmployeeUserId() + "|" + entry.getDate();
+            keysSeen.add(key);
+            ResolvedCell cell = cellByKey.get(key);
+            ShiftCodeEntity current = existingShiftCodes.get(entry.getShiftCodeId());
+            if (cell != null && current != null && sameShift(current, cell.shiftCode())) {
+                resolution.unchanged++;
+                continue;
+            }
+            boolean sickLeave = current != null && current.isRequiresCertificate();
+            if (entry.isLocked() || sickLeave) {
+                // Explicit here on purpose: nothing else in this import protects them.
+                resolution.kept.add(new RosterImportKeptEntry(
+                        employeesById.get(entry.getEmployeeUserId()).getName(), entry.getDate().toString(),
+                        current != null ? current.getCode() : "?", current != null ? describeHours(current) : "(unknown)",
+                        entry.isLocked() ? RosterImportKeptEntry.ReasonEnum.LOCKED : RosterImportKeptEntry.ReasonEnum.SICK_LEAVE));
+                continue;
+            }
+            resolution.removeEntryIds.add(entry.getId());
+            if (cell != null) {
+                resolution.creates.add(cell);
+            }
+        }
+        for (Map.Entry<String, ResolvedCell> e : cellByKey.entrySet()) {
+            if (!keysSeen.contains(e.getKey())) {
+                resolution.creates.add(e.getValue());
+            }
+        }
+    }
+
+    /** The same code of the same department: the entry already is what the file says, whichever version row carries it. */
+    private static boolean sameShift(ShiftCodeEntity a, ShiftCodeEntity b) {
+        return Objects.equals(a.getCode(), b.getCode()) && Objects.equals(a.getStaffArea(), b.getStaffArea());
     }
 
     private RosterImportPreview toPreview(String importId, int year, int month, Resolution resolution) {
@@ -488,9 +579,7 @@ public class RosterImportService {
                 })
                 .toList();
 
-        long entriesToCreate = resolution.resolvedCells.stream()
-                .filter(c -> !resolution.existingEntryDates.contains(c.employeeUserId() + "|" + c.parsed().date()))
-                .count();
+        long entriesToCreate = resolution.creates.size();
 
         boolean canCommit = resolution.issues.isEmpty() && !resolution.hasUnmappedNames() && !resolution.hasUnresolvedColors();
 
@@ -502,7 +591,8 @@ public class RosterImportService {
                     }
                     return dto;
                 }).toList(),
-                resolution.collisions, (int) entriesToCreate, canCommit);
+                resolution.collisions, (int) entriesToCreate, canCommit,
+                resolution.replace, resolution.removeEntryIds.size(), resolution.unchanged, resolution.kept);
     }
 
     private static String normalizeName(String text) {

@@ -280,8 +280,8 @@ public class RosterController implements RosterApi {
     }
 
     @Override
-    public ResponseEntity<RosterImportPreview> previewRosterImport(MultipartFile file, Integer year, Integer month) {
-        return ResponseEntity.ok(rosterImportService.preview(file, year, month));
+    public ResponseEntity<RosterImportPreview> previewRosterImport(MultipartFile file, Integer year, Integer month, Boolean replaceMonth) {
+        return ResponseEntity.ok(rosterImportService.preview(file, year, month, Boolean.TRUE.equals(replaceMonth)));
     }
 
     @Override

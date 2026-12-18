@@ -128,7 +128,7 @@ public interface RosterApi {
 
     /**
      * POST /roster/import/commit : Write a previously-previewed Excel schedule import
-     * Requires ADMIN. Re-reads the same file &#x60;importId&#x60; refers to and re-resolves it fresh against whatever is mapped by now - never trusts that a client-side \&quot;canCommit\&quot; from an earlier preview still holds. Refuses (400) if anything is still unresolved. An entry whose date already has one for that employee is skipped, never overwritten - see &#x60;RosterImportCollision&#x60;&#39;s own description. Exactly one audit entry is written for the whole import, naming the month and the counts in &#x60;RosterImportResult&#x60;. 
+     * Requires ADMIN. Re-reads the same file &#x60;importId&#x60; refers to and re-resolves it fresh against whatever is mapped by now - never trusts that a client-side \&quot;canCommit\&quot; from an earlier preview still holds. Refuses (400) if anything is still unresolved. An entry whose date already has one for that employee is skipped, never overwritten - see &#x60;RosterImportCollision&#x60;&#39;s own description - unless the preview was made with &#x60;replaceMonth&#x60;, in which case the month is replaced as &#x60;RosterImportPreview.replaceMonth&#x60; describes, deletions and creations in one transaction (a failure leaves nothing removed). Exactly one audit entry is written for the whole import, naming the month and the counts in &#x60;RosterImportResult&#x60;. 
      *
      * @param rosterImportCommitInput  (required)
      * @return What was actually written. (status code 200)
@@ -150,7 +150,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"skippedCollisions\" : 5, \"month\" : 6, \"year\" : 0, \"created\" : 1 }";
+                    String exampleString = "{ \"skippedCollisions\" : 5, \"month\" : 6, \"removed\" : 5, \"year\" : 0, \"created\" : 1, \"unchanged\" : 2, \"kept\" : 7 }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1369,6 +1369,7 @@ public interface RosterApi {
      * @param file  (required)
      * @param year  (required)
      * @param month  (required)
+     * @param replaceMonth Replace this month with the file. Off (the default): an entry already on a day is never overwritten, it is a collision. On: for the people the file names (mapped names of this import) and the days of this month, the roster is brought in line with the file - see &#x60;RosterImportPreview.replaceMonth&#x60;. The mode is stored with the staged file; &#x60;POST /roster/import/commit&#x60; uses the one the preview was made with.  (optional, default to false)
      * @return The dry-run report. (status code 200)
      *         or Not a readable schedule workbook, or no sheet named for this year/month. (status code 400)
      *         or No valid JWT. (status code 401)
@@ -1384,12 +1385,13 @@ public interface RosterApi {
     default ResponseEntity<RosterImportPreview> previewRosterImport(
          @RequestPart(value = "file", required = true) MultipartFile file,
          @Valid @RequestParam(value = "year", required = true) Integer year,
-         @Valid @RequestParam(value = "month", required = true) Integer month
+         @Valid @RequestParam(value = "month", required = true) Integer month,
+         @Valid @RequestParam(value = "replaceMonth", required = false) Boolean replaceMonth
     ) {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"codes\" : [ { \"fillColor\" : \"\", \"occurrences\" : 5, \"rawCode\" : \"rawCode\", \"resolved\" : true, \"shiftCodeDescription\" : \"shiftCodeDescription\" }, { \"fillColor\" : \"\", \"occurrences\" : 5, \"rawCode\" : \"rawCode\", \"resolved\" : true, \"shiftCodeDescription\" : \"shiftCodeDescription\" } ], \"importId\" : \"importId\", \"names\" : [ { \"occurrences\" : 1, \"employeeName\" : \"employeeName\", \"suggestedStaffArea\" : \"\", \"mapped\" : true, \"rawName\" : \"rawName\", \"employeeUserId\" : \"employeeUserId\" }, { \"occurrences\" : 1, \"employeeName\" : \"employeeName\", \"suggestedStaffArea\" : \"\", \"mapped\" : true, \"rawName\" : \"rawName\", \"employeeUserId\" : \"employeeUserId\" } ], \"month\" : 6, \"collisions\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"newShiftCodeDescription\" : \"newShiftCodeDescription\", \"existingShiftCodeDescription\" : \"existingShiftCodeDescription\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"newShiftCodeDescription\" : \"newShiftCodeDescription\", \"existingShiftCodeDescription\" : \"existingShiftCodeDescription\" } ], \"year\" : 0, \"entriesToCreate\" : 5, \"issues\" : [ { \"cellRef\" : \"cellRef\", \"message\" : \"message\" }, { \"cellRef\" : \"cellRef\", \"message\" : \"message\" } ], \"canCommit\" : true }";
+                    String exampleString = "{ \"codes\" : [ { \"fillColor\" : \"\", \"occurrences\" : 5, \"rawCode\" : \"rawCode\", \"resolved\" : true, \"shiftCodeDescription\" : \"shiftCodeDescription\" }, { \"fillColor\" : \"\", \"occurrences\" : 5, \"rawCode\" : \"rawCode\", \"resolved\" : true, \"shiftCodeDescription\" : \"shiftCodeDescription\" } ], \"collisions\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"newShiftCodeDescription\" : \"newShiftCodeDescription\", \"existingShiftCodeDescription\" : \"existingShiftCodeDescription\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"newShiftCodeDescription\" : \"newShiftCodeDescription\", \"existingShiftCodeDescription\" : \"existingShiftCodeDescription\" } ], \"year\" : 0, \"entriesToRemove\" : 2, \"entriesUnchanged\" : 7, \"kept\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"reason\" : \"LOCKED\", \"existingShiftCodeDescription\" : \"existingShiftCodeDescription\", \"existingShiftCode\" : \"existingShiftCode\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"reason\" : \"LOCKED\", \"existingShiftCodeDescription\" : \"existingShiftCodeDescription\", \"existingShiftCode\" : \"existingShiftCode\" } ], \"issues\" : [ { \"cellRef\" : \"cellRef\", \"message\" : \"message\" }, { \"cellRef\" : \"cellRef\", \"message\" : \"message\" } ], \"replaceMonth\" : true, \"importId\" : \"importId\", \"names\" : [ { \"occurrences\" : 1, \"employeeName\" : \"employeeName\", \"suggestedStaffArea\" : \"\", \"mapped\" : true, \"rawName\" : \"rawName\", \"employeeUserId\" : \"employeeUserId\" }, { \"occurrences\" : 1, \"employeeName\" : \"employeeName\", \"suggestedStaffArea\" : \"\", \"mapped\" : true, \"rawName\" : \"rawName\", \"employeeUserId\" : \"employeeUserId\" } ], \"month\" : 6, \"entriesToCreate\" : 5, \"canCommit\" : true }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

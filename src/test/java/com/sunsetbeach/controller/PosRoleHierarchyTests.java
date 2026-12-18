@@ -2316,9 +2316,10 @@ class PosRoleHierarchyTests {
 
     @Test
     void previewRosterImport_withAdminToken_isOk() throws Exception {
-        when(rosterImportService.preview(any(), eq(2026), eq(9))).thenReturn(
+        when(rosterImportService.preview(any(), eq(2026), eq(9), eq(false))).thenReturn(
                 new com.sunsetbeach.model.RosterImportPreview(
-                        "import-1", 2026, 9, java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), 0, false));
+                        "import-1", 2026, 9, java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), 0, false,
+                        false, 0, 0, java.util.List.of()));
         MockMultipartFile file = new MockMultipartFile("file", "schedule.xlsx", "application/vnd.openxmlformats", new byte[] {1, 2, 3});
         mockMvc.perform(multipart("/roster/import/preview").file(file).param("year", "2026").param("month", "9")
                         .header("Authorization", token(Role.ADMIN)))
@@ -2354,7 +2355,7 @@ class PosRoleHierarchyTests {
 
     @Test
     void commitRosterImport_withAdminToken_isOk() throws Exception {
-        when(rosterImportService.commit(eq("import-1"), anyString())).thenReturn(new com.sunsetbeach.model.RosterImportResult(2026, 9, 3, 0));
+        when(rosterImportService.commit(eq("import-1"), anyString())).thenReturn(new com.sunsetbeach.model.RosterImportResult(2026, 9, 3, 0, 0, 0, 0));
         mockMvc.perform(post("/roster/import/commit")
                         .header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)

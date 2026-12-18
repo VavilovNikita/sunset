@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.sunsetbeach.model.RosterImportCodeEntry;
 import com.sunsetbeach.model.RosterImportCollision;
 import com.sunsetbeach.model.RosterImportIssue;
+import com.sunsetbeach.model.RosterImportKeptEntry;
 import com.sunsetbeach.model.RosterImportNameEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,6 +50,15 @@ public class RosterImportPreview {
 
   private Boolean canCommit;
 
+  private Boolean replaceMonth;
+
+  private Integer entriesToRemove;
+
+  private Integer entriesUnchanged;
+
+  @Valid
+  private List<@Valid RosterImportKeptEntry> kept = new ArrayList<>();
+
   public RosterImportPreview() {
     super();
   }
@@ -56,7 +66,7 @@ public class RosterImportPreview {
   /**
    * Constructor with only required parameters
    */
-  public RosterImportPreview(String importId, Integer year, Integer month, List<@Valid RosterImportNameEntry> names, List<@Valid RosterImportCodeEntry> codes, List<@Valid RosterImportIssue> issues, List<@Valid RosterImportCollision> collisions, Integer entriesToCreate, Boolean canCommit) {
+  public RosterImportPreview(String importId, Integer year, Integer month, List<@Valid RosterImportNameEntry> names, List<@Valid RosterImportCodeEntry> codes, List<@Valid RosterImportIssue> issues, List<@Valid RosterImportCollision> collisions, Integer entriesToCreate, Boolean canCommit, Boolean replaceMonth, Integer entriesToRemove, Integer entriesUnchanged, List<@Valid RosterImportKeptEntry> kept) {
     this.importId = importId;
     this.year = year;
     this.month = month;
@@ -66,6 +76,10 @@ public class RosterImportPreview {
     this.collisions = collisions;
     this.entriesToCreate = entriesToCreate;
     this.canCommit = canCommit;
+    this.replaceMonth = replaceMonth;
+    this.entriesToRemove = entriesToRemove;
+    this.entriesUnchanged = entriesUnchanged;
+    this.kept = kept;
   }
 
   public RosterImportPreview importId(String importId) {
@@ -239,7 +253,7 @@ public class RosterImportPreview {
   }
 
   /**
-   * How many `RosterEntry` rows committing right now would actually create - excludes collisions and anything still unresolved.
+   * How many `RosterEntry` rows committing right now would actually create - excludes collisions and anything still unresolved. With `replaceMonth` it counts both the new days and the replacements of a different code. 
    * @return entriesToCreate
    */
   @NotNull 
@@ -271,6 +285,90 @@ public class RosterImportPreview {
     this.canCommit = canCommit;
   }
 
+  public RosterImportPreview replaceMonth(Boolean replaceMonth) {
+    this.replaceMonth = replaceMonth;
+    return this;
+  }
+
+  /**
+   * True when the upload was made with \"Replace this month with the file\". Then, for every person the file names and every day of the month, the roster is made to match the file as a difference, not a wipe: the same code as in the database stays untouched (id, note and a waiting shift request are kept); another code removes the old entry and creates the new; a day off in the file removes the entry; a free day with a code in the file gets an entry. Never touched: a locked entry, and an entry whose code needs a medical certificate (sick leave) - they are listed in `kept`. People the file does not name are not touched. Past days are included; attendance punches are a separate table and do not change. `collisions` is empty in this mode. Staff get no message about the change, as with every import. False: nothing of this applies and the three fields below are 0 / empty. 
+   * @return replaceMonth
+   */
+  @NotNull 
+  @JsonProperty("replaceMonth")
+  public Boolean getReplaceMonth() {
+    return replaceMonth;
+  }
+
+  public void setReplaceMonth(Boolean replaceMonth) {
+    this.replaceMonth = replaceMonth;
+  }
+
+  public RosterImportPreview entriesToRemove(Integer entriesToRemove) {
+    this.entriesToRemove = entriesToRemove;
+    return this;
+  }
+
+  /**
+   * How many existing entries committing right now would delete (replacements of a different code and days off included). 0 unless `replaceMonth`.
+   * @return entriesToRemove
+   */
+  @NotNull 
+  @JsonProperty("entriesToRemove")
+  public Integer getEntriesToRemove() {
+    return entriesToRemove;
+  }
+
+  public void setEntriesToRemove(Integer entriesToRemove) {
+    this.entriesToRemove = entriesToRemove;
+  }
+
+  public RosterImportPreview entriesUnchanged(Integer entriesUnchanged) {
+    this.entriesUnchanged = entriesUnchanged;
+    return this;
+  }
+
+  /**
+   * How many days already match the file (same code), left as they are. 0 unless `replaceMonth`.
+   * @return entriesUnchanged
+   */
+  @NotNull 
+  @JsonProperty("entriesUnchanged")
+  public Integer getEntriesUnchanged() {
+    return entriesUnchanged;
+  }
+
+  public void setEntriesUnchanged(Integer entriesUnchanged) {
+    this.entriesUnchanged = entriesUnchanged;
+  }
+
+  public RosterImportPreview kept(List<@Valid RosterImportKeptEntry> kept) {
+    this.kept = kept;
+    return this;
+  }
+
+  public RosterImportPreview addKeptItem(RosterImportKeptEntry keptItem) {
+    if (this.kept == null) {
+      this.kept = new ArrayList<>();
+    }
+    this.kept.add(keptItem);
+    return this;
+  }
+
+  /**
+   * Existing entries that stay although the file differs - see `RosterImportKeptEntry`. Empty unless `replaceMonth`.
+   * @return kept
+   */
+  @NotNull @Valid 
+  @JsonProperty("kept")
+  public List<@Valid RosterImportKeptEntry> getKept() {
+    return kept;
+  }
+
+  public void setKept(List<@Valid RosterImportKeptEntry> kept) {
+    this.kept = kept;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -288,12 +386,16 @@ public class RosterImportPreview {
         Objects.equals(this.issues, rosterImportPreview.issues) &&
         Objects.equals(this.collisions, rosterImportPreview.collisions) &&
         Objects.equals(this.entriesToCreate, rosterImportPreview.entriesToCreate) &&
-        Objects.equals(this.canCommit, rosterImportPreview.canCommit);
+        Objects.equals(this.canCommit, rosterImportPreview.canCommit) &&
+        Objects.equals(this.replaceMonth, rosterImportPreview.replaceMonth) &&
+        Objects.equals(this.entriesToRemove, rosterImportPreview.entriesToRemove) &&
+        Objects.equals(this.entriesUnchanged, rosterImportPreview.entriesUnchanged) &&
+        Objects.equals(this.kept, rosterImportPreview.kept);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit);
+    return Objects.hash(importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept);
   }
 
   @Override
@@ -309,6 +411,10 @@ public class RosterImportPreview {
     sb.append("    collisions: ").append(toIndentedString(collisions)).append("\n");
     sb.append("    entriesToCreate: ").append(toIndentedString(entriesToCreate)).append("\n");
     sb.append("    canCommit: ").append(toIndentedString(canCommit)).append("\n");
+    sb.append("    replaceMonth: ").append(toIndentedString(replaceMonth)).append("\n");
+    sb.append("    entriesToRemove: ").append(toIndentedString(entriesToRemove)).append("\n");
+    sb.append("    entriesUnchanged: ").append(toIndentedString(entriesUnchanged)).append("\n");
+    sb.append("    kept: ").append(toIndentedString(kept)).append("\n");
     sb.append("}");
     return sb.toString();
   }
