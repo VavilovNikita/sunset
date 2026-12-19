@@ -258,7 +258,7 @@ public class SecurityConfig {
                         // guard (every openapi.yaml path must be claimed by a specific rule before the
                         // final anyRequest() catch-all) passes for them too. Mutating endpoints are
                         // gated per the agreed contract:
-                        .requestMatchers(HttpMethod.POST, "/menu").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
+                        .requestMatchers(HttpMethod.POST, "/menu", "/menu/*/image", "/menu/*/image/from-url").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/menu/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.DELETE, "/menu/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.GET, "/menu", "/menu/*").authenticated()

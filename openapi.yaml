@@ -4143,6 +4143,142 @@ paths:
               example:
                 error: This menu item has existing order lines and can't be deleted.
 
+  /menu/{id}/image:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: uploadMenuItemImage
+      tags: [Menu]
+      summary: Set (or replace) a menu item's photo
+      description: >
+        Requires role `MANAGER` or above. A menu item has at most one photo; the previous one, if
+        any, is replaced and its file removed. Validated like room photos (`ImageUploadValidator`:
+        type sniffed from the bytes - JPEG, PNG or WebP - 8 MB). Stored under
+        `uploads/menu/{id}/{random}.{ext}` and served from `/uploads/**` (public - guests see it).
+        `credit`, `license` and `sourceUrl` describe where a found photo comes from and are all
+        optional: leave them out for the hotel's own photo (they are then cleared, not kept from the
+        previous photo). Audited as `MENU_ITEM_UPDATED`.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                credit:
+                  type: string
+                  maxLength: 200
+                license:
+                  type: string
+                  maxLength: 60
+                sourceUrl:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: The menu item with its new photo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: No file, an unsupported type, a file over 8 MB, or a credit field that is too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Menu item not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    delete:
+      operationId: deleteMenuItemImage
+      tags: [Menu]
+      summary: Remove a menu item's photo
+      description: >
+        Requires role `MANAGER` or above. Clears the photo and its credit fields and deletes the
+        file (best effort). Removing a photo that is not there is a no-op that still answers 200.
+      responses:
+        "200":
+          description: The menu item without a photo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Menu item not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /menu/{id}/image/from-url:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: setMenuItemImageFromUrl
+      tags: [Menu]
+      summary: Set a menu item's photo from a link
+      description: >
+        Requires role `MANAGER` or above. The server downloads the image itself and stores it like
+        an upload (never hotlinked). Because this makes the server fetch an address a person typed
+        it is closed like the lighting SSRF guard: `https` only, the host must be on the fixed list
+        in `app.menu-images.allowed-hosts`, every address it resolves to must be public, the request
+        goes to the checked address, redirects are not followed, the whole exchange has a 10 s
+        deadline and the body is capped at 8 MB. Failures are worded by us (400); what the remote
+        server said is never copied into an answer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuItemImageFromUrlInput"
+      responses:
+        "200":
+          description: The menu item with its new photo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: The link is not allowed, or the image could not be downloaded or is not a usable image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Menu item not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /tables:
     get:
       operationId: listTables
@@ -9111,6 +9247,41 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Not found
+
+  /uploads/menu/{itemId}/{filename}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: filename
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getMenuImage
+      tags: [Public]
+      summary: Serve a menu item's photo
+      description: >
+        Unauthenticated, like `getRoomImage`. Serves files written under
+        `UPLOADS_ROOT/menu/{itemId}/` by `POST /menu/{id}/image`; the path shape matches
+        `MenuItem.imagePath` exactly.
+      security: []
+      responses:
+        "200":
+          description: The image file.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "404":
+          description: No such file.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /shift-codes:
     get:
@@ -18556,9 +18727,45 @@ components:
             already on the grid. Not listed under `required`: the codegen's `JsonNullable<T>`
             unwrapping makes a generated `@NotNull` on a `nullable: true` + `required` property
             reject the very null most rows need - see `RoomUnitPositionInput`'s own comment.
+        imagePath:
+          type: string
+          nullable: true
+          description: >
+            Public path of the item's photo (`/uploads/menu/{id}/...`), absent when it has none.
+            Shown to guests, so the file is public.
+        imageCredit:
+          type: string
+          nullable: true
+          description: Author of a found photo. Absent for the hotel's own photo.
+        imageLicense:
+          type: string
+          nullable: true
+          description: Licence of a found photo ("CC BY 2.0", "Unsplash License"). The guest page shows the credit only where the licence requires attribution.
+        imageSourceUrl:
+          type: string
+          nullable: true
+          description: Page the photo was found on.
         createdAt:
           type: string
           format: date-time
+
+    MenuItemImageFromUrlInput:
+      type: object
+      required: [imageUrl]
+      properties:
+        imageUrl:
+          type: string
+          maxLength: 1000
+          description: "`https` link to the image file itself, on a host of `app.menu-images.allowed-hosts`."
+        credit:
+          type: string
+          maxLength: 200
+        license:
+          type: string
+          maxLength: 60
+        sourceUrl:
+          type: string
+          maxLength: 500
 
     MenuItemInput:
       type: object

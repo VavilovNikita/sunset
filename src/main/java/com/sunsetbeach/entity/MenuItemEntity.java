@@ -39,8 +39,49 @@ public class MenuItemEntity {
     /** Minutes a scheduled treatment takes - null for every ordinary food/drink item. See MenuItem's own openapi.yaml description. */
     private Integer durationMinutes;
 
+    /** Public path of the photo ({@code /uploads/menu/{id}/...}); the three below say where a found photo comes from. */
+    private String imagePath;
+
+    private String imageCredit;
+
+    private String imageLicense;
+
+    private String imageSourceUrl;
+
     @UtcCreationTimestamp
     private LocalDateTime createdAt;
+
+    public String getImagePath() {
+        return imagePath;
+    }
+
+    public void setImagePath(String imagePath) {
+        this.imagePath = imagePath;
+    }
+
+    public String getImageCredit() {
+        return imageCredit;
+    }
+
+    public void setImageCredit(String imageCredit) {
+        this.imageCredit = imageCredit;
+    }
+
+    public String getImageLicense() {
+        return imageLicense;
+    }
+
+    public void setImageLicense(String imageLicense) {
+        this.imageLicense = imageLicense;
+    }
+
+    public String getImageSourceUrl() {
+        return imageSourceUrl;
+    }
+
+    public void setImageSourceUrl(String imageSourceUrl) {
+        this.imageSourceUrl = imageSourceUrl;
+    }
 
     public String getId() {
         return id;

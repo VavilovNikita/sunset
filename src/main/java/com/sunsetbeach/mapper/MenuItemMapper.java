@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 public class MenuItemMapper {
 
     public MenuItem toDto(MenuItemEntity entity) {
-        return new MenuItem(
+        MenuItem dto = new MenuItem(
                         entity.getId(),
                         entity.getName(),
                         entity.getDescription(),
@@ -21,6 +21,20 @@ public class MenuItemMapper {
                         entity.isAvailable(),
                         TimestampFormat.toUtc(entity.getCreatedAt()))
                 .durationMinutes(entity.getDurationMinutes());
+        // Absent, not null, when there is no photo (see MenuItem.imagePath).
+        if (entity.getImagePath() != null) {
+            dto.imagePath(entity.getImagePath());
+            if (entity.getImageCredit() != null) {
+                dto.imageCredit(entity.getImageCredit());
+            }
+            if (entity.getImageLicense() != null) {
+                dto.imageLicense(entity.getImageLicense());
+            }
+            if (entity.getImageSourceUrl() != null) {
+                dto.imageSourceUrl(entity.getImageSourceUrl());
+            }
+        }
+        return dto;
     }
 
     /** MenuItemInput is a full replacement on both create and update - applies every field. */

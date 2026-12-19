@@ -7,6 +7,7 @@ package com.sunsetbeach.api;
 
 import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.MenuItem;
+import com.sunsetbeach.model.MenuItemImageFromUrlInput;
 import com.sunsetbeach.model.MenuItemInput;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.ValidationError;
@@ -56,7 +57,7 @@ public interface MenuApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"isAvailable\" : true, \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\" }";
+                    String exampleString = "{ \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -137,6 +138,54 @@ public interface MenuApi {
 
 
     /**
+     * DELETE /menu/{id}/image : Remove a menu item&#39;s photo
+     * Requires role &#x60;MANAGER&#x60; or above. Clears the photo and its credit fields and deletes the file (best effort). Removing a photo that is not there is a no-op that still answers 200. 
+     *
+     * @param id  (required)
+     * @return The menu item without a photo. (status code 200)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Menu item not found. (status code 404)
+     */
+    @RequestMapping(
+        method = RequestMethod.DELETE,
+        value = "/menu/{id}/image",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<MenuItem> deleteMenuItemImage(
+         @PathVariable("id") String id
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * GET /menu/{id} : Get a menu item by id
      * Requires any authenticated staff session.
      *
@@ -157,7 +206,7 @@ public interface MenuApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"isAvailable\" : true, \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\" }";
+                    String exampleString = "{ \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -197,7 +246,64 @@ public interface MenuApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "[ { \"isAvailable\" : true, \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\" }, { \"isAvailable\" : true, \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\" } ]";
+                    String exampleString = "[ { \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }, { \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" } ]";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * POST /menu/{id}/image/from-url : Set a menu item&#39;s photo from a link
+     * Requires role &#x60;MANAGER&#x60; or above. The server downloads the image itself and stores it like an upload (never hotlinked). Because this makes the server fetch an address a person typed it is closed like the lighting SSRF guard: &#x60;https&#x60; only, the host must be on the fixed list in &#x60;app.menu-images.allowed-hosts&#x60;, every address it resolves to must be public, the request goes to the checked address, redirects are not followed, the whole exchange has a 10 s deadline and the body is capped at 8 MB. Failures are worded by us (400); what the remote server said is never copied into an answer. 
+     *
+     * @param id  (required)
+     * @param menuItemImageFromUrlInput  (required)
+     * @return The menu item with its new photo. (status code 200)
+     *         or The link is not allowed, or the image could not be downloaded or is not a usable image. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Menu item not found. (status code 404)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/menu/{id}/image/from-url",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<MenuItem> setMenuItemImageFromUrl(
+         @PathVariable("id") String id,
+         @Valid @RequestBody MenuItemImageFromUrlInput menuItemImageFromUrlInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -239,12 +345,75 @@ public interface MenuApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"isAvailable\" : true, \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\" }";
+                    String exampleString = "{ \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * POST /menu/{id}/image : Set (or replace) a menu item&#39;s photo
+     * Requires role &#x60;MANAGER&#x60; or above. A menu item has at most one photo; the previous one, if any, is replaced and its file removed. Validated like room photos (&#x60;ImageUploadValidator&#x60;: type sniffed from the bytes - JPEG, PNG or WebP - 8 MB). Stored under &#x60;uploads/menu/{id}/{random}.{ext}&#x60; and served from &#x60;/uploads/_**&#x60; (public - guests see it). &#x60;credit&#x60;, &#x60;license&#x60; and &#x60;sourceUrl&#x60; describe where a found photo comes from and are all optional: leave them out for the hotel&#39;s own photo (they are then cleared, not kept from the previous photo). Audited as &#x60;MENU_ITEM_UPDATED&#x60;. 
+     *
+     * @param id  (required)
+     * @param file  (required)
+     * @param credit  (optional)
+     * @param license  (optional)
+     * @param sourceUrl  (optional)
+     * @return The menu item with its new photo. (status code 200)
+     *         or No file, an unsupported type, a file over 8 MB, or a credit field that is too long. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Menu item not found. (status code 404)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/menu/{id}/image",
+        produces = { "application/json" },
+        consumes = { "multipart/form-data" }
+    )
+    
+    default ResponseEntity<MenuItem> uploadMenuItemImage(
+         @PathVariable("id") String id,
+         @RequestPart(value = "file", required = true) MultipartFile file,
+         @Valid @RequestParam(value = "credit", required = false) String credit,
+         @Valid @RequestParam(value = "license", required = false) String license,
+         @Valid @RequestParam(value = "sourceUrl", required = false) String sourceUrl
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"isAvailable\" : true, \"imagePath\" : \"imagePath\", \"description\" : \"description\", \"imageCredit\" : \"imageCredit\", \"durationMinutes\" : 1, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"price\" : \"price\", \"name\" : \"name\", \"id\" : \"id\", \"category\" : \"category\", \"department\" : \"KITCHEN\", \"imageSourceUrl\" : \"imageSourceUrl\", \"imageLicense\" : \"imageLicense\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

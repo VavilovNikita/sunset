@@ -17,7 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 @Component
 public class ImageUploadValidator {
 
-    private static final long MAX_FILE_BYTES = 8L * 1024 * 1024;
+    public static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
     // Keyed by the type Tika detects from actual file content (magic bytes), not the
     // client-supplied Content-Type header - this is what decides both acceptance and the
     // stored file's extension, so a relabeled .svg can't slip through as a photo/floor plan.
@@ -38,6 +38,14 @@ public class ImageUploadValidator {
             bytes = file.getBytes();
         } catch (IOException e) {
             throw new IllegalStateException("Could not read uploaded file", e);
+        }
+        return validate(bytes, file.getOriginalFilename());
+    }
+
+    /** Same checks for bytes that did not arrive as an upload (a downloaded photo); {@code name} is only used in the size message. */
+    public ValidatedImage validate(byte[] bytes, String name) {
+        if (bytes.length > MAX_FILE_BYTES) {
+            throw new BadRequestException(name + " exceeds the 8MB limit");
         }
         String detectedType = TIKA.detect(bytes);
         String extension = ALLOWED_TYPE_EXTENSIONS.get(detectedType);

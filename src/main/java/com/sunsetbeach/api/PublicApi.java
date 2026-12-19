@@ -35,6 +35,39 @@ public interface PublicApi {
     }
 
     /**
+     * GET /uploads/menu/{itemId}/{filename} : Serve a menu item&#39;s photo
+     * Unauthenticated, like &#x60;getRoomImage&#x60;. Serves files written under &#x60;UPLOADS_ROOT/menu/{itemId}/&#x60; by &#x60;POST /menu/{id}/image&#x60;; the path shape matches &#x60;MenuItem.imagePath&#x60; exactly. 
+     *
+     * @param itemId  (required)
+     * @param filename  (required)
+     * @return The image file. (status code 200)
+     *         or No such file. (status code 404)
+     */
+    @RequestMapping(
+        method = RequestMethod.GET,
+        value = "/uploads/menu/{itemId}/{filename}",
+        produces = { "image/jpeg", "image/png", "image/webp", "application/json" }
+    )
+    
+    default ResponseEntity<org.springframework.core.io.Resource> getMenuImage(
+         @PathVariable("itemId") String itemId,
+         @PathVariable("filename") String filename
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * GET /public/rooms/{id} : Get a room by id (public)
      * Unauthenticated. Powers the public room detail page.
      *

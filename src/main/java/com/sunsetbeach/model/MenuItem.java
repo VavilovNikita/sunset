@@ -43,6 +43,14 @@ public class MenuItem {
 
   private JsonNullable<@Min(1) Integer> durationMinutes = JsonNullable.<Integer>undefined();
 
+  private JsonNullable<String> imagePath = JsonNullable.<String>undefined();
+
+  private JsonNullable<String> imageCredit = JsonNullable.<String>undefined();
+
+  private JsonNullable<String> imageLicense = JsonNullable.<String>undefined();
+
+  private JsonNullable<String> imageSourceUrl = JsonNullable.<String>undefined();
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime createdAt;
 
@@ -217,6 +225,82 @@ public class MenuItem {
     this.durationMinutes = durationMinutes;
   }
 
+  public MenuItem imagePath(String imagePath) {
+    this.imagePath = JsonNullable.of(imagePath);
+    return this;
+  }
+
+  /**
+   * Public path of the item's photo (`/uploads/menu/{id}/...`), absent when it has none. Shown to guests, so the file is public. 
+   * @return imagePath
+   */
+  
+  @JsonProperty("imagePath")
+  public JsonNullable<String> getImagePath() {
+    return imagePath;
+  }
+
+  public void setImagePath(JsonNullable<String> imagePath) {
+    this.imagePath = imagePath;
+  }
+
+  public MenuItem imageCredit(String imageCredit) {
+    this.imageCredit = JsonNullable.of(imageCredit);
+    return this;
+  }
+
+  /**
+   * Author of a found photo. Absent for the hotel's own photo.
+   * @return imageCredit
+   */
+  
+  @JsonProperty("imageCredit")
+  public JsonNullable<String> getImageCredit() {
+    return imageCredit;
+  }
+
+  public void setImageCredit(JsonNullable<String> imageCredit) {
+    this.imageCredit = imageCredit;
+  }
+
+  public MenuItem imageLicense(String imageLicense) {
+    this.imageLicense = JsonNullable.of(imageLicense);
+    return this;
+  }
+
+  /**
+   * Licence of a found photo (\"CC BY 2.0\", \"Unsplash License\"). The guest page shows the credit only where the licence requires attribution.
+   * @return imageLicense
+   */
+  
+  @JsonProperty("imageLicense")
+  public JsonNullable<String> getImageLicense() {
+    return imageLicense;
+  }
+
+  public void setImageLicense(JsonNullable<String> imageLicense) {
+    this.imageLicense = imageLicense;
+  }
+
+  public MenuItem imageSourceUrl(String imageSourceUrl) {
+    this.imageSourceUrl = JsonNullable.of(imageSourceUrl);
+    return this;
+  }
+
+  /**
+   * Page the photo was found on.
+   * @return imageSourceUrl
+   */
+  
+  @JsonProperty("imageSourceUrl")
+  public JsonNullable<String> getImageSourceUrl() {
+    return imageSourceUrl;
+  }
+
+  public void setImageSourceUrl(JsonNullable<String> imageSourceUrl) {
+    this.imageSourceUrl = imageSourceUrl;
+  }
+
   public MenuItem createdAt(OffsetDateTime createdAt) {
     this.createdAt = createdAt;
     return this;
@@ -253,6 +337,10 @@ public class MenuItem {
         Objects.equals(this.price, menuItem.price) &&
         Objects.equals(this.isAvailable, menuItem.isAvailable) &&
         equalsNullable(this.durationMinutes, menuItem.durationMinutes) &&
+        equalsNullable(this.imagePath, menuItem.imagePath) &&
+        equalsNullable(this.imageCredit, menuItem.imageCredit) &&
+        equalsNullable(this.imageLicense, menuItem.imageLicense) &&
+        equalsNullable(this.imageSourceUrl, menuItem.imageSourceUrl) &&
         Objects.equals(this.createdAt, menuItem.createdAt);
   }
 
@@ -262,7 +350,7 @@ public class MenuItem {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, name, description, category, department, price, isAvailable, hashCodeNullable(durationMinutes), createdAt);
+    return Objects.hash(id, name, description, category, department, price, isAvailable, hashCodeNullable(durationMinutes), hashCodeNullable(imagePath), hashCodeNullable(imageCredit), hashCodeNullable(imageLicense), hashCodeNullable(imageSourceUrl), createdAt);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -284,6 +372,10 @@ public class MenuItem {
     sb.append("    price: ").append(toIndentedString(price)).append("\n");
     sb.append("    isAvailable: ").append(toIndentedString(isAvailable)).append("\n");
     sb.append("    durationMinutes: ").append(toIndentedString(durationMinutes)).append("\n");
+    sb.append("    imagePath: ").append(toIndentedString(imagePath)).append("\n");
+    sb.append("    imageCredit: ").append(toIndentedString(imageCredit)).append("\n");
+    sb.append("    imageLicense: ").append(toIndentedString(imageLicense)).append("\n");
+    sb.append("    imageSourceUrl: ").append(toIndentedString(imageSourceUrl)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("}");
     return sb.toString();

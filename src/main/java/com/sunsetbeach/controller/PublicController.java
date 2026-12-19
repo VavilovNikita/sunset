@@ -77,6 +77,16 @@ public class PublicController implements PublicApi {
     }
 
     @Override
+    public ResponseEntity<Resource> getMenuImage(String itemId, String filename) {
+        Resource resource = roomImageService.resolveMenu(itemId, filename);
+        MediaType contentType = MediaTypeFactory.getMediaType(resource).orElse(MediaType.APPLICATION_OCTET_STREAM);
+        return ResponseEntity.ok()
+                .contentType(contentType)
+                .cacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable())
+                .body(resource);
+    }
+
+    @Override
     public ResponseEntity<Resource> getRoomImage(String roomId, String filename) {
         Resource resource = roomImageService.resolve(roomId, filename);
         MediaType contentType = MediaTypeFactory.getMediaType(resource).orElse(MediaType.APPLICATION_OCTET_STREAM);

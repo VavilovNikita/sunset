@@ -19,12 +19,24 @@ import org.springframework.stereotype.Service;
 public class RoomImageService {
 
     private final Path roomsRoot;
+    private final Path menuRoot;
 
     public RoomImageService(@Value("${app.uploads.root}") String uploadsRoot) {
-        this.roomsRoot = Path.of(uploadsRoot).toAbsolutePath().normalize().resolve("rooms");
+        Path root = Path.of(uploadsRoot).toAbsolutePath().normalize();
+        this.roomsRoot = root.resolve("rooms");
+        this.menuRoot = root.resolve("menu");
+    }
+
+    /** A menu item's photo: {@code UPLOADS_ROOT/menu/{itemId}/{filename}}, same containment rules. */
+    public Resource resolveMenu(String itemId, String filename) {
+        return resolve(menuRoot, itemId, filename);
     }
 
     public Resource resolve(String roomId, String filename) {
+        return resolve(roomsRoot, roomId, filename);
+    }
+
+    private Resource resolve(Path roomsRoot, String roomId, String filename) {
         // Path variables can carry an encoded ".." or absolute path; reject any segment
         // separator outright before even touching the filesystem.
         if (containsSeparator(roomId) || containsSeparator(filename)) {
