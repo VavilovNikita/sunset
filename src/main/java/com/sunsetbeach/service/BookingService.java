@@ -78,7 +78,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -104,7 +103,6 @@ public class BookingService {
 
     private static final Logger log = LoggerFactory.getLogger(BookingService.class);
 
-    private static final String SERIALIZATION_FAILURE_SQLSTATE = "40001";
 
     private final RoomRepository roomRepository;
     private final RoomUnitRepository roomUnitRepository;
@@ -189,12 +187,6 @@ public class BookingService {
      */
     static final int MAX_NEW_STAY_NIGHTS = 90;
 
-    private static void requireReasonableLength(LocalDate checkIn, LocalDate checkOut) {
-        if (ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_NEW_STAY_NIGHTS) {
-            throw ValidationException.field("checkOut", "A stay can be at most " + MAX_NEW_STAY_NIGHTS + " nights - book a longer one in parts");
-        }
-    }
-
     private List<BookingSegmentEntity> loadSegments(String bookingId) {
         return segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
     }
@@ -208,10 +200,10 @@ public class BookingService {
         if (checkIn.isBefore(LocalDate.now(clock))) {
             throw ValidationException.field("checkIn", "checkIn can't be in the past");
         }
-        requireReasonableLength(checkIn, checkOut);
+        BookingInputRules.requireReasonableLength(checkIn, checkOut);
 
         RoomEntity room = roomRepository.findById(input.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
-        int partySize = input.getAdults() + childrenOrZero(input.getChildren());
+        int partySize = input.getAdults() + BookingInputRules.childrenOrZero(input.getChildren());
         if (room.getCapacity() != null && partySize > room.getCapacity()) {
             throw ValidationException.field("adults", "This room sleeps at most " + room.getCapacity() + " guests (adults and children together)");
         }
@@ -226,7 +218,7 @@ public class BookingService {
                     checkIn,
                     checkOut,
                     input.getAdults(),
-                    childrenOrZero(input.getChildren()));
+                    BookingInputRules.childrenOrZero(input.getChildren()));
         } catch (DataAccessException | TransactionSystemException e) {
             if (isSerializationFailure(e)) {
                 throw new ConflictException("Someone just booked these dates — please try again.");
@@ -297,13 +289,13 @@ public class BookingService {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
         requireMayBackdate(checkIn, mayBackdate, "Only a manager can create a booking that starts in the past");
-        requireReasonableLength(checkIn, checkOut);
+        BookingInputRules.requireReasonableLength(checkIn, checkOut);
         // Tentative (NEW) or Confirmed; anything else is not a way a booking starts. Omitted = NEW, as before.
         BookingStatus startStatus = input.getStatus() != null ? input.getStatus() : BookingStatus.NEW;
         if (startStatus != BookingStatus.NEW && startStatus != BookingStatus.CONFIRMED) {
             throw ValidationException.field("status", "A new booking can only be Tentative (NEW) or Confirmed (CONFIRMED)");
         }
-        String notes = input.getNotes() != null && input.getNotes().isPresent() ? normalizeNotes(input.getNotes().get()) : null;
+        String notes = input.getNotes() != null && input.getNotes().isPresent() ? BookingStatusRules.normalizeNotes(input.getNotes().get()) : null;
 
         RoomEntity room = roomRepository.findById(input.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         String roomUnitId = input.getRoomUnitId().isPresent() ? input.getRoomUnitId().get() : null;
@@ -330,7 +322,7 @@ public class BookingService {
                     input.getChannel(),
                     input.getPurpose() != null ? input.getPurpose() : BookingPurpose.STANDARD,
                     input.getAdults(),
-                    childrenOrZero(input.getChildren()),
+                    BookingInputRules.childrenOrZero(input.getChildren()),
                     roomUnitId,
                     agreedTotal,
                     startStatus,
@@ -357,7 +349,7 @@ public class BookingService {
                                         + PriceFormat.asDecimalString(calculatedTotal) + ")"
                                 : ""));
         Booking dto = bookingMapper.toDto(saved, room, assignedUnit, guest, loadSegments(saved.getId()));
-        int partySize = input.getAdults() + childrenOrZero(input.getChildren());
+        int partySize = input.getAdults() + BookingInputRules.childrenOrZero(input.getChildren());
         if (room.getCapacity() != null && partySize > room.getCapacity()) {
             dto.warning(partySize + " guests in a room that sleeps " + room.getCapacity() + " - check an extra bed is arranged");
         }
@@ -365,35 +357,6 @@ public class BookingService {
     }
 
     static final int MAX_NOTES_LENGTH = 1000;
-
-    /** Staff notes: trimmed, blank = none (null), more than {@link #MAX_NOTES_LENGTH} characters is a 400 on {@code notes}. */
-    static String normalizeNotes(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String trimmed = raw.strip();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        if (trimmed.length() > MAX_NOTES_LENGTH) {
-            throw ValidationException.field("notes", "Notes can be at most " + MAX_NOTES_LENGTH + " characters");
-        }
-        return trimmed;
-    }
-
-    /**
-     * The staff-given reason for a cancellation, trimmed, or null when this change isn't into
-     * {@code CANCELLED} or none was given. Stored on the booking (shown to CASHIER+) and repeated
-     * in the audit entry (see {@code BookingStatusInput.cancellationReason}); free text, so it is
-     * capped at the spec's 500 characters by Bean Validation before it gets here.
-     */
-    private static String cancellationReason(BookingStatusInput input, BookingStatus newStatus) {
-        if (newStatus != BookingStatus.CANCELLED || input.getCancellationReason() == null || !input.getCancellationReason().isPresent()) {
-            return null;
-        }
-        String reason = input.getCancellationReason().get();
-        return reason == null || reason.isBlank() ? null : reason.trim();
-    }
 
     /** {@link #linkGuestQuietly}'s counterpart for a card staff picked in the create form - same after-commit, never-breaks-the-booking contract. */
     private GuestEntity linkPickedGuestQuietly(BookingEntity booking, String guestId) {
@@ -418,7 +381,7 @@ public class BookingService {
         if (!checkIn.isBefore(checkOut)) {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
-        requireReasonableLength(checkIn, checkOut);
+        BookingInputRules.requireReasonableLength(checkIn, checkOut);
         RoomEntity room = roomRepository.findById(input.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         String roomUnitId = input.getRoomUnitId() != null && input.getRoomUnitId().isPresent() ? input.getRoomUnitId().get() : null;
         BookingWriter.ScheduleQuote quote = bookingWriter.quoteStaff(room, checkIn, checkOut, roomUnitId);
@@ -435,8 +398,8 @@ public class BookingService {
      * itself. Read-only and advisory - the create call re-prices from scratch.
      */
     public BookingScheduleQuote quotePublicBooking(String roomId, String checkInValue, String checkOutValue) {
-        LocalDate checkIn = parseQuoteDate("checkIn", checkInValue);
-        LocalDate checkOut = parseQuoteDate("checkOut", checkOutValue);
+        LocalDate checkIn = BookingInputRules.parseQuoteDate("checkIn", checkInValue);
+        LocalDate checkOut = BookingInputRules.parseQuoteDate("checkOut", checkOutValue);
         if (!checkIn.isBefore(checkOut)) {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
@@ -448,22 +411,6 @@ public class BookingService {
         return new BookingScheduleQuote(PriceFormat.asDecimalString(quote.totalPrice()), quote.nights(), quote.available(), quote.reason());
     }
 
-    private static LocalDate parseQuoteDate(String field, String value) {
-        try {
-            return LocalDate.parse(value);
-        } catch (java.time.format.DateTimeParseException e) {
-            throw ValidationException.field(field, "must be a valid date (YYYY-MM-DD)");
-        }
-    }
-
-    /**
-     * {@code children} is optional with a default of 0 in openapi.yaml, but an explicit JSON
-     * {@code null} still arrives as null - it means the same thing as leaving it out.
-     */
-    private static int childrenOrZero(Integer children) {
-        return children != null ? children : 0;
-    }
-
     @Transactional
     public Booking updateStatus(String id, BookingStatusInput input) {
         // Row-locked: two concurrent "mark PAID" requests must not both see the old status and
@@ -471,8 +418,8 @@ public class BookingService {
         BookingEntity booking = bookingRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Booking not found"));
         BookingStatus oldStatus = booking.getStatus();
         String oldPaymentNote = booking.getPaymentNote();
-        requireNotArrivedToCancel(booking, input.getStatus());
-        requireNotReinstated(booking, input.getStatus());
+        BookingStatusRules.requireNotArrivedToCancel(booking, input.getStatus());
+        BookingStatusRules.requireNotReinstated(booking, input.getStatus());
         // PAID never writes money off on its own: what is still owed has to arrive with the request
         // as a payment, recorded here in the same transaction as the status change (see settleForPaid).
         if (input.getStatus() == BookingStatus.PAID && oldStatus != BookingStatus.PAID) {
@@ -524,20 +471,20 @@ public class BookingService {
             booking.setBreakfastRate(rate != null ? rate.getValue() : null);
         }
         if (input.getBreakfastGuests().isPresent() || input.getBreakfastRate().isPresent()) {
-            requireValidBreakfast(booking, input.getBreakfastGuests().isPresent());
+            BookingStatusRules.requireValidBreakfast(booking, input.getBreakfastGuests().isPresent());
         }
         // Notes about the stay: omitted leaves them, null or blank clears them. The audit entry says they
         // changed, never what they say (allergies are health data).
         String oldNotes = booking.getNotes();
         if (input.getNotes() != null && input.getNotes().isPresent()) {
-            booking.setNotes(normalizeNotes(input.getNotes().get()));
+            booking.setNotes(BookingStatusRules.normalizeNotes(input.getNotes().get()));
         }
         // The reason belongs to the current cancellation only: written on a move into CANCELLED
         // (null when none was given - SiteMinder, the expiry sweep). There is no move out
         // (requireNotReinstated). Re-sending CANCELLED to an already-cancelled booking isn't a
         // status change and leaves it alone, same as the audit entry.
         if (oldStatus != input.getStatus() && input.getStatus() == BookingStatus.CANCELLED) {
-            booking.setCancellationReason(cancellationReason(input, BookingStatus.CANCELLED));
+            booking.setCancellationReason(BookingStatusRules.cancellationReason(input, BookingStatus.CANCELLED));
         }
         // flush so @UpdateTimestamp (regenerated on every save) is on the object before mapping
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
@@ -590,17 +537,17 @@ public class BookingService {
                 changes.add("purpose changed from " + oldPurpose.getValue() + " to " + saved.getPurpose().getValue());
             }
             if (guestsChanged) {
-                changes.add("guests changed from " + partySize(oldAdults, oldChildren) + " to " + partySize(saved.getAdults(), saved.getChildren()));
+                changes.add("guests changed from " + BookingStatusRules.partySize(oldAdults, oldChildren) + " to " + BookingStatusRules.partySize(saved.getAdults(), saved.getChildren()));
             }
             if (breakfastChanged) {
-                changes.add("breakfast changed from " + breakfastText(oldBreakfastGuests, oldBreakfastRate)
-                        + " to " + breakfastText(saved.getBreakfastGuests(), saved.getBreakfastRate()));
+                changes.add("breakfast changed from " + BookingStatusRules.breakfastText(oldBreakfastGuests, oldBreakfastRate)
+                        + " to " + BookingStatusRules.breakfastText(saved.getBreakfastGuests(), saved.getBreakfastRate()));
             }
             if (notesChanged) {
                 changes.add(saved.getNotes() == null ? "notes removed" : oldNotes == null ? "notes added" : "notes changed");
             }
             String summary = String.join("; ", changes);
-            String reason = statusChanged ? cancellationReason(input, saved.getStatus()) : null;
+            String reason = statusChanged ? BookingStatusRules.cancellationReason(input, saved.getStatus()) : null;
             auditLogService.record(
                     AuditAction.BOOKING_STATUS_CHANGED,
                     AuditEntityType.BOOKING,
@@ -623,59 +570,6 @@ public class BookingService {
         Booking dto = bookingMapper.toDto(saved, room, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
         dto.setWarning(spaWarning);
         return dto;
-    }
-
-    /**
-     * A guest who has arrived is not cancelled: once {@code CHECKED_IN} the stay is shortened and
-     * the guest checked out, and once {@code CHECKED_OUT} it happened. Allowing it would drop the
-     * room revenue and the folio of a stay that was lived, and (for a cancelled booking) release
-     * a room that has a guest in it. Only a real change into {@code CANCELLED} is refused -
-     * re-sending it to a booking that is already cancelled is a no-op, as it always was.
-     */
-    private static void requireNotArrivedToCancel(BookingEntity booking, BookingStatus requested) {
-        if (requested != BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.CANCELLED) {
-            return;
-        }
-        if (booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN) {
-            throw new ConflictException("This guest is checked in, so the booking can't be cancelled. Check the guest out (shortening the stay if they leave early) instead.");
-        }
-        if (booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT) {
-            throw new ConflictException("This guest has already checked out, so the booking can't be cancelled.");
-        }
-    }
-
-    /**
-     * A cancelled booking stays cancelled. Its room went back on sale at the cancellation and may
-     * have been sold since; moving the status back would occupy it again without the availability
-     * check that creating a booking runs, and double-book it. The way back is a new booking.
-     * Re-sending {@code CANCELLED} (with a note, say) is not a change and stays allowed.
-     */
-    private static void requireNotReinstated(BookingEntity booking, BookingStatus requested) {
-        if (booking.getStatus() == BookingStatus.CANCELLED && requested != BookingStatus.CANCELLED) {
-            throw new ConflictException("This booking is cancelled and can't be reinstated - its room may have been sold since. Create a new booking instead.");
-        }
-    }
-
-    /** 0 guests is the same as none; more than 0 needs a rate, and no more than the party. */
-    private static void requireValidBreakfast(BookingEntity booking, boolean guestsSent) {
-        Integer guests = booking.getBreakfastGuests();
-        if (guests != null && guests > 0 && booking.getBreakfastRate() == null) {
-            throw ValidationException.field("breakfastRate", "A breakfast rate is required when there are breakfast guests");
-        }
-        if (guestsSent && guests != null && guests > booking.getAdults() + booking.getChildren()) {
-            throw ValidationException.field("breakfastGuests", "More breakfast guests than the party (" + (booking.getAdults() + booking.getChildren()) + ")");
-        }
-    }
-
-    private static String breakfastText(Integer guests, Integer rate) {
-        if (guests == null || guests == 0) {
-            return "none";
-        }
-        return guests + (guests == 1 ? " guest" : " guests") + " at " + PriceFormat.baht(BigDecimal.valueOf(rate == null ? 0 : rate)) + " per night";
-    }
-
-    private static String partySize(int adults, int children) {
-        return adults + (adults == 1 ? " adult" : " adults") + ", " + children + (children == 1 ? " child" : " children");
     }
 
     @Transactional(readOnly = true)
@@ -720,71 +614,21 @@ public class BookingService {
         int size = pageSize != null ? pageSize : 50;
         BookingSortField sortField = sort != null ? sort : BookingSortField.CHECK_IN;
         Sort.Direction dir = direction == SortDirection.ASC ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Sort.Order primary = new Sort.Order(dir, sortProperty(sortField));
+        Sort.Order primary = new Sort.Order(dir, BookingListSpecs.sortProperty(sortField));
         if (sortField == BookingSortField.GUEST_NAME || sortField == BookingSortField.ROOM) {
             primary = primary.ignoreCase();
         }
         Sort order = Sort.by(primary, Sort.Order.asc("id"));
         LocalDate today = overstayRule.today();
-        Specification<BookingEntity> spec = buildSpecification(from, to, status, null, today).and(textSearch(q));
+        Specification<BookingEntity> spec = buildSpecification(from, to, status, null, today).and(BookingListSpecs.textSearch(q));
         if (sort == null && direction == null) {
             // No sort asked for: guests in the room now, then the arrivals to come, then the past (see nearestArrivalsFirst).
-            spec = spec.and(nearestArrivalsFirst(today));
+            spec = spec.and(BookingListSpecs.nearestArrivalsFirst(today));
             order = Sort.unsorted(); // a pageable sort would replace the specification's own ordering
         }
         Page<BookingEntity> result = bookingRepository.findAll(spec, PageRequest.of(pageNumber, size, order));
         List<Booking> items = toDtos(result.getContent());
         return new BookingPage(items, pageNumber, size, (int) result.getTotalElements());
-    }
-
-    /**
-     * The list's order when none is asked for: who is in the room now first (checked in and not yet gone - an
-     * overstaying guest included - soonest departure on top), then arrivals still to come by date ascending (today
-     * first), then the past, latest first. Without the first group a guest who has lived here since last week sorted
-     * after a booking for 2036. Built as the specification's own ORDER BY, so the pageable stays unsorted.
-     */
-    private static Specification<BookingEntity> nearestArrivalsFirst(LocalDate today) {
-        return (root, query, cb) -> {
-            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
-                var inHouse = cb.equal(root.get("occupancyStatus"), OccupancyStatus.CHECKED_IN);
-                var upcoming = cb.greaterThanOrEqualTo(root.<LocalDate>get("checkIn"), today);
-                query.orderBy(
-                        cb.asc(cb.selectCase().when(inHouse, 0).when(upcoming, 1).otherwise(2)),
-                        cb.asc(cb.selectCase()
-                                .when(inHouse, root.<LocalDate>get("checkOut"))
-                                .when(upcoming, root.<LocalDate>get("checkIn"))
-                                .otherwise(cb.nullLiteral(LocalDate.class))),
-                        cb.desc(root.get("checkIn")),
-                        cb.asc(root.get("id")));
-            }
-            return null;
-        };
-    }
-
-    private static String sortProperty(BookingSortField field) {
-        return switch (field) {
-            case GUEST_NAME -> "guestName";
-            case ROOM -> "room.name";
-            case CHECK_IN -> "checkIn";
-            case CHECK_OUT -> "checkOut";
-            case TOTAL_PRICE -> "totalPrice";
-            case STATUS -> "status";
-            case CREATED_AT -> "createdAt";
-        };
-    }
-
-    private static Specification<BookingEntity> textSearch(String q) {
-        if (q == null || q.isBlank()) {
-            return (root, query, cb) -> null;
-        }
-        String needle = q.trim().toLowerCase(Locale.ROOT);
-        String contains = "%" + needle + "%";
-        return (root, query, cb) -> cb.or(
-                cb.like(cb.lower(root.get("guestName")), contains),
-                cb.like(cb.lower(root.get("guestEmail")), contains),
-                cb.like(cb.lower(root.get("guestPhone")), contains),
-                cb.like(cb.lower(root.get("externalReference")), contains),
-                cb.like(root.get("id"), needle + "%"));
     }
 
     /** The guest still in the room this booking would be checked into today, as check-in itself asks it; else null. */
@@ -870,7 +714,7 @@ public class BookingService {
      * creation.
      */
     public Booking assignRoomUnit(String bookingId, RoomUnitAssignmentInput input) {
-        String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
+        String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
         BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         requireStayNotEnded(before);
         String oldRoomUnitId = before.getRoomUnitId();
@@ -903,7 +747,7 @@ public class BookingService {
                 saved.getId(),
                 "Room " + (oldUnit != null ? oldUnit.getLabel() : "unassigned") + " → "
                         + (newUnit != null ? newUnit.getLabel() : "unassigned") + " for " + saved.getGuestName() + " (" + room.getName()
-                        + ")" + earlierNightsNote(result) + markedDirtyNote(markedDirty));
+                        + ")" + RoomMoveNotes.earlierNightsNote(result) + RoomMoveNotes.markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -915,7 +759,7 @@ public class BookingService {
      * {@link BookingWriter#reassignSegmentRoomUnit}/{@link BookingWriter#unassignSegmentRoomUnit}.
      */
     public Booking assignSegmentRoomUnit(String bookingId, String segmentId, RoomUnitAssignmentInput input) {
-        String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
+        String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
         BookingSegmentEntity before = segmentRepository.findById(segmentId).orElseThrow(() -> new NotFoundException("Segment not found"));
         requireStayNotEnded(bookingId);
         String oldRoomUnitId = before.getRoomUnitId();
@@ -950,7 +794,7 @@ public class BookingService {
                 "Room " + (oldUnit != null ? oldUnit.getLabel() : "unassigned") + " → "
                         + (newUnit != null ? newUnit.getLabel() : "unassigned") + " for one segment of " + saved.getGuestName() + "'s stay ("
                         + segmentRoom.getName() + ", " + DateText.date(result.segment().getCheckIn()) + " to " + DateText.date(result.segment().getCheckOut()) + ")"
-                        + earlierNightsNote(result) + markedDirtyNote(markedDirty));
+                        + RoomMoveNotes.earlierNightsNote(result) + RoomMoveNotes.markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, bookingRoom, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -961,11 +805,6 @@ public class BookingService {
     private Booking movedFromToday(BookingWriter.SegmentRoomUnitResult result, PaidSnapshot paid) {
         Booking dto = recordRelocation(result.movedFromToday(), paid, result.stayedInUnitId(), LocalDate.now(clock));
         return dto.roomMoveNote(movedFromTodayNote(result.stayedInUnitId()));
-    }
-
-    /** For the history, where a change of room took nights already slept with it (a guest due out or past check-out). */
-    private static String earlierNightsNote(BookingWriter.SegmentRoomUnitResult result) {
-        return result.earlierNightsFollow() ? takenAlongNote(result.segment(), result.unit()) : "";
     }
 
     /**
@@ -1011,13 +850,13 @@ public class BookingService {
                 AuditEntityType.BOOKING,
                 saved.getId(),
                 "Swapped rooms with " + otherSaved.getGuestName() + " in " + result.room().getName() + ": now "
-                        + (newUnit != null ? newUnit.getLabel() : "unassigned") + stayed + markedDirtyNote(markedDirty));
+                        + (newUnit != null ? newUnit.getLabel() : "unassigned") + stayed + RoomMoveNotes.markedDirtyNote(markedDirty));
         auditLogService.record(
                 AuditAction.BOOKING_ROOMS_SWAPPED,
                 AuditEntityType.BOOKING,
                 otherSaved.getId(),
                 "Swapped rooms with " + saved.getGuestName() + " in " + result.room().getName() + ": now "
-                        + (otherNewUnit != null ? otherNewUnit.getLabel() : "unassigned") + otherStayed + markedDirtyNote(otherMarkedDirty));
+                        + (otherNewUnit != null ? otherNewUnit.getLabel() : "unassigned") + otherStayed + RoomMoveNotes.markedDirtyNote(otherMarkedDirty));
 
         Booking dto = bookingMapper.toDto(
                 saved, result.room(), findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
@@ -1043,12 +882,7 @@ public class BookingService {
             RoomUnitEntity stayedIn = findRoomUnit(stayedInUnitId);
             return "; moved from today, earlier nights stay in room " + (stayedIn != null ? stayedIn.getLabel() : "?");
         }
-        return takenAlong == null ? "" : takenAlongNote(takenAlong, newUnit);
-    }
-
-    private static String takenAlongNote(BookingSegmentEntity part, RoomUnitEntity unit) {
-        return "; the earlier nights (" + DateText.date(part.getCheckIn()) + " to " + DateText.date(part.getCheckOut())
-                + ") " + (unit != null ? "are now recorded in room " + unit.getLabel() : "now have no room recorded");
+        return takenAlong == null ? "" : RoomMoveNotes.takenAlongNote(takenAlong, newUnit);
     }
 
     /**
@@ -1120,7 +954,7 @@ public class BookingService {
         if (!checkIn.isBefore(checkOut)) {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
-        String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
+        String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
 
         BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         requireStayNotEnded(before);
@@ -1174,7 +1008,7 @@ public class BookingService {
             summary.append("; room ").append(result.movedTo().getLabel()).append(" from today, earlier nights stay in room ")
                     .append(stayedIn != null ? stayedIn.getLabel() : "?").append(result.recordedNote());
         } else if (result.takenAlong() != null) {
-            summary.append(takenAlongNote(result.takenAlong(), result.unit()));
+            summary.append(RoomMoveNotes.takenAlongNote(result.takenAlong(), result.unit()));
         }
         // Gym sessions that now fall outside the stay go (one in progress is switched off by the automation).
         int gymCancelled = gymReservations.onStayChanged(saved);
@@ -1186,7 +1020,7 @@ public class BookingService {
         if (spaCancelled > 0) {
             summary.append("; ").append(spaCancelled).append(" spa appointment(s) outside the new stay cancelled");
         }
-        summary.append(markedDirtyNote(markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock))));
+        summary.append(RoomMoveNotes.markedDirtyNote(markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock))));
         auditLogService.record(AuditAction.BOOKING_SCHEDULE_CHANGED, AuditEntityType.BOOKING, saved.getId(), summary.toString());
 
         Booking dto = bookingMapper.toDto(saved, room, newUnit, findGuest(saved.getGuestId()), loadSegments(saved.getId()));
@@ -1210,7 +1044,7 @@ public class BookingService {
         if (!checkIn.isBefore(checkOut)) {
             throw ValidationException.field("checkOut", "checkIn must be before checkOut");
         }
-        String roomUnitId = requireRoomUnitIdPresent(input.getRoomUnitId());
+        String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
         requireMayMoveArrival(
                 bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), checkIn, mayBackdate);
 
@@ -1289,7 +1123,7 @@ public class BookingService {
                         + (result.oldUnitLabel() != null ? " (" + result.oldUnitLabel() + ")" : "") + " to " + result.newRoom().getName()
                         + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + ", effective " + DateText.date(effectiveDate)
                         + (Boolean.TRUE.equals(result.wholeSegment()) ? " (from the first night of the stay segment)" : "") + rate
-                        + result.recordedNote() + markedDirtyNote(markedDirty));
+                        + result.recordedNote() + RoomMoveNotes.markedDirtyNote(markedDirty));
         return bookingMapper.toDto(
                 saved, newRoom, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
@@ -1468,10 +1302,6 @@ public class BookingService {
                 : OverstayRule.unitOn(booking, loadSegments(bookingId), LocalDate.now(clock), clock);
     }
 
-    private static String markedDirtyNote(RoomUnitEntity markedDirty) {
-        return markedDirty != null ? "; " + markedDirty.getLabel() + " marked dirty" : "";
-    }
-
     /**
      * Non-mutating preview for {@code POST /bookings/{id}/relocate/quote} - see
      * {@link BookingWriter#quoteRelocation}. Same role rules as the apply call for a past date;
@@ -1549,7 +1379,7 @@ public class BookingService {
                 "Undid relocation for " + saved.getGuestName() + " — discarded move to " + result.oldRoom().getName()
                         + (result.oldUnitLabel() != null ? " (" + result.oldUnitLabel() + ")" : "") + ", back to " + result.newRoom().getName()
                         + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + " from " + DateText.date(splitDate)
-                        + markedDirtyNote(markedDirty));
+                        + RoomMoveNotes.markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, currentRoom, result.newUnit(), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
@@ -1627,13 +1457,6 @@ public class BookingService {
         if (booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT) {
             throw new ConflictException("This guest has already checked out - the stay and its price can't be changed any more.");
         }
-    }
-
-    private static String requireRoomUnitIdPresent(JsonNullable<String> roomUnitId) {
-        if (!roomUnitId.isPresent()) {
-            throw ValidationException.field("roomUnitId", "roomUnitId is required (send null to unassign)");
-        }
-        return roomUnitId.get();
     }
 
     private RoomUnitEntity findRoomUnit(String roomUnitId) {
@@ -1732,7 +1555,7 @@ public class BookingService {
     public FolioPayment recordFolioPayment(String bookingId, FolioPaymentInput input) {
         BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         overstayChargeService.reconcile(bookingId); // the overpay check below must see every night owed
-        BigDecimal amount = parseFolioAmount(input);
+        BigDecimal amount = BookingInputRules.parseFolioAmount(input);
         BigDecimal outstanding = computeFolioBreakdown(bookingId).balanceDue();
         if (amount.compareTo(outstanding) > 0) {
             throw new ConflictException(
@@ -1747,14 +1570,6 @@ public class BookingService {
         }
 
         return toFolioPaymentDto(saved);
-    }
-
-    private static BigDecimal parseFolioAmount(FolioPaymentInput input) {
-        BigDecimal amount = MoneyText.parse("amount", input.getAmount());
-        if (amount.signum() <= 0) {
-            throw ValidationException.field("amount", "amount must be greater than zero");
-        }
-        return amount;
     }
 
     /**
@@ -1800,7 +1615,7 @@ public class BookingService {
             }
             return;
         }
-        BigDecimal amount = parseFolioAmount(payment);
+        BigDecimal amount = BookingInputRules.parseFolioAmount(payment);
         if (owed.signum() > 0 && amount.compareTo(owed) != 0) {
             throw new ConflictException("To mark this booking paid the payment must be exactly ฿" + PriceFormat.asDecimalString(owed)
                     + ", what is still owed (not ฿" + PriceFormat.asDecimalString(amount) + ").");
@@ -1978,6 +1793,6 @@ public class BookingService {
     }
 
     private static boolean isSerializationFailure(Throwable ex) {
-        return SqlStates.is(ex, SERIALIZATION_FAILURE_SQLSTATE);
+        return SqlStates.is(ex, SqlStates.SERIALIZATION_FAILURE);
     }
 }

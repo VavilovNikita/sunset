@@ -20,7 +20,6 @@ import com.sunsetbeach.mapper.TableMapper;
 import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
-import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.JobFunction;
 import com.sunsetbeach.model.MenuDepartment;
 import com.sunsetbeach.model.Order;
@@ -88,8 +87,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class SpaAppointmentService {
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
-    private static final String EXCLUSION_VIOLATION_SQLSTATE = "23P01";
-    private static final String DEADLOCK_DETECTED_SQLSTATE = "40P01";
 
     private final SpaAppointmentRepository spaAppointmentRepository;
     private final SpaAppointmentTreatmentRepository spaAppointmentTreatmentRepository;
@@ -268,9 +265,9 @@ public class SpaAppointmentService {
         LocalDate date = LocalDate.parse(input.getDate());
         LocalTime startTime = LocalTime.parse(input.getStartTime());
         int durationMinutes = treatment.getDurationMinutes();
-        requireTherapist(therapist);
-        requireSpaTable(table);
-        requireServable(booking, date);
+        SpaBookingRules.requireTherapist(therapist);
+        SpaBookingRules.requireSpaTable(table);
+        SpaBookingRules.requireServable(booking, date);
         requireNotInThePast(date, startTime);
         validateWithinOpeningHours(startTime, durationMinutes);
 
@@ -434,9 +431,9 @@ public class SpaAppointmentService {
         LocalDate date = LocalDate.parse(input.getDate());
         LocalTime startTime = LocalTime.parse(input.getStartTime());
         BookingEntity booking = bookingRepository.findById(entity.getBookingId()).orElseThrow(() -> new NotFoundException("Booking not found"));
-        requireTherapist(therapist);
-        requireSpaTable(table);
-        requireServable(booking, date);
+        SpaBookingRules.requireTherapist(therapist);
+        SpaBookingRules.requireSpaTable(table);
+        SpaBookingRules.requireServable(booking, date);
         requireNotInThePast(date, startTime);
         validateWithinOpeningHours(startTime, entity.getDurationMinutes());
 
@@ -600,53 +597,6 @@ public class SpaAppointmentService {
                         + otherOldTable.getLabel() + ")");
 
         return toDto(entity);
-    }
-
-    /**
-     * A therapist is an active account holding the {@code THERAPIST} job function - the same test
-     * {@link #listTherapists} uses to offer people in the picker, enforced here on the server so a
-     * stale screen, an old link or a direct API call can't book someone who isn't one.
-     */
-    private static void requireTherapist(UserEntity therapist) {
-        if (!therapist.isActive()) {
-            throw new BadRequestException(therapist.getName() + "'s account is deactivated, so they can't be booked for a treatment.");
-        }
-        if (!Arrays.asList(therapist.getJobFunctions()).contains(JobFunction.THERAPIST.getValue())) {
-            throw new BadRequestException(therapist.getName() + " is not a therapist (the Therapist job function is not set on their account).");
-        }
-    }
-
-    /** A treatment happens in the spa zone; a restaurant table has no business on the spa grid. */
-    private static void requireSpaTable(TableEntity table) {
-        if (table.getZone() != Zone.SPA) {
-            throw new BadRequestException("Table " + table.getLabel() + " is not a spa table - treatments can only be booked on tables in the SPA zone.");
-        }
-    }
-
-    /**
-     * Whom the spa can serve on {@code date}. A guest who has left, a cancelled booking and a
-     * no-show can't be booked (409 - the booking is in the wrong state). Everyone else - in the
-     * house or not yet arrived, whatever the booking's status ({@code NEW}/{@code CONFIRMED}/
-     * {@code PAID}) - can be booked only on a day of the stay they actually hold, both ends
-     * included, since the guest is still here on the departure day (400 - the date is wrong). A
-     * checked-in guest is held to it too: a treatment after their checkout date would outlive the
-     * stay (and a shortened stay cancels the ones that fall outside it), so the stay is extended
-     * first.
-     */
-    private static void requireServable(BookingEntity booking, LocalDate date) {
-        if (booking.getStatus() == BookingStatus.CANCELLED) {
-            throw new ConflictException(booking.getGuestName() + "'s booking is cancelled, so no treatment can be booked for it.");
-        }
-        switch (booking.getOccupancyStatus()) {
-            case CHECKED_OUT -> throw new ConflictException(booking.getGuestName() + " has already checked out, so no treatment can be booked for this booking.");
-            case NO_SHOW -> throw new ConflictException(booking.getGuestName() + " was marked as a no-show, so no treatment can be booked for this booking.");
-            case CHECKED_IN, EXPECTED -> {
-                if (date.isBefore(booking.getCheckIn()) || date.isAfter(booking.getCheckOut())) {
-                    throw new BadRequestException(booking.getGuestName() + "'s stay is " + DateText.date(booking.getCheckIn()) + " to " + DateText.date(booking.getCheckOut())
-                            + ", which doesn't include " + DateText.date(date) + " - pick a date within the stay.");
-                }
-            }
-        }
     }
 
     /**
@@ -834,10 +784,10 @@ public class SpaAppointmentService {
      * where those end up, not a manufactured overlap message here.
      */
     static ConflictException translateOverlap(DataAccessException e) {
-        if (SqlStates.is(e, DEADLOCK_DETECTED_SQLSTATE)) {
+        if (SqlStates.is(e, SqlStates.DEADLOCK_DETECTED)) {
             return new ConflictException("Someone else was changing one of these appointments at the same time — please try again.");
         }
-        Optional<SQLException> exclusionViolation = SqlStates.find(e, EXCLUSION_VIOLATION_SQLSTATE);
+        Optional<SQLException> exclusionViolation = SqlStates.find(e, SqlStates.EXCLUSION_VIOLATION);
         if (exclusionViolation.isPresent()) {
             String message = exclusionViolation.get().getMessage();
             if (message != null && message.contains("spa_appointment_no_table_overlap")) {
@@ -920,7 +870,7 @@ public class SpaAppointmentService {
                 })
                 .toList();
 
-        List<String> missingTreatmentNames = computeMissingTreatmentNames(e.getStatus(), treatmentRows, menuItemsById, orderBills, orderItems);
+        List<String> missingTreatmentNames = SpaMissingTreatments.computeMissingTreatmentNames(e.getStatus(), treatmentRows, menuItemsById, orderBills, orderItems);
 
         SpaAppointment dto = new SpaAppointment(
                 e.getId(),
@@ -946,50 +896,4 @@ public class SpaAppointmentService {
         return dto;
     }
 
-    /**
-     * The completeness warning: which treatment names this appointment holds that the linked
-     * order doesn't (yet) carry enough of - a multiset comparison, not a per-line trace, so
-     * adding no new column to OrderItem. Only meaningful once {@code status} is
-     * {@code COMPLETED} - every other status returns no warning regardless of {@code orderId},
-     * see {@code SpaAppointment.missingTreatmentNames}'s own openapi.yaml description.
-     * {@code orderBills} is already false (by both callers, see {@code toDto}/{@code getSchedule})
-     * whenever the linked order doesn't exist or is CANCELLED - a cancelled order bills nothing,
-     * so it counts here as carrying none of this appointment's treatments, same as no order at
-     * all.
-     */
-    private static List<String> computeMissingTreatmentNames(
-            SpaAppointmentStatus status,
-            List<SpaAppointmentTreatmentEntity> treatmentRows,
-            Map<String, MenuItemEntity> menuItemsById,
-            boolean orderBills,
-            List<OrderItemEntity> orderItems) {
-        if (status != SpaAppointmentStatus.COMPLETED) {
-            return List.of();
-        }
-
-        Map<String, Integer> billedQuantityByMenuItemId = new HashMap<>();
-        if (orderBills) {
-            for (OrderItemEntity item : orderItems) {
-                billedQuantityByMenuItemId.merge(item.getMenuItemId(), item.getQuantity(), Integer::sum);
-            }
-        }
-
-        Map<String, Long> bookedCountByMenuItemId =
-                treatmentRows.stream().collect(Collectors.groupingBy(SpaAppointmentTreatmentEntity::getTreatmentMenuItemId, Collectors.counting()));
-
-        List<String> missing = new ArrayList<>();
-        Set<String> reported = new HashSet<>();
-        for (SpaAppointmentTreatmentEntity row : treatmentRows) {
-            String menuItemId = row.getTreatmentMenuItemId();
-            if (!reported.add(menuItemId)) {
-                continue;
-            }
-            int billed = billedQuantityByMenuItemId.getOrDefault(menuItemId, 0);
-            long booked = bookedCountByMenuItemId.get(menuItemId);
-            if (billed < booked) {
-                missing.add(menuItemsById.get(menuItemId).getName());
-            }
-        }
-        return missing;
-    }
 }

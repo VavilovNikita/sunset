@@ -285,7 +285,7 @@ public class PayslipService {
             return payslipRepository.saveAndFlush(draft);
         } catch (DataIntegrityViolationException e) {
             // The failed statement aborted the transaction, so the other slip is not looked up again.
-            if (SqlStates.is(e, "23505")) {
+            if (SqlStates.is(e, SqlStates.UNIQUE_VIOLATION)) {
                 throw new ConflictException("This employee already has a payslip for " + DateText.month(month) + ". Open it instead.");
             }
             throw e;

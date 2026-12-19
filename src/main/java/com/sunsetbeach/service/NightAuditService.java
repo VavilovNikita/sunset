@@ -52,7 +52,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class NightAuditService {
 
-    private static final String UNIQUE_VIOLATION_SQLSTATE = "23505";
 
     private final BookingRepository bookingRepository;
     private final NightAuditRepository nightAuditRepository;
@@ -128,7 +127,7 @@ public class NightAuditService {
         try {
             saved = nightAuditRepository.saveAndFlush(entity);
         } catch (DataIntegrityViolationException e) {
-            if (SqlStates.is(e, UNIQUE_VIOLATION_SQLSTATE)) {
+            if (SqlStates.is(e, SqlStates.UNIQUE_VIOLATION)) {
                 throw new ConflictException(DateText.date(day) + " is already closed.");
             }
             throw e;

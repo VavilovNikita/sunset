@@ -269,7 +269,7 @@ public class PayslipProfileService {
         try {
             profile = profileRepository.saveAndFlush(profile);
         } catch (DataIntegrityViolationException e) {
-            if (SqlStates.is(e, "23505")) {
+            if (SqlStates.is(e, SqlStates.UNIQUE_VIOLATION)) {
                 throw new ConflictException("This employee's profile was just created by someone else. Reload it and save again.");
             }
             throw e;

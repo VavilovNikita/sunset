@@ -1,6 +1,5 @@
 package com.sunsetbeach.service;
 
-import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.mapper.TimestampFormat;
@@ -51,15 +50,11 @@ import com.sunsetbeach.repository.SpaAppointmentOrderRepository;
 import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.repository.UserRepository;
-import jakarta.persistence.criteria.Predicate;
-import jakarta.persistence.criteria.Root;
-import jakarta.persistence.criteria.Subquery;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
@@ -74,7 +69,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -164,7 +158,7 @@ public class OrderService {
             }
         }
 
-        List<OrderEntity> orders = orderRepository.findAll(buildSpecification(status, tableId, from, to, dateBasis, shiftOrderIds, clock.getZone()));
+        List<OrderEntity> orders = orderRepository.findAll(OrderListSpecs.buildSpecification(status, tableId, from, to, dateBasis, shiftOrderIds, clock.getZone()));
         return toDtos(orders);
     }
 
@@ -339,7 +333,7 @@ public class OrderService {
         List<SpaAppointmentEntity> candidates = spaAppointmentRepository.findByTableIdAndDateAndOrderIdIsNullAndStatusIn(
                 tableId, openedAt.toLocalDate(), LINKABLE_SPA_APPOINTMENT_STATUSES);
 
-        List<SpaAppointmentEntity> live = candidates.stream().filter(a -> isDuring(a, openedAt)).toList();
+        List<SpaAppointmentEntity> live = candidates.stream().filter(a -> SpaAppointmentTiming.isDuring(a, openedAt)).toList();
         if (live.size() == 1) {
             return live.get(0).getId();
         }
@@ -351,20 +345,8 @@ public class OrderService {
         return recentlyEnded.size() == 1 ? recentlyEnded.get(0).getId() : null;
     }
 
-    private static LocalDateTime startOf(SpaAppointmentEntity appointment) {
-        return LocalDateTime.of(appointment.getDate(), appointment.getStartTime());
-    }
-
-    private static LocalDateTime endOf(SpaAppointmentEntity appointment) {
-        return startOf(appointment).plusMinutes(appointment.getDurationMinutes());
-    }
-
-    private static boolean isDuring(SpaAppointmentEntity appointment, LocalDateTime moment) {
-        return !moment.isBefore(startOf(appointment)) && moment.isBefore(endOf(appointment));
-    }
-
     private boolean isWithinGraceOfEnding(SpaAppointmentEntity appointment, LocalDateTime moment) {
-        LocalDateTime end = endOf(appointment);
+        LocalDateTime end = SpaAppointmentTiming.endOf(appointment);
         return !moment.isBefore(end) && moment.isBefore(end.plusMinutes(spaOrderLinkGraceMinutes));
     }
 
@@ -417,8 +399,8 @@ public class OrderService {
             MenuItemEntity menuItem = menuItemRepository
                     .findById(input.getMenuItemId())
                     .orElseThrow(() -> new NotFoundException("Menu item not found: " + input.getMenuItemId()));
-            String note = normalizeNote(input.getNote().orElse(null));
-            requireLineQuantity(input.getQuantity());
+            String note = OrderInputRules.normalizeNote(input.getNote().orElse(null));
+            OrderInputRules.requireLineQuantity(input.getQuantity());
 
             // Only merge into a line that hasn't gone out yet (sentAt == null) - a line already
             // on a printed ticket must never have its quantity silently bumped on-screen with no
@@ -426,12 +408,12 @@ public class OrderService {
             OrderItemEntity mergeTarget = existing.stream()
                     .filter(i -> i.getSentAt() == null)
                     .filter(i -> i.getMenuItemId().equals(menuItem.getId()))
-                    .filter(i -> Objects.equals(normalizeNote(i.getNote()), note))
+                    .filter(i -> Objects.equals(OrderInputRules.normalizeNote(i.getNote()), note))
                     .findFirst()
                     .orElse(null);
 
             if (mergeTarget != null) {
-                requireLineQuantity(mergeTarget.getQuantity() + input.getQuantity());
+                OrderInputRules.requireLineQuantity(mergeTarget.getQuantity() + input.getQuantity());
                 mergeTarget.setQuantity(mergeTarget.getQuantity() + input.getQuantity());
                 orderItemRepository.save(mergeTarget);
             } else {
@@ -446,7 +428,7 @@ public class OrderService {
         }
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
-        order.setTotal(sumTotal(items));
+        order.setTotal(OrderInputRules.sumTotal(items));
         OrderEntity saved = orderRepository.saveAndFlush(order);
 
         // The earliest point an order can actually be a candidate for the spa auto-link's table
@@ -473,13 +455,13 @@ public class OrderService {
         OrderItemEntity item = orderItemRepository
                 .findByIdAndOrderId(itemId, id)
                 .orElseThrow(() -> new NotFoundException("Line item not found"));
-        requireLineQuantity(input.getQuantity());
+        OrderInputRules.requireLineQuantity(input.getQuantity());
         item.setQuantity(input.getQuantity());
         item.setNote(input.getNote().orElse(null));
         orderItemRepository.save(item);
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
-        order.setTotal(sumTotal(items));
+        order.setTotal(OrderInputRules.sumTotal(items));
         OrderEntity saved = orderRepository.saveAndFlush(order);
         return toDto(saved, items);
     }
@@ -495,7 +477,7 @@ public class OrderService {
         orderItemRepository.delete(item);
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
-        order.setTotal(sumTotal(items));
+        order.setTotal(OrderInputRules.sumTotal(items));
         OrderEntity saved = orderRepository.saveAndFlush(order);
         return toDto(saved, items);
     }
@@ -539,7 +521,7 @@ public class OrderService {
         orderItemRepository.flush();
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
-        order.setTotal(sumTotal(items));
+        order.setTotal(OrderInputRules.sumTotal(items));
         OrderEntity saved = orderRepository.saveAndFlush(order);
 
         String itemName = printVoidTicket(saved, voided);
@@ -595,7 +577,7 @@ public class OrderService {
                 .findByOpenerAndStatusForPayment(cashierUserId, ShiftStatus.OPEN)
                 .orElseThrow(() -> new ConflictException("You don't have an open shift"));
 
-        BigDecimal tendered = parseTendered(input, order.getTotal());
+        BigDecimal tendered = OrderInputRules.parseTendered(input, order.getTotal());
 
         String bookingId = null;
         BookingEntity booking = null;
@@ -679,25 +661,6 @@ public class OrderService {
         return toDto(saved, items);
     }
 
-    /**
-     * {@code CloseOrderInput.amountTendered} - what the guest handed over, as counted in the cash
-     * dialog. Only ever checked and recorded, never charged: the payment is {@code Order.total}.
-     */
-    private static BigDecimal parseTendered(CloseOrderInput input, BigDecimal total) {
-        String raw = input.getAmountTendered();
-        if (raw == null) {
-            return null;
-        }
-        if (input.getMethod() != PaymentMethod.CASH) {
-            throw ValidationException.field("amountTendered", "only applies to a CASH payment");
-        }
-        BigDecimal tendered = MoneyText.parse("amountTendered", raw);
-        if (tendered.compareTo(total) < 0) {
-            throw ValidationException.field("amountTendered", "is less than the order total (" + total + ")");
-        }
-        return tendered;
-    }
-
     @Transactional
     public PrintAttemptResult printPrebill(String id) {
         OrderEntity order = findOrThrow(id);
@@ -759,7 +722,7 @@ public class OrderService {
             }
             orderItemRepository.deleteAll(lines);
             orderItemRepository.flush();
-            order.setTotal(sumTotal(List.of()));
+            order.setTotal(OrderInputRules.sumTotal(List.of()));
         }
         order.setStatus(OrderStatus.CANCELLED);
         OrderEntity saved = orderRepository.saveAndFlush(order);
@@ -829,7 +792,7 @@ public class OrderService {
         orderItemRepository.flush();
 
         List<OrderItemEntity> remaining = orderItemRepository.findByOrderId(orderId);
-        order.setTotal(sumTotal(remaining));
+        order.setTotal(OrderInputRules.sumTotal(remaining));
         boolean cancelled = remaining.isEmpty();
         if (cancelled) {
             order.setStatus(OrderStatus.CANCELLED);
@@ -907,13 +870,6 @@ public class OrderService {
         return guestOrderMapper.toDto(order, orderItemRepository.findByOrderId(orderId), orderPrintingService.describeLocation(order));
     }
 
-    /** 1 to {@link #MAX_LINE_QUANTITY}; the same rule as the spec's {@code OrderItemInput.quantity}, here for a merged line and for callers that skip Bean Validation. */
-    private static void requireLineQuantity(int quantity) {
-        if (quantity < 1 || quantity > MAX_LINE_QUANTITY) {
-            throw ValidationException.field("quantity", "must be between 1 and " + MAX_LINE_QUANTITY + " per line");
-        }
-    }
-
     /**
      * Guest-facing order paths (dine-in QR, room service) may only add what is on the public menu
      * ({@link MenuService#isPubliclyOrderable}): a hidden item or a spa treatment is a 400 even if
@@ -943,26 +899,10 @@ public class OrderService {
         return getGuestOrderView(orderId, token);
     }
 
-    /** Blank and {@code null} are the same "no note" for merge-matching purposes. */
-    private static String normalizeNote(String note) {
-        if (note == null || note.isBlank()) {
-            return null;
-        }
-        return note.trim();
-    }
-
     private void requireOpen(OrderEntity order) {
         if (order.getStatus() != OrderStatus.OPEN) {
             throw new ConflictException("Order is not open");
         }
-    }
-
-    private static BigDecimal sumTotal(List<OrderItemEntity> items) {
-        BigDecimal total = BigDecimal.ZERO;
-        for (OrderItemEntity item : items) {
-            total = total.add(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
-        }
-        return total;
     }
 
     /**
@@ -1063,55 +1003,4 @@ public class OrderService {
         return userRepository.findById(userId).map(UserEntity::getEmail).orElse(userId);
     }
 
-    private static LocalDateTime dayStartUtc(LocalDate day, ZoneId zone) {
-        return HotelDay.startUtc(day, zone);
-    }
-
-    /** Shared by {@link #list}. */
-    private static Specification<OrderEntity> buildSpecification(
-            OrderStatus status, String tableId, LocalDate from, LocalDate to, OrderDateBasis dateBasis, List<String> shiftOrderIds, ZoneId zone) {
-        return (root, query, cb) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            if (status != null) {
-                predicates.add(cb.equal(root.get("status"), status));
-            }
-            if (tableId != null) {
-                predicates.add(cb.equal(root.get("tableId"), tableId));
-            }
-            if ((from != null || to != null) && dateBasis == OrderDateBasis.CLOSED) {
-                // Order.closedAt isn't a column: it's the Payment's time for PAID and the last
-                // update (the cancellation itself) for CANCELLED. OPEN/SENT have no close date.
-                Subquery<String> paidInRange = query.subquery(String.class);
-                Root<PaymentEntity> payment = paidInRange.from(PaymentEntity.class);
-                List<Predicate> paymentPredicates = new ArrayList<>();
-                paymentPredicates.add(cb.equal(payment.get("orderId"), root.get("id")));
-                List<Predicate> cancelledPredicates = new ArrayList<>();
-                cancelledPredicates.add(cb.equal(root.get("status"), OrderStatus.CANCELLED));
-                if (from != null) {
-                    paymentPredicates.add(cb.greaterThanOrEqualTo(payment.get("createdAt"), dayStartUtc(from, zone)));
-                    cancelledPredicates.add(cb.greaterThanOrEqualTo(root.get("updatedAt"), dayStartUtc(from, zone)));
-                }
-                if (to != null) {
-                    paymentPredicates.add(cb.lessThan(payment.get("createdAt"), dayStartUtc(to.plusDays(1), zone)));
-                    cancelledPredicates.add(cb.lessThan(root.get("updatedAt"), dayStartUtc(to.plusDays(1), zone)));
-                }
-                paidInRange.select(payment.get("orderId")).where(paymentPredicates.toArray(new Predicate[0]));
-                predicates.add(cb.or(
-                        cb.and(cb.equal(root.get("status"), OrderStatus.PAID), cb.exists(paidInRange)),
-                        cb.and(cancelledPredicates.toArray(new Predicate[0]))));
-            } else {
-                if (from != null) {
-                    predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), dayStartUtc(from, zone)));
-                }
-                if (to != null) {
-                    predicates.add(cb.lessThan(root.get("createdAt"), dayStartUtc(to.plusDays(1), zone)));
-                }
-            }
-            if (shiftOrderIds != null) {
-                predicates.add(root.get("id").in(shiftOrderIds));
-            }
-            query.orderBy(cb.desc(root.get("createdAt")));
-            return cb.and(predicates.toArray(new Predicate[0]));
-        };
-    }
 }

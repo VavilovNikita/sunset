@@ -4,7 +4,6 @@ import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.OverstayChargeEntity;
 import com.sunsetbeach.repository.OverstayChargeRepository;
-import com.sunsetbeach.entity.BookingSource;
 import com.sunsetbeach.entity.GuestEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.entity.OrderEntity;
@@ -13,7 +12,6 @@ import com.sunsetbeach.entity.PaymentEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitBlockEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
-import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingPurpose;
 import com.sunsetbeach.model.BookingStatus;
@@ -95,8 +93,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReportService {
 
     /** Precision for the prorated/ratio intermediates - far more than two rendered decimals need. */
-    private static final MathContext MC = MathContext.DECIMAL64;
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+    static final MathContext MC = MathContext.DECIMAL64;
+    static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private final BookingSegmentRepository segmentRepository;
     private final RoomRepository roomRepository;
@@ -175,7 +173,7 @@ public class ReportService {
             long sold = soldByRoom.containsKey(room.getId()) ? soldByRoom.get(room.getId())[0] : 0;
             if (units == 0 && sold == 0) continue;
             BigDecimal revenue = revenueByRoom.getOrDefault(room.getId(), BigDecimal.ZERO);
-            rows.add(occupancyRow(room.getId(), room.getName(), units, nights, sold, revenue));
+            rows.add(ReportRows.occupancyRow(room.getId(), room.getName(), units, nights, sold, revenue));
             totalUnits += units;
             totalSold += sold;
             totalRevenue = totalRevenue.add(revenue);
@@ -184,7 +182,7 @@ public class ReportService {
 
         return new OccupancyReport(
                 range.from().toString(), range.to().toString(), Math.toIntExact(nights), rows,
-                occupancyRow(null, null, totalUnits, nights, totalSold, totalRevenue));
+                ReportRows.occupancyRow(null, null, totalUnits, nights, totalSold, totalRevenue));
     }
 
     /** One segment's share of a report range: the nights of it inside the range and their prorated price. */
@@ -223,8 +221,8 @@ public class ReportService {
         for (BookingSegmentEntity segment : segmentRepository.findByBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThan(
                 BookingStatus.CANCELLED, rangeEnd, range.from())) {
             long segmentNights = ChronoUnit.DAYS.between(segment.getCheckIn(), segment.getCheckOut());
-            LocalDate clippedStart = max(segment.getCheckIn(), range.from());
-            LocalDate clippedEnd = min(segment.getCheckOut(), rangeEnd);
+            LocalDate clippedStart = ReportFormatting.max(segment.getCheckIn(), range.from());
+            LocalDate clippedEnd = ReportFormatting.min(segment.getCheckOut(), rangeEnd);
             long inRange = ChronoUnit.DAYS.between(clippedStart, clippedEnd);
             if (segmentNights <= 0 || inRange <= 0) continue;
 
@@ -243,8 +241,8 @@ public class ReportService {
         // reaches it) at the price it will be charged at - nights and revenue are visible at once, never a gap ...
         for (OverstayRule.Overstay overstay : overstayRule.current()) {
             if (!overstay.overlaps(range.from(), rangeEnd)) continue;
-            LocalDate from = max(overstay.from(), range.from());
-            LocalDate to = min(overstay.toExclusive(), rangeEnd);
+            LocalDate from = ReportFormatting.max(overstay.from(), range.from());
+            LocalDate to = ReportFormatting.min(overstay.toExclusive(), rangeEnd);
             long inRange = ChronoUnit.DAYS.between(from, to);
             List<OverstayChargeEntity> charged = chargesByBooking.getOrDefault(overstay.bookingId(), List.of());
             Set<LocalDate> chargedDates = charged.stream().map(OverstayChargeEntity::getDate).collect(Collectors.toSet());
@@ -264,7 +262,7 @@ public class ReportService {
         // ... and the nights charged to a booking whose guest has since left (they stayed them).
         List<String> leftIds = chargesByBooking.keySet().stream().filter(id -> !handled.contains(id)).toList();
         if (!leftIds.isEmpty()) {
-            Map<String, BookingEntity> bookings = byId(bookingRepository.findAllById(leftIds), BookingEntity::getId);
+            Map<String, BookingEntity> bookings = ReportFormatting.byId(bookingRepository.findAllById(leftIds), BookingEntity::getId);
             Map<String, BookingSegmentEntity> lastSegments = segmentRepository.findByBookingIdIn(leftIds).stream()
                     .collect(Collectors.toMap(BookingSegmentEntity::getBookingId, sg -> sg,
                             (a, b) -> a.getCheckOut().isAfter(b.getCheckOut()) ? a : b));
@@ -280,22 +278,6 @@ public class ReportService {
             }
         }
         return slices;
-    }
-
-    private static OccupancyReportRow occupancyRow(String roomId, String roomName, long units, long nights, long sold, BigDecimal revenue) {
-        long available = units * nights;
-        BigDecimal availableDec = BigDecimal.valueOf(available);
-        BigDecimal soldDec = BigDecimal.valueOf(sold);
-        return new OccupancyReportRow(
-                roomId,
-                roomName,
-                Math.toIntExact(units),
-                Math.toIntExact(available),
-                Math.toIntExact(sold),
-                available == 0 ? null : money(soldDec.multiply(HUNDRED).divide(availableDec, MC)),
-                money(revenue),
-                sold == 0 ? null : money(revenue.divide(soldDec, MC)),
-                available == 0 ? null : money(revenue.divide(availableDec, MC)));
     }
 
     // --- GET /reports/pos-sales-mix -----------------------------------------------------------
@@ -326,25 +308,25 @@ public class ReportService {
             MenuItemEntity menuItem = menuItems.get(entry.getKey()); // FK on OrderItem.menuItemId - always present
             Tally tally = entry.getValue();
             items.add(new PosSalesMixItem(
-                    entry.getKey(), menuItem.getName(), menuItem.getCategory(), menuItem.getDepartment(), tally.quantityInt(), money(tally.revenue)));
+                    entry.getKey(), menuItem.getName(), menuItem.getCategory(), menuItem.getDepartment(), tally.quantityInt(), ReportFormatting.money(tally.revenue)));
             byCategory.computeIfAbsent(menuItem.getCategory(), k -> new Tally()).add(tally);
             byDepartment.computeIfAbsent(menuItem.getDepartment(), k -> new Tally()).add(tally);
             total.add(tally);
         }
 
         List<PosSalesMixCategory> categories = byCategory.entrySet().stream()
-                .sorted(byRevenueDesc())
-                .map(e -> new PosSalesMixCategory(e.getKey(), e.getValue().quantityInt(), money(e.getValue().revenue)))
+                .sorted(ReportFormatting.byRevenueDesc())
+                .map(e -> new PosSalesMixCategory(e.getKey(), e.getValue().quantityInt(), ReportFormatting.money(e.getValue().revenue)))
                 .toList();
         List<PosSalesMixDepartment> departments = byDepartment.entrySet().stream()
-                .sorted(byRevenueDesc())
-                .map(e -> new PosSalesMixDepartment(e.getKey(), e.getValue().quantityInt(), money(e.getValue().revenue)))
+                .sorted(ReportFormatting.byRevenueDesc())
+                .map(e -> new PosSalesMixDepartment(e.getKey(), e.getValue().quantityInt(), ReportFormatting.money(e.getValue().revenue)))
                 .toList();
         items.sort(Comparator.comparing((PosSalesMixItem i) -> new BigDecimal(i.getRevenue())).reversed()
                 .thenComparing(PosSalesMixItem::getName, String.CASE_INSENSITIVE_ORDER));
 
         return new PosSalesMixReport(
-                range.from().toString(), range.to().toString(), total.quantityInt(), money(total.revenue), items, categories, departments);
+                range.from().toString(), range.to().toString(), total.quantityInt(), ReportFormatting.money(total.revenue), items, categories, departments);
     }
 
     /** The order lines of a range's POS population, with the menu item each one refers to. */
@@ -364,18 +346,12 @@ public class ReportService {
                 .map(OrderEntity::getId)
                 .toList();
         List<OrderItemEntity> lines = paidOrderIds.isEmpty() ? List.of() : orderItemRepository.findByOrderIdIn(paidOrderIds);
-        Map<String, MenuItemEntity> menuItems = byId(
+        Map<String, MenuItemEntity> menuItems = ReportFormatting.byId(
                 menuItemRepository.findAllById(lines.stream().map(OrderItemEntity::getMenuItemId).distinct().toList()), MenuItemEntity::getId);
         return new PosLines(lines, menuItems);
     }
 
-    /** Revenue descending, then key ascending so equal-revenue rows come back in a stable order. */
-    private static <K extends Comparable<? super K>> Comparator<Map.Entry<K, Tally>> byRevenueDesc() {
-        return Comparator.comparing((Map.Entry<K, Tally> e) -> e.getValue().revenue).reversed()
-                .thenComparing(Map.Entry::getKey);
-    }
-
-    private static final class Tally {
+    static final class Tally {
         long quantity;
         BigDecimal revenue = BigDecimal.ZERO;
 
@@ -411,7 +387,7 @@ public class ReportService {
         RoomNightTally total = new RoomNightTally();
         for (SegmentInRange slice : slices) {
             BookingEntity booking = bookings.get(slice.segment().getBookingId());
-            byProducer.computeIfAbsent(producerOf(booking), k -> new RoomNightTally()).add(slice, booking);
+            byProducer.computeIfAbsent(ReportRows.producerOf(booking), k -> new RoomNightTally()).add(slice, booking);
             total.add(slice, booking);
         }
 
@@ -419,34 +395,9 @@ public class ReportService {
                 .sorted(Comparator.comparingLong((Map.Entry<String, RoomNightTally> e) -> e.getValue().nights).reversed()
                         .thenComparing((Map.Entry<String, RoomNightTally> e) -> e.getValue().revenue, Comparator.reverseOrder())
                         .thenComparing(Map.Entry::getKey))
-                .map(e -> topProductionRow(e.getKey(), producerLabel(e.getKey()), e.getValue(), total))
+                .map(e -> ReportRows.topProductionRow(e.getKey(), ReportRows.producerLabel(e.getKey()), e.getValue(), total))
                 .toList();
-        return new TopProductionReport(range.from().toString(), range.to().toString(), rows, topProductionRow(null, null, total, total));
-    }
-
-    private static TopProductionRow topProductionRow(String producer, String label, RoomNightTally tally, RoomNightTally total) {
-        return new TopProductionRow(
-                producer,
-                label,
-                tally.nightsInt(),
-                percent(BigDecimal.valueOf(tally.nights), BigDecimal.valueOf(total.nights)),
-                money(tally.revenue),
-                percent(tally.revenue, total.revenue),
-                tally.nights == 0 ? null : money(tally.revenue.divide(BigDecimal.valueOf(tally.nights), MC)));
-    }
-
-    /** Top production's grouping key: a {@link BookingChannel} value, or the purpose for a comp/house-use stay. */
-    private static String producerOf(BookingEntity booking) {
-        return switch (booking.getPurpose()) {
-            case COMPLIMENTARY, HOUSE_USE -> booking.getPurpose().getValue();
-            case STANDARD -> booking.getChannel().getValue();
-        };
-    }
-
-    private static String producerLabel(String producer) {
-        if (producer.equals(BookingPurpose.COMPLIMENTARY.getValue())) return "Complimentary";
-        if (producer.equals(BookingPurpose.HOUSE_USE.getValue())) return "House Use";
-        return channelLabel(BookingChannel.fromValue(producer));
+        return new TopProductionReport(range.from().toString(), range.to().toString(), rows, ReportRows.topProductionRow(null, null, total, total));
     }
 
     /** The English name of a channel, shared by the producer reports and the booking tracker's workbook. */
@@ -486,58 +437,24 @@ public class ReportService {
         RoomNightTally total = new RoomNightTally();
         for (SegmentInRange slice : slices) {
             BookingEntity booking = bookings.get(slice.segment().getBookingId());
-            bySegment.get(marketSegmentOf(booking)).add(slice, booking);
+            bySegment.get(ReportRows.marketSegmentOf(booking)).add(slice, booking);
             total.add(slice, booking);
         }
 
         List<MarketSegmentRow> rows = bySegment.entrySet().stream()
-                .map(e -> marketSegmentRow(e.getKey(), e.getValue(), total))
+                .map(e -> ReportRows.marketSegmentRow(e.getKey(), e.getValue(), total))
                 .toList();
-        return new MarketSegmentReport(range.from().toString(), range.to().toString(), rows, marketSegmentRow(null, total, total));
-    }
-
-    private static MarketSegmentRow marketSegmentRow(MarketSegment segment, RoomNightTally tally, RoomNightTally total) {
-        return new MarketSegmentRow(
-                segment,
-                tally.nightsInt(),
-                percent(BigDecimal.valueOf(tally.nights), BigDecimal.valueOf(total.nights)),
-                Math.toIntExact(tally.guests),
-                percent(BigDecimal.valueOf(tally.guests), BigDecimal.valueOf(total.guests)),
-                money(tally.revenue),
-                percent(tally.revenue, total.revenue),
-                tally.nights == 0 ? null : money(tally.revenue.divide(BigDecimal.valueOf(tally.nights), MC)));
-    }
-
-    /**
-     * {@code OTHER} splits by where the booking came from. From SiteMinder it is an OTA whose name
-     * has no channel value here ({@code SiteMinderImportService#mapChannel}) - still an online
-     * agent. Entered by staff it means "not recorded" (every staff booking from before the channel
-     * field defaults to it), and counting those as OTA credited online agents with walk-ins and
-     * phone bookings - so they get their own {@code OTH} line instead of the legacy sheet's five.
-     */
-    private static MarketSegment marketSegmentOf(BookingEntity booking) {
-        return switch (booking.getPurpose()) {
-            case COMPLIMENTARY -> MarketSegment.COM;
-            case HOUSE_USE -> MarketSegment.HFO;
-            case STANDARD -> switch (booking.getChannel()) {
-                // AGENT (a travel agent) has no segment of its own in the six-line Z360 layout: closest is OTA, an
-                // intermediary sale; Hotelbeds is a wholesaler of the same kind.
-                case BOOKING_COM, AIRBNB, AGODA, EXPEDIA, CTRIP, HOTELBEDS, AGENT -> MarketSegment.OTA;
-                case OTHER -> booking.getSource() == BookingSource.SITEMINDER ? MarketSegment.OTA : MarketSegment.OTH;
-                case WALK_IN -> MarketSegment.WLK;
-                case DIRECT, PHONE -> MarketSegment.DIR;
-            };
-        };
+        return new MarketSegmentReport(range.from().toString(), range.to().toString(), rows, ReportRows.marketSegmentRow(null, total, total));
     }
 
     /** The slices' bookings, loaded in one query rather than through each segment's lazy {@code booking}. */
     Map<String, BookingEntity> bookingsOf(List<SegmentInRange> slices) {
         List<String> ids = slices.stream().map(s -> s.segment().getBookingId()).distinct().toList();
-        return ids.isEmpty() ? Map.of() : byId(bookingRepository.findAllById(ids), BookingEntity::getId);
+        return ids.isEmpty() ? Map.of() : ReportFormatting.byId(bookingRepository.findAllById(ids), BookingEntity::getId);
     }
 
     /** Room-nights, prorated revenue and party head count; a booking's guests are added once, on its first slice. */
-    private static final class RoomNightTally {
+    static final class RoomNightTally {
         long nights;
         BigDecimal revenue = BigDecimal.ZERO;
         long guests;
@@ -596,7 +513,7 @@ public class ReportService {
                         s.booking().getAdults(),
                         s.booking().getChildren(),
                         s.booking().getGuestName(),
-                        marketSegmentOf(s.booking()),
+                        ReportRows.marketSegmentOf(s.booking()),
                         s.booking().getCheckIn().toString(),
                         s.booking().getCheckOut().toString())
                         .overdueDays(OverstayRule.overdueDays(s.booking(), today)))
@@ -624,23 +541,8 @@ public class ReportService {
         LocalDateTime nextMorningUtc = night.endUtcExclusive(clock.getZone());
         return slices.stream()
                 .map(slice -> new InHouseStay(slice, bookings.get(slice.segment().getBookingId())))
-                .filter(stay -> wasInHouse(stay.booking(), nextMorningUtc))
+                .filter(stay -> ReportRows.wasInHouse(stay.booking(), nextMorningUtc))
                 .toList();
-    }
-
-    /**
-     * {@code CHECKED_IN}, or {@code CHECKED_OUT} on a later day than the night (only possible
-     * for a past night) - so a past night's list still shows who was here then. {@code
-     * checkedOutAt} is the shared clock's instant as UTC wall-clock ({@code
-     * BookingOccupancyService#nowUtc}), compared like every {@code @CreationTimestamp} in {@link
-     * ReportDateRange}; check-out is its only writer and always sets it.
-     */
-    private static boolean wasInHouse(BookingEntity booking, LocalDateTime nextMorningUtc) {
-        return switch (booking.getOccupancyStatus()) {
-            case CHECKED_IN -> true;
-            case CHECKED_OUT -> booking.getCheckedOutAt() != null && !booking.getCheckedOutAt().isBefore(nextMorningUtc);
-            case EXPECTED, NO_SHOW -> false;
-        };
     }
 
     /** The in-house list's totals - the manager report's guest statistic reads the same tally. */
@@ -730,9 +632,9 @@ public class ReportService {
                 Math.toIntExact(complimentary),
                 Math.toIntExact(houseUse),
                 Math.toIntExact(occupied - complimentary - houseUse),
-                percent(occupiedDec, availableDec),
-                ratio(revenue, occupiedDec),
-                ratio(revenue, availableDec));
+                ReportFormatting.percent(occupiedDec, availableDec),
+                ReportFormatting.ratio(revenue, occupiedDec),
+                ReportFormatting.ratio(revenue, availableDec));
 
         InHouseTally inHouse = InHouseTally.of(inHouseStays(range, slices, bookings));
         BigDecimal guests = BigDecimal.valueOf(inHouse.guests());
@@ -740,9 +642,9 @@ public class ReportService {
                 inHouse.adultsInt(),
                 inHouse.childrenInt(),
                 Math.toIntExact(inHouse.guests()),
-                ratio(guests, BigDecimal.valueOf(inHouse.rooms)),
-                ratio(inHouse.revenue, guests),
-                ratio(BigDecimal.valueOf(inHouse.stayNights), BigDecimal.valueOf(inHouse.rooms)),
+                ReportFormatting.ratio(guests, BigDecimal.valueOf(inHouse.rooms)),
+                ReportFormatting.ratio(inHouse.revenue, guests),
+                ReportFormatting.ratio(BigDecimal.valueOf(inHouse.stayNights), BigDecimal.valueOf(inHouse.rooms)),
                 Math.toIntExact(inHouse.complimentaryGuests),
                 Math.toIntExact(inHouse.houseUseGuests));
 
@@ -757,7 +659,7 @@ public class ReportService {
                 Math.toIntExact(arrivals.stream().filter(b -> b.getChannel() == BookingChannel.WALK_IN).count()));
 
         return new ManagerReportDay(
-                rooms, guestStatistic, accounts, new ManagerRevenue(money(revenue), ratio(revenue, guests)), forecast(night.plusDays(1), activeUnitIds));
+                rooms, guestStatistic, accounts, new ManagerRevenue(ReportFormatting.money(revenue), ReportFormatting.ratio(revenue, guests)), forecast(night.plusDays(1), activeUnitIds));
     }
 
     private ManagerForecast forecast(LocalDate night, Set<String> activeUnitIds) {
@@ -769,7 +671,7 @@ public class ReportService {
                 bookingRepository.findByStatusNotAndCheckOut(BookingStatus.CANCELLED, night).size(),
                 Math.toIntExact(occupied),
                 Math.toIntExact(availableForSale),
-                percent(BigDecimal.valueOf(occupied), BigDecimal.valueOf(availableForSale)));
+                ReportFormatting.percent(BigDecimal.valueOf(occupied), BigDecimal.valueOf(availableForSale)));
     }
 
     /** Active units with a block covering the night; a unit under two overlapping blocks counts once. */
@@ -873,7 +775,7 @@ public class ReportService {
                     Math.toIntExact(outOfOrder),
                     Math.toIntExact(occupied),
                     Math.toIntExact(totalRooms - occupied - outOfOrder),
-                    percent(BigDecimal.valueOf(occupied), BigDecimal.valueOf(totalRooms - outOfOrder)));
+                    ReportFormatting.percent(BigDecimal.valueOf(occupied), BigDecimal.valueOf(totalRooms - outOfOrder)));
         }
     }
 
@@ -898,7 +800,7 @@ public class ReportService {
         }
 
         List<String> guestIds = totals.stream().map(BookingRepository.GuestBookingTotals::getGuestId).toList();
-        Map<String, GuestEntity> guests = byId(guestRepository.findAllById(guestIds), GuestEntity::getId);
+        Map<String, GuestEntity> guests = ReportFormatting.byId(guestRepository.findAllById(guestIds), GuestEntity::getId);
         List<BookingEntity> bookings = bookingRepository.findByGuestIdInAndStatusNot(guestIds, BookingStatus.CANCELLED);
         Map<String, String> guestByBooking = bookings.stream().collect(Collectors.toMap(BookingEntity::getId, BookingEntity::getGuestId));
         List<String> bookingIds = List.copyOf(guestByBooking.keySet());
@@ -926,8 +828,8 @@ public class ReportService {
                             guest.getEmail(),
                             Math.toIntExact(t.getBookingCount()),
                             Math.toIntExact(nightsByGuest.getOrDefault(t.getGuestId(), 0L)),
-                            money(t.getRoomRevenue()),
-                            money(chargesByGuest.getOrDefault(t.getGuestId(), BigDecimal.ZERO)),
+                            ReportFormatting.money(t.getRoomRevenue()),
+                            ReportFormatting.money(chargesByGuest.getOrDefault(t.getGuestId(), BigDecimal.ZERO)),
                             t.getFirstCheckIn().toString(),
                             t.getLastCheckIn().toString());
                 })
@@ -969,43 +871,14 @@ public class ReportService {
         for (Map.Entry<RevenueCode, BigDecimal> entry : gross.entrySet()) {
             BigDecimal rowGross = entry.getValue().setScale(2, RoundingMode.HALF_UP);
             BigDecimal rowVat = RevenueClassification.vatInside(rowGross, vatRate);
-            rows.add(revenueStatisticRow(entry.getKey(), rowGross, rowVat));
+            rows.add(ReportRows.revenueStatisticRow(entry.getKey(), rowGross, rowVat));
             totalGross = totalGross.add(rowGross);
             totalVat = totalVat.add(rowVat);
         }
         return new RevenueStatisticReport(
-                range.from().toString(), range.to().toString(), money(vatRate), rows, revenueStatisticRow(null, totalGross, totalVat));
-    }
-
-    private static RevenueStatisticRow revenueStatisticRow(RevenueCode code, BigDecimal gross, BigDecimal vat) {
-        return new RevenueStatisticRow(code, money(gross), money(vat), money(gross.subtract(vat)));
+                range.from().toString(), range.to().toString(), ReportFormatting.money(vatRate), rows, ReportRows.revenueStatisticRow(null, totalGross, totalVat));
     }
 
     // --- Shared -------------------------------------------------------------------------------
 
-    private static String money(BigDecimal value) {
-        return PriceFormat.asDecimalString(value.setScale(2, RoundingMode.HALF_UP));
-    }
-
-    /** part / whole × 100, two decimals; null when whole is zero. */
-    private static String percent(BigDecimal part, BigDecimal whole) {
-        return whole.signum() == 0 ? null : money(part.multiply(HUNDRED).divide(whole, MC));
-    }
-
-    /** part / whole, two decimals; null when whole is zero. */
-    private static String ratio(BigDecimal part, BigDecimal whole) {
-        return whole.signum() == 0 ? null : money(part.divide(whole, MC));
-    }
-
-    private static LocalDate max(LocalDate a, LocalDate b) {
-        return a.isAfter(b) ? a : b;
-    }
-
-    private static LocalDate min(LocalDate a, LocalDate b) {
-        return a.isBefore(b) ? a : b;
-    }
-
-    private static <T> Map<String, T> byId(List<T> rows, Function<T, String> id) {
-        return rows.stream().collect(Collectors.toMap(id, r -> r));
-    }
 }

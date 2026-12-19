@@ -75,8 +75,6 @@ public class SiteMinderImportService {
 
     private static final Logger log = LoggerFactory.getLogger(SiteMinderImportService.class);
 
-    private static final String SERIALIZATION_FAILURE_SQLSTATE = "40001";
-    private static final String UNIQUE_VIOLATION_SQLSTATE = "23505";
 
     private final BookingRepository bookingRepository;
     private final BookingSegmentRepository segmentRepository;
@@ -156,10 +154,10 @@ public class SiteMinderImportService {
                     room, r.guestName(), r.checkIn(), r.checkOut(), r.channel(), r.adults(), r.children(), r.totalPrice(),
                     r.reference(), r.rawChannel(), r.lastChangedAt(), r.bookedAt());
         } catch (DataAccessException | TransactionSystemException e) {
-            if (SqlStates.is(e, UNIQUE_VIOLATION_SQLSTATE)) {
+            if (SqlStates.is(e, SqlStates.UNIQUE_VIOLATION)) {
                 throw new ConflictException("Reservation " + r.reference() + " is being imported by another request — try again.");
             }
-            if (SqlStates.is(e, SERIALIZATION_FAILURE_SQLSTATE)) {
+            if (SqlStates.is(e, SqlStates.SERIALIZATION_FAILURE)) {
                 throw new ConflictException("Someone just booked these dates — please try again.");
             }
             throw e;

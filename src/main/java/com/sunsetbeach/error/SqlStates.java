@@ -15,6 +15,15 @@ import java.util.Optional;
  */
 public final class SqlStates {
 
+    /** {@code 40001}: a SERIALIZABLE transaction lost a race and must be retried. */
+    public static final String SERIALIZATION_FAILURE = "40001";
+    /** {@code 40P01}: the database picked this transaction as a deadlock victim. */
+    public static final String DEADLOCK_DETECTED = "40P01";
+    /** {@code 23P01}: an {@code EXCLUDE USING gist} constraint rejected an overlap. */
+    public static final String EXCLUSION_VIOLATION = "23P01";
+    /** {@code 23505}: a unique constraint or index rejected a duplicate. */
+    public static final String UNIQUE_VIOLATION = "23505";
+
     private SqlStates() {
     }
 

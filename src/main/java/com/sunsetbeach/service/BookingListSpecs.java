@@ -1,0 +1,69 @@
+package com.sunsetbeach.service;
+
+import com.sunsetbeach.entity.BookingEntity;
+import com.sunsetbeach.model.BookingSortField;
+import com.sunsetbeach.model.OccupancyStatus;
+import java.time.LocalDate;
+import java.util.Locale;
+import org.springframework.data.jpa.domain.Specification;
+
+/**
+ * The query building of the Bookings list: the default order (guests in the room now, then arrivals,
+ * then the past), the sortable columns and the free-text search. Pure - {@link BookingService#list}
+ * owns the (read-only) transaction that runs the specification.
+ */
+final class BookingListSpecs {
+
+    private BookingListSpecs() {
+    }
+
+    /**
+     * The list's order when none is asked for: who is in the room now first (checked in and not yet gone - an
+     * overstaying guest included - soonest departure on top), then arrivals still to come by date ascending (today
+     * first), then the past, latest first. Without the first group a guest who has lived here since last week sorted
+     * after a booking for 2036. Built as the specification's own ORDER BY, so the pageable stays unsorted.
+     */
+    static Specification<BookingEntity> nearestArrivalsFirst(LocalDate today) {
+        return (root, query, cb) -> {
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                var inHouse = cb.equal(root.get("occupancyStatus"), OccupancyStatus.CHECKED_IN);
+                var upcoming = cb.greaterThanOrEqualTo(root.<LocalDate>get("checkIn"), today);
+                query.orderBy(
+                        cb.asc(cb.selectCase().when(inHouse, 0).when(upcoming, 1).otherwise(2)),
+                        cb.asc(cb.selectCase()
+                                .when(inHouse, root.<LocalDate>get("checkOut"))
+                                .when(upcoming, root.<LocalDate>get("checkIn"))
+                                .otherwise(cb.nullLiteral(LocalDate.class))),
+                        cb.desc(root.get("checkIn")),
+                        cb.asc(root.get("id")));
+            }
+            return null;
+        };
+    }
+
+    static String sortProperty(BookingSortField field) {
+        return switch (field) {
+            case GUEST_NAME -> "guestName";
+            case ROOM -> "room.name";
+            case CHECK_IN -> "checkIn";
+            case CHECK_OUT -> "checkOut";
+            case TOTAL_PRICE -> "totalPrice";
+            case STATUS -> "status";
+            case CREATED_AT -> "createdAt";
+        };
+    }
+
+    static Specification<BookingEntity> textSearch(String q) {
+        if (q == null || q.isBlank()) {
+            return (root, query, cb) -> null;
+        }
+        String needle = q.trim().toLowerCase(Locale.ROOT);
+        String contains = "%" + needle + "%";
+        return (root, query, cb) -> cb.or(
+                cb.like(cb.lower(root.get("guestName")), contains),
+                cb.like(cb.lower(root.get("guestEmail")), contains),
+                cb.like(cb.lower(root.get("guestPhone")), contains),
+                cb.like(cb.lower(root.get("externalReference")), contains),
+                cb.like(root.get("id"), needle + "%"));
+    }
+}

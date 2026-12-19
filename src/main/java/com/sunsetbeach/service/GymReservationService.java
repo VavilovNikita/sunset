@@ -495,10 +495,10 @@ public class GymReservationService {
 
     /** By SQLSTATE, never by message text - see {@link SqlStates} and CLAUDE.md's Concurrency section. */
     static ConflictException translateOverlap(DataAccessException e) {
-        if (SqlStates.is(e, "40P01") || SqlStates.is(e, "40001")) {
+        if (SqlStates.is(e, SqlStates.DEADLOCK_DETECTED) || SqlStates.is(e, SqlStates.SERIALIZATION_FAILURE)) {
             return new ConflictException("Someone else was changing the gym schedule at the same time — please try again.");
         }
-        if (SqlStates.is(e, "23P01")) {
+        if (SqlStates.is(e, SqlStates.EXCLUSION_VIOLATION)) {
             return new ConflictException("The gym is already booked for part of that time.");
         }
         throw e;

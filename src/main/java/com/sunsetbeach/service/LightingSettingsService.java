@@ -198,7 +198,7 @@ public class LightingSettingsService {
         try {
             return devices.saveAndFlush(entity);
         } catch (DataIntegrityViolationException e) {
-            if (SqlStates.is(e, "23505")) {
+            if (SqlStates.is(e, SqlStates.UNIQUE_VIOLATION)) {
                 throw new ConflictException(NAME_TAKEN);
             }
             throw e;

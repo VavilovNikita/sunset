@@ -30,7 +30,6 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class RoomService {
 
-    private static final String UNIQUE_VIOLATION_SQLSTATE = "23505";
 
     private final RoomRepository roomRepository;
     private final RoomUnitRepository roomUnitRepository;
@@ -121,7 +120,7 @@ public class RoomService {
             // The room table's only unique constraints are its primary key (a fresh random id) and
             // V138's name index, so a unique violation here is a concurrent same-name write. Not
             // re-queried: the failed statement already aborted this transaction.
-            if (SqlStates.is(e, UNIQUE_VIOLATION_SQLSTATE)) {
+            if (SqlStates.is(e, SqlStates.UNIQUE_VIOLATION)) {
                 throw nameTaken(name);
             }
             throw e;
