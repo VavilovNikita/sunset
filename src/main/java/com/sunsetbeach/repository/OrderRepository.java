@@ -16,8 +16,6 @@ public interface OrderRepository extends JpaRepository<OrderEntity, String>, Jpa
 
     boolean existsByTableIdAndStatusIn(String tableId, Collection<OrderStatus> statuses);
 
-    boolean existsByStatusIn(Collection<OrderStatus> statuses);
-
     java.util.List<com.sunsetbeach.entity.OrderEntity> findByStatusIn(Collection<OrderStatus> statuses);
 
     List<OrderEntity> findByTableIdIsNotNullAndStatusIn(Collection<OrderStatus> statuses);

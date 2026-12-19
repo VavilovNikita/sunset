@@ -11,6 +11,4 @@ public interface SpaAppointmentTreatmentRepository extends JpaRepository<SpaAppo
 
     /** The day grid's batched read - one query for every appointment on the date, not one per row. */
     List<SpaAppointmentTreatmentEntity> findBySpaAppointmentIdIn(Collection<String> spaAppointmentIds);
-
-    long countBySpaAppointmentId(String spaAppointmentId);
 }

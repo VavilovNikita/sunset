@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.sunsetbeach.entity.MedicalCertificateEntity;
-import com.sunsetbeach.entity.MedicalCertificateFileEntity;
 import com.sunsetbeach.entity.RosterEntryEntity;
 import com.sunsetbeach.entity.ShiftChangeRequestEntity;
 import com.sunsetbeach.entity.UserEntity;

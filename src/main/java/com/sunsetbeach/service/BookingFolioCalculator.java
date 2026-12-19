@@ -163,11 +163,6 @@ public class BookingFolioCalculator {
             return status == BookingStatus.CANCELLED || occupancy == OccupancyStatus.NO_SHOW ? 0 : overstayNights;
         }
 
-        /** Folio payments that reached the overstay, after the POS charges and the room were covered. */
-        public BigDecimal paidToOverstay() {
-            return paid.subtract(paidToCharges()).subtract(paidToRoom()).max(BigDecimal.ZERO).min(overstayOwed());
-        }
-
         /** The same folio with the room priced at {@code price} - the check-out preview's "nights stayed only" choice. */
         public FolioBreakdown withStayPrice(BigDecimal price) {
             return new FolioBreakdown(price, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, status, occupancy, neverArrivedAndOver, overstayNights, overstayAmount, overstayIncludesTonight);

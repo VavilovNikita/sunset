@@ -14,7 +14,6 @@ import com.sunsetbeach.entity.ShiftEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ValidationException;
-import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.entity.JournalEntryEntity;
 import com.sunsetbeach.entity.JournalLineEntity;

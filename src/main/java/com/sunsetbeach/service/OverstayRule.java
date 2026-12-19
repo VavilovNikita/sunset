@@ -154,15 +154,6 @@ public class OverstayRule {
         return isOverdue(booking, today) ? Math.toIntExact(ChronoUnit.DAYS.between(booking.getCheckOut(), today)) : 0;
     }
 
-    /**
-     * The last night a guest is actually here, for a "does this date fall within their stay"
-     * question asked inclusively (the spa's out-of-stay warning): their {@code checkOut}, or
-     * today while they're overdue.
-     */
-    public static LocalDate lastDayInHouse(BookingEntity booking, LocalDate today) {
-        return isOverdue(booking, today) ? today : booking.getCheckOut();
-    }
-
     /** Every overstay right now. Small by nature (a handful of forgotten check-outs at most), so callers filter in memory. */
     public List<Overstay> current() {
         LocalDate today = today();

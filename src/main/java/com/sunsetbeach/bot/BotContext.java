@@ -31,8 +31,4 @@ public record BotContext(
     public String t(Key key, Map<String, String> params) {
         return NotificationMessages.render(key, language, params);
     }
-
-    public BotContext withAction(StaffActionEntity pressed) {
-        return new BotContext(chatId, callbackQueryId, messageId, user, language, settings, today, pressed);
-    }
 }

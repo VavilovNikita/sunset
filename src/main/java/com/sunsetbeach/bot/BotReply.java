@@ -31,7 +31,6 @@ public final class BotReply {
     private final String text;
     private final List<List<Button>> rows = new ArrayList<>();
     private boolean editCurrent;
-    private boolean showMenu;
     private String toast;
 
     private BotReply(String text) {
@@ -66,12 +65,6 @@ public final class BotReply {
         return this;
     }
 
-    /** Attaches the persistent menu keyboard to this message. */
-    public BotReply withMenu() {
-        this.showMenu = true;
-        return this;
-    }
-
     public BotReply toast(String toast) {
         this.toast = toast;
         return this;
@@ -87,10 +80,6 @@ public final class BotReply {
 
     public boolean isEditCurrent() {
         return editCurrent;
-    }
-
-    public boolean isShowMenu() {
-        return showMenu;
     }
 
     public String toast() {

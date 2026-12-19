@@ -1,10 +1,8 @@
 package com.sunsetbeach.service;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,15 +16,7 @@ public final class DateRangeUtil {
 
     public static final int MAX_RANGE_DAYS = 366;
 
-    private static final DateTimeFormatter ISO_INSTANT_MILLIS =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'");
-
     private DateRangeUtil() {
-    }
-
-    /** Matches Prisma DateTime's JSON serialization: always 3 fractional-second digits. */
-    public static String formatIsoInstant(LocalDateTime utc) {
-        return utc.format(ISO_INSTANT_MILLIS);
     }
 
     /** Inclusive list of calendar dates between {@code from} and {@code to}. */

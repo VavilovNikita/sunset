@@ -11,7 +11,6 @@ import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingChannel;
-import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.CloseOrderInput;
 import com.sunsetbeach.model.Order;
 import com.sunsetbeach.model.OrderCreateInput;

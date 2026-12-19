@@ -9,7 +9,7 @@ import java.nio.charset.Charset;
  * documents this app prints (kitchen/bar tickets, pre-bills, guest receipts, Z-reports) plus a
  * test page: init, code-page selection, bold, centering, and a paper cut. Not a general ESC/POS
  * library - no barcode/QR support because nothing here needs it. The guest receipt additionally
- * uses font selection, 2x magnification and a raster logo ({@link ReceiptRenderer}).
+ * uses font selection, 2x magnification and a raster logo ({@link PrintRenderer}).
  */
 public final class EscPosBuilder {
 

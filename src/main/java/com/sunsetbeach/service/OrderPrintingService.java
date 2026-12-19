@@ -24,7 +24,6 @@ import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -273,7 +272,7 @@ public class OrderPrintingService {
      * Shared by pre-bill and guest receipt - both are "items with prices + total", differing
      * only in the trailing block: nothing (pre-bill) vs. payment method / room-charge note
      * (receipt, when {@code payment} is non-null). What is on it and how it looks is the
-     * admin's {@code ReceiptSettings}; the layout itself is {@link ReceiptRenderer}'s.
+     * admin's {@code PrintLayout}; the layout itself is {@link PrintRenderer}'s.
      */
     private byte[] buildPriceListPayload(
             PrintRenderer.ReceiptKind kind,
