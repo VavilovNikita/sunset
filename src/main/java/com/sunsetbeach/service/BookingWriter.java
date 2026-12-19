@@ -1527,9 +1527,15 @@ public class BookingWriter {
         }
     }
 
+    private static String moveDateOutsideStay(List<BookingSegmentEntity> segments) {
+        LocalDate from = segments.stream().map(BookingSegmentEntity::getCheckIn).min(LocalDate::compareTo).orElseThrow();
+        LocalDate to = segments.stream().map(BookingSegmentEntity::getCheckOut).max(LocalDate::compareTo).orElseThrow();
+        return "The move date must be within the stay (" + DateText.date(from) + " to " + DateText.date(to) + ").";
+    }
+
     private RelocationPlan planRelocation(List<BookingSegmentEntity> segments, LocalDate effectiveDate, String newRoomId) {
         BookingSegmentEntity target = findSegmentContaining(segments, effectiveDate)
-                .orElseThrow(() -> new BadRequestException("effectiveDate must fall within this booking's stay"));
+                .orElseThrow(() -> new BadRequestException(moveDateOutsideStay(segments)));
         RoomEntity oldRoom = roomRepository.findById(target.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomEntity newRoom = roomRepository.findById(newRoomId).orElseThrow(() -> new NotFoundException("Room not found"));
         boolean sameType = oldRoom.getId().equals(newRoom.getId());
@@ -1785,7 +1791,7 @@ public class BookingWriter {
         }
         BigDecimal currentTotal = segments.stream().map(BookingSegmentEntity::getTotalPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (findSegmentContaining(segments, effectiveDate).isEmpty()) {
-            return new RelocationQuoteResult(currentTotal, 0, false, "effectiveDate must fall within this booking's stay", currentTotal,
+            return new RelocationQuoteResult(currentTotal, 0, false, moveDateOutsideStay(segments), currentTotal,
                     true, false, RelocationRateMode.KEEP_RATE, mayKeepRate, currentTotal, null);
         }
         RelocationPlan plan = planRelocation(segments, effectiveDate, newRoomId);

@@ -182,7 +182,7 @@ public class PrinterService {
         for (String id : distinctIds) {
             PrintJobEntity job = findVisibleOrThrow(id, callerRole);
             if (job.getStatus() != PrintJobStatus.FAILED) {
-                throw new ConflictException("Only a FAILED print job can be dismissed (" + id + " is " + job.getStatus().getValue() + ")");
+                throw new ConflictException("Only a failed print job can be dismissed (this one is " + job.getStatus().getValue().toLowerCase() + ")");
             }
             if (job.getDismissedAt() != null) {
                 throw new ConflictException("Print job " + id + " is already dismissed");
@@ -262,7 +262,7 @@ public class PrinterService {
     }
 
     private static ConflictException conflictFor(PrinterDepartment department) {
-        return new ConflictException("Another printer is already active for department " + department.getValue());
+        return new ConflictException("Another printer is already active for " + department.getValue().toLowerCase());
     }
 
     private byte[] buildTestPagePayload(PrinterCodepage codepage) {

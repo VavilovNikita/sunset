@@ -385,7 +385,7 @@ public class SpaAppointmentService {
         SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
         SpaAppointmentStatus newStatus = input.getStatus();
         if (newStatus == SpaAppointmentStatus.BOOKED) {
-            throw new BadRequestException("status must be COMPLETED, CANCELLED, or NO_SHOW");
+            throw new BadRequestException("An appointment can be marked completed, cancelled or no-show");
         }
         if (entity.getStatus() != SpaAppointmentStatus.BOOKED) {
             throw new BadRequestException("This appointment is already " + entity.getStatus().getValue().toLowerCase());
@@ -424,7 +424,7 @@ public class SpaAppointmentService {
     public SpaAppointment updateSchedule(String id, SpaAppointmentScheduleInput input, String actorUserId) {
         SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
         if (entity.getStatus() != SpaAppointmentStatus.BOOKED) {
-            throw new BadRequestException("This appointment is already " + entity.getStatus().getValue().toLowerCase() + " - only a BOOKED appointment can be rescheduled");
+            throw new BadRequestException("This appointment is already " + entity.getStatus().getValue().toLowerCase() + " - only a booked appointment can be rescheduled");
         }
         TableEntity table = tableRepository.findById(input.getTableId()).orElseThrow(() -> new NotFoundException("Table not found"));
         UserEntity therapist = userRepository.findById(input.getTherapistUserId()).orElseThrow(() -> new NotFoundException("Therapist not found"));
@@ -728,7 +728,7 @@ public class SpaAppointmentService {
         MenuItemEntity treatment =
                 menuItemRepository.findById(treatmentMenuItemId).orElseThrow(() -> new NotFoundException("Treatment not found"));
         if (treatment.getDepartment() != MenuDepartment.SPA || treatment.getDurationMinutes() == null) {
-            throw new BadRequestException("treatmentMenuItemId must reference a SPA-department item with a duration set");
+            throw new BadRequestException("A treatment must be a spa menu item with a duration set");
         }
         return treatment;
     }
@@ -752,7 +752,7 @@ public class SpaAppointmentService {
         }
         long minutesSinceOpening = Duration.between(openingTime, startTime).toMinutes();
         if (minutesSinceOpening % slotMinutes != 0) {
-            throw new BadRequestException("startTime must fall on a " + slotMinutes + "-minute slot boundary");
+            throw new BadRequestException("The start time must fall on a " + slotMinutes + "-minute slot boundary");
         }
         LocalTime endTime = startTime.plusMinutes(durationMinutes);
         if (!endTime.isAfter(startTime) || endTime.isAfter(closingTime)) {

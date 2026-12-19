@@ -195,10 +195,10 @@ public class BookingService {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         if (checkIn.isBefore(LocalDate.now(clock))) {
-            throw ValidationException.field("checkIn", "checkIn can't be in the past");
+            throw ValidationException.field("checkIn", "Check-in can't be in the past.");
         }
         BookingInputRules.requireReasonableLength(checkIn, checkOut);
 
@@ -286,7 +286,7 @@ public class BookingService {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         requireMayBackdate(checkIn, mayBackdate, "Only a manager can create a booking that starts in the past");
         BookingInputRules.requireReasonableLength(checkIn, checkOut);
@@ -350,9 +350,7 @@ public class BookingService {
                                 : ""));
         Booking dto = bookingMapper.toDto(saved, room, assignedUnit, guest, loadSegments(saved.getId()));
         int partySize = input.getAdults() + BookingInputRules.childrenOrZero(input.getChildren());
-        if (room.getCapacity() != null && partySize > room.getCapacity()) {
-            dto.warning(partySize + " guests in a room that sleeps " + room.getCapacity() + " - check an extra bed is arranged");
-        }
+        dto.warning(BookingInputRules.overCapacityWarning(partySize, room.getCapacity()));
         return dto;
     }
 
@@ -379,7 +377,7 @@ public class BookingService {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         BookingInputRules.requireReasonableLength(checkIn, checkOut);
         RoomEntity room = roomRepository.findById(input.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
@@ -401,7 +399,7 @@ public class BookingService {
         LocalDate checkIn = BookingInputRules.parseQuoteDate("checkIn", checkInValue);
         LocalDate checkOut = BookingInputRules.parseQuoteDate("checkOut", checkOutValue);
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         if (java.time.temporal.ChronoUnit.DAYS.between(checkIn, checkOut) > MAX_PUBLIC_QUOTE_NIGHTS) {
             throw ValidationException.field("checkOut", "a stay can be at most " + MAX_PUBLIC_QUOTE_NIGHTS + " nights");
@@ -568,7 +566,12 @@ public class BookingService {
         }
 
         Booking dto = bookingMapper.toDto(saved, room, findRoomUnit(saved.getRoomUnitId()), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
-        dto.setWarning(spaWarning);
+        // A party that grows above the room's capacity is accepted, as at creation - an extra bed is real.
+        String capacityWarning = input.getAdults() != null || input.getChildren() != null
+                ? BookingInputRules.overCapacityWarning(saved.getAdults() + saved.getChildren(), room.getCapacity())
+                : null;
+        dto.setWarning(spaWarning != null && capacityWarning != null ? capacityWarning + " " + spaWarning
+                : spaWarning != null ? spaWarning : capacityWarning);
         return dto;
     }
 
@@ -684,7 +687,7 @@ public class BookingService {
     @Transactional
     public Booking assignGuest(String bookingId, BookingGuestLinkInput input) {
         if (!input.getGuestId().isPresent()) {
-            throw ValidationException.field("guestId", "guestId is required (send null to unlink)");
+            throw ValidationException.field("guestId", "The guest card must be given (send null to unlink it)");
         }
         String guestId = input.getGuestId().get();
         // Locked: the save writes the whole row, so a stale copy would undo a concurrent status change.
@@ -952,7 +955,7 @@ public class BookingService {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
 
@@ -1042,7 +1045,7 @@ public class BookingService {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
         requireMayMoveArrival(
@@ -1559,7 +1562,7 @@ public class BookingService {
         BigDecimal outstanding = computeFolioBreakdown(bookingId).balanceDue();
         if (amount.compareTo(outstanding) > 0) {
             throw new ConflictException(
-                    "This would overpay the folio - ฿" + PriceFormat.asDecimalString(outstanding) + " is currently outstanding.");
+                    "This would overpay the folio - " + PriceFormat.baht(outstanding) + " is currently outstanding.");
         }
 
         FolioPaymentEntity saved = insertFolioPayment(booking, input, amount);
@@ -1610,15 +1613,15 @@ public class BookingService {
         BigDecimal owed = folioCalculator.breakdown(booking).asUnsettled().balanceDue();
         if (payment == null) {
             if (owed.signum() > 0) {
-                throw new ConflictException("฿" + PriceFormat.asDecimalString(owed)
+                throw new ConflictException(PriceFormat.baht(owed)
                         + " is still owed on this booking. Record a payment for that amount to mark it paid.");
             }
             return;
         }
         BigDecimal amount = BookingInputRules.parseFolioAmount(payment);
         if (owed.signum() > 0 && amount.compareTo(owed) != 0) {
-            throw new ConflictException("To mark this booking paid the payment must be exactly ฿" + PriceFormat.asDecimalString(owed)
-                    + ", what is still owed (not ฿" + PriceFormat.asDecimalString(amount) + ").");
+            throw new ConflictException("To mark this booking paid the payment must be exactly " + PriceFormat.baht(owed)
+                    + ", what is still owed (not " + PriceFormat.baht(amount) + ").");
         }
         if (owed.signum() == 0) {
             throw new ConflictException("Nothing is owed on this booking - mark it paid without a payment.");

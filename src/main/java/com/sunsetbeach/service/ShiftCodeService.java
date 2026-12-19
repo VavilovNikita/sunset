@@ -296,7 +296,7 @@ public class ShiftCodeService {
         try {
             return LocalDate.parse(value);
         } catch (java.time.format.DateTimeParseException e) {
-            throw new BadRequestException("effectiveFrom must be a date like 2026-10-03");
+            throw new BadRequestException("The start date must be a date like 2026-10-03");
         }
     }
 
@@ -429,14 +429,14 @@ public class ShiftCodeService {
         boolean isZeroInterval = start1 == null;
         switch (kind) {
             case SPLIT -> {
-                if (!isSplit) throw new BadRequestException("SPLIT needs two intervals - this code doesn't have two");
+                if (!isSplit) throw new BadRequestException("A split shift needs two intervals - this code doesn't have two");
             }
             case MORNING, EVENING -> {
-                if (!isSingleInterval) throw new BadRequestException(kind.getValue() + " needs exactly one interval");
+                if (!isSingleInterval) throw new BadRequestException("A " + kind.getValue().toLowerCase() + " shift needs exactly one interval");
             }
             case OPEN_SCHEDULE -> {
-                if (!isZeroInterval) throw new BadRequestException("OPEN_SCHEDULE needs no fixed interval");
-                if (!countsAsWorked) throw new BadRequestException("OPEN_SCHEDULE must count as worked");
+                if (!isZeroInterval) throw new BadRequestException("An open-schedule code needs no fixed interval");
+                if (!countsAsWorked) throw new BadRequestException("An open-schedule code must count as worked");
             }
             case ABSENCE -> {
                 if (!isZeroInterval) throw new BadRequestException("ABSENCE needs no fixed interval");

@@ -30,20 +30,20 @@ record BookingTrackerPeriod(YearMonth from, YearMonth to, YearMonth stayMonth) {
             from = season.from();
             to = season.to();
         } else if (fromMonth == null || toMonth == null) {
-            throw ValidationException.field(fromMonth == null ? "fromMonth" : "toMonth", "fromMonth and toMonth go together");
+            throw ValidationException.field(fromMonth == null ? "fromMonth" : "toMonth", "The first and the last month go together");
         } else {
             from = parseMonth("fromMonth", fromMonth);
             to = parseMonth("toMonth", toMonth);
         }
         if (to.isBefore(from)) {
-            throw ValidationException.field("toMonth", "must be on or after fromMonth");
+            throw ValidationException.field("toMonth", "The last month must not be before the first");
         }
         if (ChronoUnit.MONTHS.between(from, to) + 1 > MAX_MONTHS) {
-            throw ValidationException.field("toMonth", "at most " + MAX_MONTHS + " months");
+            throw ValidationException.field("toMonth", "At most " + MAX_MONTHS + " months");
         }
         YearMonth stay = stayMonth == null ? null : parseMonth("stayMonth", stayMonth);
         if (stay != null && (stay.isBefore(from) || stay.isAfter(to))) {
-            throw ValidationException.field("stayMonth", "must lie inside the range");
+            throw ValidationException.field("stayMonth", "The stay month must lie inside the range");
         }
         return new BookingTrackerPeriod(from, to, stay);
     }

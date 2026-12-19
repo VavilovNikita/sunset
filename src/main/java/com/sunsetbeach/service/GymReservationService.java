@@ -548,7 +548,7 @@ public class GymReservationService {
         try {
             return LocalTime.parse(text, HHMM);
         } catch (DateTimeParseException | NullPointerException e) {
-            throw new BadRequestException("startTime must be a time like 18:30");
+            throw new BadRequestException("The start time must be a time like 18:30");
         }
     }
 

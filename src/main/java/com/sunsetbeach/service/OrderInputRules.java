@@ -30,11 +30,11 @@ final class OrderInputRules {
             return null;
         }
         if (input.getMethod() != PaymentMethod.CASH) {
-            throw ValidationException.field("amountTendered", "only applies to a CASH payment");
+            throw ValidationException.field("amountTendered", "Cash tendered only applies to a cash payment");
         }
         BigDecimal tendered = MoneyText.parse("amountTendered", raw);
         if (tendered.compareTo(total) < 0) {
-            throw ValidationException.field("amountTendered", "is less than the order total (" + total + ")");
+            throw ValidationException.field("amountTendered", "The cash tendered is less than the order total (" + com.sunsetbeach.mapper.PriceFormat.baht(total) + ")");
         }
         return tendered;
     }

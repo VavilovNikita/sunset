@@ -214,8 +214,8 @@ public class ShiftService {
             BigDecimal expected = expectedCash(shift, totals.cash(), folioTotals(shift.getId()));
             BigDecimal difference = closingCounted.subtract(expected);
             if (difference.signum() != 0) {
-                throw ValidationException.field("notes", "The counted cash differs from the expected " + PriceFormat.asDecimalString(expected)
-                        + " by " + PriceFormat.asDecimalString(difference) + " - write a note saying why before closing the shift.");
+                throw ValidationException.field("notes", "The counted cash differs from the expected " + PriceFormat.baht(expected)
+                        + " by " + PriceFormat.baht(difference) + " - write a note saying why before closing the shift.");
             }
         }
         shift.setClosedByUserId(callerId);

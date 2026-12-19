@@ -49,8 +49,8 @@ public class GymHallSettingsService {
 
     /** The requested hours, checked (grid, order); the caller needs them to look for reservations they would leave outside. */
     public LocalTime[] validatedHours(GymHallSettings input) {
-        LocalTime open = parse("openTime", input.getOpenTime());
-        LocalTime close = parse("closeTime", input.getCloseTime());
+        LocalTime open = parse("opening time", input.getOpenTime());
+        LocalTime close = parse("closing time", input.getCloseTime());
         if (!open.isBefore(close)) {
             throw new BadRequestException("The gym must open before it closes");
         }
@@ -101,10 +101,10 @@ public class GymHallSettingsService {
         try {
             time = LocalTime.parse(value, HHMM);
         } catch (DateTimeParseException e) {
-            throw new BadRequestException(field + " must be a time like 06:00");
+            throw new BadRequestException("The " + field + " must be a time like 06:00");
         }
         if (time.getMinute() % STEP_MINUTES != 0) {
-            throw new BadRequestException(field + " must be on the " + STEP_MINUTES + "-minute grid (:00 or :30)");
+            throw new BadRequestException("The " + field + " must be on the " + STEP_MINUTES + "-minute grid (:00 or :30)");
         }
         return time;
     }

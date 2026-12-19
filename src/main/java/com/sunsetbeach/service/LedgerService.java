@@ -372,8 +372,8 @@ public class LedgerService {
         BigDecimal debits = sum(lines, Line::debit);
         BigDecimal credits = sum(lines, Line::credit);
         if (debits.compareTo(credits) != 0) {
-            throw ValidationException.field("lines", "Debits (" + PriceFormat.asDecimalString(debits) + ") must equal credits ("
-                    + PriceFormat.asDecimalString(credits) + ")");
+            throw ValidationException.field("lines", "Debits (" + PriceFormat.baht(debits) + ") must equal credits ("
+                    + PriceFormat.baht(credits) + ")");
         }
 
         JournalEntryEntity entry = post(entryDate, description, JournalSourceType.MANUAL, null, null, currentUserId(), lines);

@@ -619,7 +619,7 @@ public class OrderService {
         if (input.getMethod() == PaymentMethod.ROOM_CHARGE) {
             bookingId = input.getBookingId();
             if (bookingId == null || bookingId.isBlank()) {
-                throw ValidationException.field("bookingId", "required when method is ROOM_CHARGE");
+                throw ValidationException.field("bookingId", "A booking is required to charge to a room");
             }
             booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
             if (booking.getStatus() == BookingStatus.CANCELLED) {

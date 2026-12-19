@@ -71,10 +71,10 @@ public class TableService {
                 throw ValidationException.field("positionY", "positionX and positionY must both be set or both be null");
             }
             if (outOfRange(x)) {
-                throw ValidationException.field("positionX", "positionX must be between 0 and 1");
+                throw ValidationException.field("positionX", "The horizontal position must be between 0 and 1");
             }
             if (outOfRange(y)) {
-                throw ValidationException.field("positionY", "positionY must be between 0 and 1");
+                throw ValidationException.field("positionY", "The vertical position must be between 0 and 1");
             }
         }
 

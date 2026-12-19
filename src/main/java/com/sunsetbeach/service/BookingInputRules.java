@@ -31,6 +31,14 @@ final class BookingInputRules {
         }
     }
 
+    /** The sentence for a party above the room's capacity (accepted, never blocked - an extra bed is real); null when it fits. */
+    static String overCapacityWarning(int partySize, Integer capacity) {
+        if (capacity == null || partySize <= capacity) {
+            return null;
+        }
+        return partySize + " guests in a room that sleeps " + capacity + " - check an extra bed is arranged";
+    }
+
     /**
      * {@code children} is optional with a default of 0 in openapi.yaml, but an explicit JSON
      * {@code null} still arrives as null - it means the same thing as leaving it out.
@@ -41,7 +49,7 @@ final class BookingInputRules {
 
     static String requireRoomUnitIdPresent(JsonNullable<String> roomUnitId) {
         if (!roomUnitId.isPresent()) {
-            throw ValidationException.field("roomUnitId", "roomUnitId is required (send null to unassign)");
+            throw ValidationException.field("roomUnitId", "The room must be given (send null to remove it)");
         }
         return roomUnitId.get();
     }

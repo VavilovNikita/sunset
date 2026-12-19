@@ -209,7 +209,7 @@ public class MaintenanceTaskService {
         MaintenanceTaskEntity task = maintenanceTaskRepository.findByIdForUpdate(taskId).orElseThrow(() -> new NotFoundException("Task not found"));
         MaintenanceTaskStatus oldStatus = task.getStatus();
         if (!isForwardTransition(oldStatus, newStatus)) {
-            throw new ConflictException("Can't move a task from " + oldStatus.getValue() + " to " + newStatus.getValue());
+            throw new ConflictException("Can't move a task from " + oldStatus.getValue().toLowerCase().replace('_', ' ') + " to " + newStatus.getValue().toLowerCase().replace('_', ' '));
         }
 
         task.setStatus(newStatus);
@@ -223,7 +223,7 @@ public class MaintenanceTaskService {
                 AuditAction.MAINTENANCE_TASK_STATUS_CHANGED,
                 AuditEntityType.MAINTENANCE_TASK,
                 taskId,
-                "Task status changed from " + oldStatus.getValue() + " to " + newStatus.getValue());
+                "Task status changed from " + oldStatus.getValue().toLowerCase().replace('_', ' ') + " to " + newStatus.getValue().toLowerCase().replace('_', ' '));
 
         return toDtos(List.of(saved)).get(0);
     }

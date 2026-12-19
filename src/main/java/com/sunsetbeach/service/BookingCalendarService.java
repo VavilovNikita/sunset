@@ -87,7 +87,7 @@ public class BookingCalendarService {
     @Transactional(readOnly = true)
     public BookingCalendarResponse getCalendar(LocalDate from, LocalDate to) {
         if (!from.isBefore(to)) {
-            throw new BadRequestException("from must be before to");
+            throw new BadRequestException("The start date must be before the end date.");
         }
         long rangeDays = ChronoUnit.DAYS.between(from, to);
         if (rangeDays > MAX_CALENDAR_RANGE_DAYS) {

@@ -138,6 +138,32 @@ class BookingCreationLimitsTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void staff_growingThePartyAboveTheRoomOnAnExistingBooking_isAccepted_withTheSameWarning() {
+        RoomEntity room = room(2);
+        Booking booking = bookingService.createStaffBooking(staffInput(room, "2031-07-01", "2031-07-02", 2));
+        bookingIds.add(booking.getId());
+
+        Booking changed = bookingService.updateStatus(booking.getId(),
+                new com.sunsetbeach.model.BookingStatusInput(booking.getStatus()).adults(99));
+
+        assertThat(changed.getAdults()).isEqualTo(99);
+        assertThat(changed.getWarning()).isEqualTo("99 guests in a room that sleeps 2 - check an extra bed is arranged");
+        // A change that does not touch the party carries no warning of its own.
+        Booking later = bookingService.updateStatus(booking.getId(),
+                new com.sunsetbeach.model.BookingStatusInput(booking.getStatus()).notes("Late arrival"));
+        assertThat(later.getWarning()).isNull();
+    }
+
+    @Test
+    void staff_checkOutNotAfterCheckIn_saysItInWords() {
+        RoomEntity room = room(2);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> bookingService.createStaffBooking(staffInput(room, "2031-07-02", "2031-07-02", 1)))
+                .hasMessageContaining("Check-out must be after check-in.");
+    }
+
+    @Test
     void staff_partyThatFits_hasNoWarning() {
         RoomEntity room = room(2);
 

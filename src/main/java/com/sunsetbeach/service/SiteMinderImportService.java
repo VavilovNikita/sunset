@@ -257,7 +257,7 @@ public class SiteMinderImportService {
         }
         if (totalChanges) {
             if (hotelPrice) {
-                warnings.add("SiteMinder's total ฿" + r.totalPrice() + " differs from this booking's ฿" + current.getTotalPrice()
+                warnings.add("SiteMinder's total " + PriceFormat.baht(r.totalPrice()) + " differs from this booking's " + PriceFormat.baht(current.getTotalPrice())
                         + ", but the guest was moved here and the price changed with it (a new rate or a reprice), so it wasn't"
                         + " overwritten - adjust it by hand.");
             } else {
@@ -361,7 +361,7 @@ public class SiteMinderImportService {
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
-            throw ValidationException.field("checkOut", "checkIn must be before checkOut");
+            throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         if (input.getCurrency() != null && !input.getCurrency().trim().equalsIgnoreCase("THB")) {
             throw ValidationException.field("currency", "Only THB is supported - got \"" + input.getCurrency() + "\"");

@@ -204,7 +204,7 @@ public class NotificationChannelService {
     /** MANAGER+ pressed "Link Telegram" for an employee. */
     public NotificationLinkCode createLinkCode(String userId, NotificationChannel channel) {
         if (!telegram.isConfigured()) {
-            throw new ConflictException("Telegram is not configured on the server (no TELEGRAM_BOT_TOKEN)");
+            throw new ConflictException("Telegram is not configured on the server");
         }
         UserEntity user = requireUser(userId);
         if (!user.isActive()) {

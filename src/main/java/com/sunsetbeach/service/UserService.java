@@ -352,7 +352,7 @@ public class UserService {
     @Transactional
     public User updateFullName(String id, JsonNullable<String> fullName) {
         if (!fullName.isPresent()) {
-            throw new BadRequestException("fullName is required (send null to clear it)");
+            throw new BadRequestException("The full name must be given (send null to clear it)");
         }
         UserEntity entity = userRepository.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
         entity.setFullName(normalizeFullName(fullName.get()));
@@ -385,7 +385,7 @@ public class UserService {
     @Transactional
     public User updateEnrollmentNumber(String id, JsonNullable<Integer> enrollmentNumber) {
         if (!enrollmentNumber.isPresent()) {
-            throw new BadRequestException("enrollmentNumber is required (send null to clear it)");
+            throw new BadRequestException("The enrollment number must be given (send null to clear it)");
         }
         UserEntity entity = userRepository.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
         entity.setEnrollmentNumber(enrollmentNumber.get());
@@ -416,7 +416,7 @@ public class UserService {
     @Transactional
     public User updateStaffArea(String id, JsonNullable<StaffArea> staffArea) {
         if (!staffArea.isPresent()) {
-            throw new BadRequestException("staffArea is required (send null to clear it)");
+            throw new BadRequestException("The department must be given (send null to clear it)");
         }
         UserEntity entity = userRepository.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
         entity.setStaffArea(staffArea.get());

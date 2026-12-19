@@ -62,10 +62,10 @@ public class EmployeePatternService {
         if (defaultShiftCodeId != null) {
             ShiftCodeEntity shiftCode = shiftCodeRepository.findById(defaultShiftCodeId).orElseThrow(() -> new NotFoundException("Shift code not found"));
             if (shiftCode.getStaffArea() != input.getStaffArea()) {
-                throw new BadRequestException("defaultShiftCodeId belongs to a different staffArea");
+                throw new BadRequestException("The default shift code belongs to a different department");
             }
             if (!shiftCode.isActive()) {
-                throw new BadRequestException("defaultShiftCodeId is not an active shift code");
+                throw new BadRequestException("The default shift code is not an active one");
             }
         }
 

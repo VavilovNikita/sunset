@@ -9,11 +9,9 @@ import com.sunsetbeach.repository.UserRepository;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,7 +73,7 @@ public class EmailService {
                     + "<li>Guest: " + esc(booking.getGuestName()) + " (" + esc(booking.getGuestEmail()) + ", " + esc(booking.getGuestPhone()) + ")</li>"
                     + "<li>Check-in: " + booking.getCheckIn() + "</li>"
                     + "<li>Check-out: " + booking.getCheckOut() + "</li>"
-                    + "<li>Total: ฿" + formatThb(booking.getTotalPrice()) + "</li>"
+                    + "<li>Total: " + com.sunsetbeach.mapper.PriceFormat.baht(booking.getTotalPrice()) + "</li>"
                     + "</ul>"
                     + "<p><a href=\"" + siteUrl + "/admin/bookings/" + booking.getId() + "\">View in admin</a></p>";
 
@@ -381,12 +379,6 @@ public class EmailService {
                 .body(new ResendEmailRequest(from, to, subject, html))
                 .retrieve()
                 .toBodilessEntity();
-    }
-
-    private static String formatThb(BigDecimal totalPrice) {
-        NumberFormat format = NumberFormat.getNumberInstance(Locale.US);
-        format.setMaximumFractionDigits(3);
-        return format.format(totalPrice.doubleValue());
     }
 
     private record ResendEmailRequest(String from, List<String> to, String subject, String html) {

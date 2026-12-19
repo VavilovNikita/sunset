@@ -200,10 +200,10 @@ public class RoomUnitService {
             // re-checking here means the rule holds regardless of caller, not just the generated
             // controller wiring.
             if (outOfRange(x)) {
-                throw ValidationException.field("positionX", "positionX must be between 0 and 1");
+                throw ValidationException.field("positionX", "The horizontal position must be between 0 and 1");
             }
             if (outOfRange(y)) {
-                throw ValidationException.field("positionY", "positionY must be between 0 and 1");
+                throw ValidationException.field("positionY", "The vertical position must be between 0 and 1");
             }
         }
 
@@ -332,7 +332,7 @@ public class RoomUnitService {
         LocalDate fromDate = LocalDate.parse(input.getFromDate());
         LocalDate toDate = LocalDate.parse(input.getToDate());
         if (fromDate.isAfter(toDate)) {
-            throw ValidationException.field("toDate", "fromDate must be on or before toDate");
+            throw ValidationException.field("toDate", "The first day must not be after the last day");
         }
 
         RoomUnitBlockEntity entity = new RoomUnitBlockEntity();

@@ -113,7 +113,7 @@ public class LightingService {
     public LightingDevice setState(String id, LightingStateInput input) {
         guard.requireConfigured();
         if (input.getIsOn() == null && input.getBrightness() == null && input.getPresetId() == null) {
-            throw ValidationException.field("isOn", "Specify at least one of isOn, brightness and presetId");
+            throw ValidationException.field("isOn", "Specify at least one of: on/off, brightness, preset");
         }
         LightingDeviceEntity device = devices.findById(id).orElseThrow(() -> new NotFoundException("Controller not found"));
         if (!device.isActive()) {

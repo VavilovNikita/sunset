@@ -254,7 +254,7 @@ public class AuditLogService {
             Integer page,
             Integer pageSize) {
         if (entityId != null && entityType == null) {
-            throw ValidationException.field("entityId", "entityId requires entityType");
+            throw ValidationException.field("entityId", "Choose a record type to look up one record.");
         }
 
         LocalDate fromDate = from != null ? LocalDate.parse(from) : null;

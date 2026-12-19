@@ -382,7 +382,8 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         assertThatCode(() -> bookingService.recordFolioPayment(
                         booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1500.01")))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("overpay");
+                .hasMessageContaining("overpay")
+                .hasMessageContaining("฿1,500 is currently outstanding");
 
         // Rejected write must not have recorded anything.
         assertThat(bookingService.listFolioPayments(booking.getId())).isEmpty();
