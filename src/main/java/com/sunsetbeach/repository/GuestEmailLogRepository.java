@@ -21,6 +21,8 @@ public interface GuestEmailLogRepository extends JpaRepository<GuestEmailLogEnti
 
     List<GuestEmailLogEntity> findByGuestIdOrderBySentAtDesc(String guestId);
 
+    boolean existsByGuestIdAndBookingIdAndType(String guestId, String bookingId, LifecycleEmailType type);
+
     /**
      * Bookings checking in on {@code checkIn}, not cancelled, with no {@code type} email logged for
      * them yet. {@code excludedOccupancy} lets post-stay leave out a no-show; pass a value that can't

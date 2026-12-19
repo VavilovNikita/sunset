@@ -35,13 +35,14 @@ import org.springframework.stereotype.Service;
  * <p><b>Idempotency is the {@code GuestEmailLog} table</b> - the role {@code expiryReminderSent}
  * plays for {@link BookingExpiryService}, as a log because one guest can legitimately get several
  * of these over time. The candidate queries exclude anything already logged, so running the sweep
- * twice in a day sends nothing the second time. A row is written only after {@link EmailService}
- * reports the email actually went out. A failed win-back is picked up again by the next day's
+ * twice in a day sends nothing the second time. The row is written <em>before</em> the send and
+ * removed again if {@link EmailService} reports failure, so a failed log write can never cause a
+ * second copy (at most once), and a row that remains means the email went out. A failed win-back is picked up again by the next day's
  * sweep; a failed pre-arrival/post-stay is not, since "exactly N days" no longer matches the next
  * day - same no-retry, best-effort contract as the rest of {@link EmailService}.
  *
  * <p><b>Not {@code @Transactional}</b>, deliberately: each log row commits on its own, right after
- * its own send. One transaction around the whole sweep would roll back every earlier row if a
+ * its own write. One transaction around the whole sweep would roll back every earlier row if a
  * later one failed, while those emails had already gone out - and the next run would send them
  * again.
  *
@@ -138,23 +139,43 @@ public class LifecycleEmailService {
         return new SweepResult(preArrival, postStay, winBack);
     }
 
-    /** One candidate's failure is logged and skipped - it never stops the rest of the sweep. */
+    /**
+     * At most once: the log row is written first (its own short transaction), then the email is sent,
+     * and the row is removed again if the send reports failure or throws. A crash between the insert
+     * and the send therefore costs one email that was not sent, never a second copy; a failed send
+     * leaves no row, so the guest card's history still means "emails that went out" and the next sweep
+     * tries again. One candidate's failure is logged and skipped - it never stops the rest of the sweep.
+     */
     private boolean sendAndLog(String guestId, String bookingId, LifecycleEmailType type, String subject, BooleanSupplier send) {
+        GuestEmailLogEntity entry;
         try {
-            if (!send.getAsBoolean()) {
+            if (bookingId != null && guestEmailLogRepository.existsByGuestIdAndBookingIdAndType(guestId, bookingId, type)) {
                 return false;
             }
-            GuestEmailLogEntity entry = new GuestEmailLogEntity();
+            entry = new GuestEmailLogEntity();
             entry.setGuestId(guestId);
             entry.setBookingId(bookingId);
             entry.setType(type);
             entry.setSubject(subject);
             entry.setSentAt(LocalDateTime.now(clock));
-            guestEmailLogRepository.save(entry);
-            return true;
+            entry = guestEmailLogRepository.saveAndFlush(entry);
         } catch (Exception e) {
-            log.error("Lifecycle email {} for guest {} (booking {}) failed:", type, guestId, bookingId, e);
+            log.error("Lifecycle email {} for guest {} (booking {}) not sent - could not record it first:", type, guestId, bookingId, e);
             return false;
         }
+        boolean sent = false;
+        try {
+            sent = send.getAsBoolean();
+        } catch (Exception e) {
+            log.error("Lifecycle email {} for guest {} (booking {}) failed:", type, guestId, bookingId, e);
+        }
+        if (!sent) {
+            try {
+                guestEmailLogRepository.deleteById(entry.getId());
+            } catch (Exception e) {
+                log.error("Lifecycle email {} for guest {} (booking {}) was not sent but its log row could not be removed:", type, guestId, bookingId, e);
+            }
+        }
+        return sent;
     }
 }

@@ -308,6 +308,66 @@ class LifecycleEmailServiceTests extends AbstractIntegrationTest {
         verify(emailService, times(1)).sendWinBackEmail(eq(nudgedLongAgo.email()), any(), any());
     }
 
+    // --- at most once: the row is written before the send ---
+
+    @Test
+    void aSendThatReportsFailure_leavesNoRow_andTheNextSweepTriesAgain() {
+        Fixture f = eligibleGuest();
+        departedYesterday(f);
+        when(emailService.sendPostStayEmail(any(), any(), any(), any(), any(), any(), any())).thenReturn(false);
+
+        lifecycleEmailService.sweep();
+
+        assertThat(logFor(f)).isEmpty();
+
+        when(emailService.sendPostStayEmail(any(), any(), any(), any(), any(), any(), any())).thenReturn(true);
+        lifecycleEmailService.sweep();
+
+        verify(emailService, times(2)).sendPostStayEmail(eq(f.email()), any(), any(), any(), any(), any(), any());
+        assertThat(logFor(f)).extracting(GuestEmailLogEntity::getType).containsExactly(LifecycleEmailType.POST_STAY);
+    }
+
+    @Test
+    void aSendThatThrows_leavesNoRow() {
+        Fixture f = eligibleGuest();
+        departedYesterday(f);
+        when(emailService.sendPostStayEmail(any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("boom"));
+
+        lifecycleEmailService.sweep();
+
+        assertThat(logFor(f)).isEmpty();
+    }
+
+    @Test
+    void theRowIsThereWhenTheSendHappens() {
+        Fixture f = eligibleGuest();
+        departedYesterday(f);
+        when(emailService.sendPostStayEmail(any(), any(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            assertThat(logFor(f)).hasSize(1);
+            return true;
+        });
+
+        lifecycleEmailService.sweep();
+
+        assertThat(logFor(f)).hasSize(1);
+    }
+
+    @Test
+    void ifTheRowCannotBeWritten_nothingIsSent() {
+        // Only post-stay runs: the failed insert aborts this test's own (shared) transaction, so no later query may follow.
+        configure(false, 3, true, 1, null, false, 12);
+        Fixture f = eligibleGuest();
+        departedYesterday(f);
+        entityManager.flush();
+        // The failure is the database's: a trigger refusing every insert into the log (rolled back with this test).
+        entityManager.createNativeQuery("CREATE FUNCTION sunset_test_refuse_email_log() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$ LANGUAGE plpgsql").executeUpdate();
+        entityManager.createNativeQuery("CREATE TRIGGER sunset_test_refuse_email_log BEFORE INSERT ON \"GuestEmailLog\" FOR EACH ROW EXECUTE FUNCTION sunset_test_refuse_email_log()").executeUpdate();
+
+        lifecycleEmailService.sweep();
+
+        verify(emailService, never()).sendPostStayEmail(any(), any(), any(), any(), any(), any(), any());
+    }
+
     // --- audience ---
 
     @Test

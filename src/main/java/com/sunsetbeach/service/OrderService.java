@@ -70,7 +70,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OrderService {
@@ -105,6 +110,7 @@ public class OrderService {
     private final long spaOrderLinkGraceMinutes;
     private final SecureRandom guestAccessTokenRandom = new SecureRandom();
     private final Clock clock;
+    private final TransactionTemplate linkTx;
 
     public OrderService(
             OrderRepository orderRepository,
@@ -124,8 +130,11 @@ public class OrderService {
             AuditLogService auditLogService,
             LedgerService ledgerService,
             @Value("${app.spa.order-link-grace-minutes}") long spaOrderLinkGraceMinutes,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.clock = clock;
+        this.linkTx = new TransactionTemplate(transactionManager);
+        this.linkTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.orderItemVoidRepository = orderItemVoidRepository;
@@ -270,6 +279,32 @@ public class OrderService {
         }
         // createdAt is stored UTC; appointments are scheduled in hotel time.
         applyLink(resolveByTable(tableId, TimestampFormat.inHotelZone(order.getCreatedAt(), clock)), order.getId());
+    }
+
+    private void linkSpaAppointmentAfterCommit(String orderId, String bookingId) {
+        Runnable link = () -> {
+            try {
+                linkTx.executeWithoutResult(status -> {
+                    OrderEntity order = orderRepository.findById(orderId).orElse(null);
+                    if (order == null) {
+                        return;
+                    }
+                    autoLinkSpaAppointmentByBooking(order, orderItemRepository.findByOrderId(orderId), bookingId);
+                });
+            } catch (RuntimeException e) {
+                log.error("Spa appointment auto-link failed for order {} - the order is closed and paid, the appointment is simply not linked", orderId, e);
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    link.run();
+                }
+            });
+        } else {
+            link.run();
+        }
     }
 
     /**
@@ -631,16 +666,16 @@ public class OrderService {
         ledgerService.postPosOrderClose(saved, items, input.getMethod(), cashierUserId);
         orderPrintingService.printGuestReceipt(saved, items, payment, booking);
 
-        // Best-effort, same fail-open contract as printing/audit above and below - closing an
-        // order is a money operation, this is inference sitting next to it, and a resolution
-        // failure must never affect the close itself. See #autoLinkSpaAppointmentByBooking's own
-        // javadoc for why this is the one moment this axis can run at all.
+        // Linking only says which order bills a treatment; the money is the order itself, so it must
+        // never break a close. It writes to the database, and a failed write inside this transaction
+        // would abort it in PostgreSQL however well the exception is caught - so it runs after the
+        // close has committed, in a transaction of its own (REQUIRES_NEW: a plain REQUIRED one would
+        // join the committed transaction and silently commit nothing). The close's order lock is
+        // released by then, so the two cannot wait on each other. "At close" is still the moment this
+        // axis can run: the booking is known only from the close's own body, and it is passed in.
+        // See #autoLinkSpaAppointmentByBooking's own javadoc.
         if (booking != null) {
-            try {
-                autoLinkSpaAppointmentByBooking(saved, items, booking.getId());
-            } catch (Exception e) {
-                log.error("autoLinkSpaAppointmentByBooking failed for order {}", saved.getId(), e);
-            }
+            linkSpaAppointmentAfterCommit(saved.getId(), booking.getId());
         }
 
         auditLogService.record(

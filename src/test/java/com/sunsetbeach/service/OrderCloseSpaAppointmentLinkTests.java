@@ -116,6 +116,9 @@ class OrderCloseSpaAppointmentLinkTests extends AbstractIntegrationTest {
     private PaymentRepository paymentRepository;
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @Autowired
     private ShiftRepository shiftRepository;
 
     @Autowired
@@ -342,6 +345,42 @@ class OrderCloseSpaAppointmentLinkTests extends AbstractIntegrationTest {
 
         assertThat(closed.getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(orderIdOf(appointment)).isEqualTo(order.getId());
+    }
+
+    /**
+     * Linking never breaks a close: the database refuses the link's write (a trigger on the appointment),
+     * and the order is still PAID with its payment and ledger entry - the appointment is simply not linked.
+     * The link runs after the close committed, in a transaction of its own, so the failure cannot abort the close's.
+     */
+    @Test
+    void closeRoomCharge_whenTheLinkWriteFailsInTheDatabase_theCloseIsStillCompleteAndPaid() {
+        MenuItemEntity treatment = createTreatment();
+        UserEntity therapist = createTherapist();
+        Booking booking = createBooking(LocalDate.now().plusDays(300));
+        SpaAppointmentEntity appointment = persistAppointment(createSpaTable(), booking, treatment, therapist, LocalTime.of(14, 0), 60);
+        openShift();
+        Order order = openOrder(null);
+        bill(order.getId(), treatment);
+
+        jdbcTemplate.execute("CREATE FUNCTION sunset_test_refuse_spa_link() RETURNS trigger AS $$ BEGIN "
+                + "IF NEW.\"orderId\" IS DISTINCT FROM OLD.\"orderId\" THEN RAISE EXCEPTION 'link refused'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql");
+        jdbcTemplate.execute("CREATE TRIGGER sunset_test_refuse_spa_link BEFORE UPDATE ON \"SpaAppointment\" "
+                + "FOR EACH ROW EXECUTE FUNCTION sunset_test_refuse_spa_link()");
+        Order closed;
+        try {
+            closed = closeRoomCharge(order.getId(), booking.getId());
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER sunset_test_refuse_spa_link ON \"SpaAppointment\"");
+            jdbcTemplate.execute("DROP FUNCTION sunset_test_refuse_spa_link()");
+        }
+
+        assertThat(closed.getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+        assertThat(paymentRepository.findByOrderId(order.getId())).isPresent();
+        Integer ledgerEntries = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM \"JournalEntry\" WHERE \"sourceId\" = ?", Integer.class, order.getId());
+        assertThat(ledgerEntries).isEqualTo(1);
+        assertThat(orderIdOf(appointment)).isNull();
     }
 
     /** The same ticket, but with only food on it - never a treatment, so it must not link even though the booking's appointment is unambiguous. */
