@@ -68,7 +68,7 @@ Undoing a relocation restores the preserved original rates. It is not a new agre
 
 ## SiteMinder import
 
-One-way, SiteMinder → us: our own polling script (not in this repo) scrapes SiteMinder's reservation screens and posts each reservation to `POST /integrations/siteminder/reservations`. `SiteMinderImportService` decides whether that's a create, an update, a cancel, or nothing. Nothing is ever pushed back.
+One-way, SiteMinder → us: our own polling script (`tools/siteminder-agent/`) scrapes SiteMinder's reservation screens and posts each reservation to `POST /integrations/siteminder/reservations`. `SiteMinderImportService` decides whether that's a create, an update, a cancel, or nothing. Nothing is ever pushed back.
 
 - **Idempotency key:** `Booking.source = SITEMINDER` plus `Booking.externalReference` (SiteMinder's own reference), unique together (V123). There's no separate `externalSource` column, because `source` already says how a booking got in.
 - **It reuses the staff paths and doesn't write around them.** A date change goes through `BookingService#updateSchedule`; a party-size change and a cancellation go through `BookingService#updateStatus`. So a SiteMinder cancellation releases the room, reverses a `PAID` booking's ledger settlement, and is counted by the manager report, exactly like a staff one. Creation is `BookingWriter#insertExternal`, which runs the same availability check. No availability means 409; an overbooking is resolved by a person.
