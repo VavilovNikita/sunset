@@ -8,6 +8,7 @@ import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.JobFunction;
+import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.model.Table;
 import com.sunsetbeach.model.Zone;
 import java.time.LocalDate;
@@ -54,6 +55,28 @@ final class SpaBookingRules {
      * stay (and a shortened stay cancels the ones that fall outside it), so the stay is extended
      * first.
      */
+    /** A booking in the wrong state for any day: cancelled, checked out, no-show (the 409s of {@link #requireServable}). */
+    static boolean neverServable(BookingEntity booking) {
+        return booking.getStatus() == BookingStatus.CANCELLED
+                || booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT
+                || booking.getOccupancyStatus() == OccupancyStatus.NO_SHOW;
+    }
+
+    /** True when {@code date} is not a day of the stay (both ends included) - the one date rule, shared by the 400 and the list. */
+    private static boolean outsideStay(BookingEntity booking, LocalDate date) {
+        return date.isBefore(booking.getCheckIn()) || date.isAfter(booking.getCheckOut());
+    }
+
+    /** Short reason for the booking form's list, or null when the booking can be booked on {@code date}. */
+    static String stayProblem(BookingEntity booking, LocalDate date) {
+        if (!outsideStay(booking, date)) {
+            return null;
+        }
+        return date.isAfter(booking.getCheckOut())
+                ? "Stay ended " + DateText.date(booking.getCheckOut()) + " - extend the stay first"
+                : "Stay starts " + DateText.date(booking.getCheckIn()) + " - change the arrival first";
+    }
+
     static void requireServable(BookingEntity booking, LocalDate date) {
         if (booking.getStatus() == BookingStatus.CANCELLED) {
             throw new ConflictException(booking.getGuestName() + "'s booking is cancelled, so no treatment can be booked for it.");
@@ -62,7 +85,7 @@ final class SpaBookingRules {
             case CHECKED_OUT -> throw new ConflictException(booking.getGuestName() + " has already checked out, so no treatment can be booked for this booking.");
             case NO_SHOW -> throw new ConflictException(booking.getGuestName() + " was marked as a no-show, so no treatment can be booked for this booking.");
             case CHECKED_IN, EXPECTED -> {
-                if (date.isBefore(booking.getCheckIn()) || date.isAfter(booking.getCheckOut())) {
+                if (outsideStay(booking, date)) {
                     throw new BadRequestException(booking.getGuestName() + "'s stay is " + DateText.date(booking.getCheckIn()) + " to " + DateText.date(booking.getCheckOut())
                             + ", which doesn't include " + DateText.date(date) + " - pick a date within the stay.");
                 }

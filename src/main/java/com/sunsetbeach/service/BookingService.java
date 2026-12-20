@@ -498,9 +498,10 @@ public class BookingService {
         // A guest who is not coming must not keep a therapist and a spa table: same transaction, so
         // a cancellation never commits with the treatments still booked. Paid spa is left alone and
         // comes back as the response's warning.
-        String spaWarning = oldStatus != BookingStatus.CANCELLED && saved.getStatus() == BookingStatus.CANCELLED
+        SpaBookingCancellationService.Outcome spaOutcome = oldStatus != BookingStatus.CANCELLED && saved.getStatus() == BookingStatus.CANCELLED
                 ? spaBookingCancellation.onBookingCancelled(saved)
                 : null;
+        String spaWarning = spaOutcome != null ? spaOutcome.warning() : null;
         // Same for the gym: a booking that is not coming releases its gym reservations in the same transaction.
         if (oldStatus != BookingStatus.CANCELLED && saved.getStatus() == BookingStatus.CANCELLED) {
             gymReservations.onBookingEnded(saved, "Booking cancelled");
@@ -544,6 +545,9 @@ public class BookingService {
             if (notesChanged) {
                 changes.add(saved.getNotes() == null ? "notes removed" : oldNotes == null ? "notes added" : "notes changed");
             }
+            if (spaOutcome != null && spaOutcome.history() != null) {
+                changes.add(spaOutcome.history());
+            }
             String summary = String.join("; ", changes);
             String reason = statusChanged ? BookingStatusRules.cancellationReason(input, saved.getStatus()) : null;
             auditLogService.record(
@@ -578,6 +582,23 @@ public class BookingService {
     @Transactional(readOnly = true)
     public List<Booking> list(String from, String to, BookingStatus status, String guestName) {
         return toDtos(bookingRepository.findAll(buildSpecification(from, to, status, guestName, overstayRule.today())));
+    }
+
+    /**
+     * {@code GET /bookings?spaDate=} - the spa booking form's guests: the same list, without the bookings the spa can
+     * never serve (cancelled, checked out, no-show), and a {@code spaUnavailableReason} on one whose stay does not
+     * include {@code spaDate}. {@link SpaBookingRules} decides both; nothing here repeats it.
+     */
+    @Transactional(readOnly = true)
+    public List<Booking> listForSpa(String from, String to, BookingStatus status, String guestName, String spaDate) {
+        LocalDate date = LocalDate.parse(spaDate);
+        List<BookingEntity> entities = bookingRepository.findAll(buildSpecification(from, to, status, guestName, overstayRule.today()));
+        List<BookingEntity> servable = entities.stream().filter(b -> !SpaBookingRules.neverServable(b)).toList();
+        List<Booking> dtos = toDtos(servable);
+        for (int i = 0; i < servable.size(); i++) {
+            dtos.get(i).setSpaUnavailableReason(SpaBookingRules.stayProblem(servable.get(i), date));
+        }
+        return dtos;
     }
 
     /**

@@ -690,7 +690,7 @@ public class OrderService {
                     AuditAction.ROOM_CHARGE_POSTED,
                     AuditEntityType.BOOKING,
                     booking.getId(),
-                    "Room charge of " + PriceFormat.baht(saved.getTotal()) + " posted to " + booking.getGuestName() + "'s folio from order " + saved.getId());
+                    "Room charge of " + PriceFormat.baht(saved.getTotal()) + " posted to " + booking.getGuestName() + "'s folio from order #" + saved.getNumber());
         }
 
         return toDto(saved, items);

@@ -2282,6 +2282,17 @@ paths:
             room" picker search by typing instead of scrolling a long list of same-day bookings.
             Not available on `GET /bookings/export` (that stays a bulk date-range report, not a
             guest lookup tool).
+        - name: spaDate
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: >
+            The day a treatment is being booked for - the spa booking form's list. Leaves out the
+            bookings the spa can never serve (cancelled, checked out, no-show) and sets
+            `spaUnavailableReason` on one whose stay does not include that day (`SpaBookingRules#requireServable`
+            is the rule; this is its answer, so a client never compares dates itself).
       responses:
         "200":
           description: Matching bookings, ordered by `checkIn` ascending.
@@ -16889,6 +16900,13 @@ components:
             (`EXPECTED` or `NO_SHOW`, not cancelled) and the hotel date is past `checkOut`. The text is
             `POST /bookings/{id}/check-in`'s 409, ready to show in place of the button; changing the dates clears it.
             Absent otherwise.
+        spaUnavailableReason:
+          type: string
+          description: >
+            Only on `GET /bookings?spaDate=...`, for a booking that is still servable but whose stay does not
+            include that day (a guest who stayed on past check-out, or a date before arrival): a short sentence
+            in words, e.g. "Stay ends 11 Dec - extend the stay first". The spa refuses such a booking until the
+            stay is changed. Absent when the booking can be booked for that day, and everywhere else.
         roomOccupant:
           allOf:
             - $ref: "#/components/schemas/TodayBoardRoomOccupant"

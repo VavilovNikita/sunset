@@ -64,13 +64,25 @@ public class SpaBookingCancellationService {
         this.auditLogService = auditLogService;
     }
 
-    /** The clean-up for a booking that was just cancelled; returns {@link #paidLeftBehind}'s text, or null. */
+    /**
+     * What the clean-up of a cancelled booking did: {@code warning} is {@link #paidLeftBehind}'s text
+     * (or null), {@code history} a sentence for the booking's own history naming the appointments
+     * that were cancelled with it (or null when there were none).
+     */
+    public record Outcome(String warning, String history) {}
+
+    /** The clean-up for a booking that was just cancelled. */
     @Transactional
-    public String onBookingCancelled(BookingEntity booking) {
+    public Outcome onBookingCancelled(BookingEntity booking) {
+        List<String> cancelled = new ArrayList<>();
         for (SpaAppointmentEntity appointment : spaAppointmentRepository.findByBookingId(booking.getId())) {
-            cancelBooked(appointment, "Spa appointment " + appointment.getId() + " marked cancelled - " + booking.getGuestName() + "'s booking was cancelled");
+            if (cancelBooked(appointment, "Spa appointment " + appointment.getId() + " marked cancelled - " + booking.getGuestName() + "'s booking was cancelled")) {
+                cancelled.add(DateText.date(appointment.getDate()) + " at " + appointment.getStartTime().toString().substring(0, 5));
+            }
         }
-        return paidLeftBehind(booking.getId());
+        String history = cancelled.isEmpty() ? null
+                : "spa " + (cancelled.size() == 1 ? "appointment" : "appointments") + " cancelled with the booking: " + String.join(", ", cancelled);
+        return new Outcome(paidLeftBehind(booking.getId()), history);
     }
 
     /**

@@ -373,7 +373,7 @@ public class RoomUnitService {
         }
         StringBuilder warning = new StringBuilder();
         if (!affectedBookings.isEmpty()) {
-            warning.append("This room has ").append(affectedBookings.size()).append(" booking(s) during the blocked range");
+            warning.append("This room has ").append(affectedBookings.size()).append(affectedBookings.size() == 1 ? " booking" : " bookings").append(" during the blocked range");
         }
         if (!affectedUnassignedBookings.isEmpty()) {
             if (!warning.isEmpty()) {
@@ -381,7 +381,8 @@ public class RoomUnitService {
             }
             warning
                     .append(affectedUnassignedBookings.size())
-                    .append(" unassigned booking(s) of this room type overlap it too - one fewer unit may not be enough for them");
+                    .append(affectedUnassignedBookings.size() == 1 ? " unassigned booking of this room type overlaps" : " unassigned bookings of this room type overlap")
+                    .append(" it too - one fewer unit may not be enough for them");
         }
         warning.append(" - the block does not cancel or move any of them.");
         return warning.toString();

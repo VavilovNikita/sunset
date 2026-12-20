@@ -131,6 +131,8 @@ public class Booking {
 
   private String checkInClosedReason;
 
+  private String spaUnavailableReason;
+
   private TodayBoardRoomOccupant roomOccupant;
 
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
@@ -987,6 +989,25 @@ public class Booking {
     this.checkInClosedReason = checkInClosedReason;
   }
 
+  public Booking spaUnavailableReason(String spaUnavailableReason) {
+    this.spaUnavailableReason = spaUnavailableReason;
+    return this;
+  }
+
+  /**
+   * Only on `GET /bookings?spaDate=...`, for a booking that is still servable but whose stay does not include that day (a guest who stayed on past check-out, or a date before arrival): a short sentence in words, e.g. \"Stay ends 11 Dec - extend the stay first\". The spa refuses such a booking until the stay is changed. Absent when the booking can be booked for that day, and everywhere else. 
+   * @return spaUnavailableReason
+   */
+  
+  @JsonProperty("spaUnavailableReason")
+  public String getSpaUnavailableReason() {
+    return spaUnavailableReason;
+  }
+
+  public void setSpaUnavailableReason(String spaUnavailableReason) {
+    this.spaUnavailableReason = spaUnavailableReason;
+  }
+
   public Booking roomOccupant(TodayBoardRoomOccupant roomOccupant) {
     this.roomOccupant = roomOccupant;
     return this;
@@ -1133,6 +1154,7 @@ public class Booking {
         Objects.equals(this.pendingRoomMove, booking.pendingRoomMove) &&
         Objects.equals(this.roomStillHeld, booking.roomStillHeld) &&
         Objects.equals(this.checkInClosedReason, booking.checkInClosedReason) &&
+        Objects.equals(this.spaUnavailableReason, booking.spaUnavailableReason) &&
         Objects.equals(this.roomOccupant, booking.roomOccupant) &&
         Objects.equals(this.createdAt, booking.createdAt) &&
         Objects.equals(this.updatedAt, booking.updatedAt) &&
@@ -1146,7 +1168,7 @@ public class Booking {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomId, room, roomUnitId, roomUnit, guestName, guestEmail, guestPhone, guestId, guest, checkIn, checkOut, totalPrice, earlyDepartureFee, balanceDue, owes, status, channel, purpose, adults, children, paymentNote, hashCodeNullable(notes), occupancyStatus, stayStatus, settlement, creditBalance, checkedInAt, checkedOutAt, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(bookedAt), externalReference, externalChannel, cancellationReason, segments, currentSegmentId, checkInRoomNeeded, roomSegmentId, pendingRoomMove, roomStillHeld, checkInClosedReason, roomOccupant, createdAt, updatedAt, warning, roomMoveNote);
+    return Objects.hash(id, roomId, room, roomUnitId, roomUnit, guestName, guestEmail, guestPhone, guestId, guest, checkIn, checkOut, totalPrice, earlyDepartureFee, balanceDue, owes, status, channel, purpose, adults, children, paymentNote, hashCodeNullable(notes), occupancyStatus, stayStatus, settlement, creditBalance, checkedInAt, checkedOutAt, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(bookedAt), externalReference, externalChannel, cancellationReason, segments, currentSegmentId, checkInRoomNeeded, roomSegmentId, pendingRoomMove, roomStillHeld, checkInClosedReason, spaUnavailableReason, roomOccupant, createdAt, updatedAt, warning, roomMoveNote);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -1202,6 +1224,7 @@ public class Booking {
     sb.append("    pendingRoomMove: ").append(toIndentedString(pendingRoomMove)).append("\n");
     sb.append("    roomStillHeld: ").append(toIndentedString(roomStillHeld)).append("\n");
     sb.append("    checkInClosedReason: ").append(toIndentedString(checkInClosedReason)).append("\n");
+    sb.append("    spaUnavailableReason: ").append(toIndentedString(spaUnavailableReason)).append("\n");
     sb.append("    roomOccupant: ").append(toIndentedString(roomOccupant)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");

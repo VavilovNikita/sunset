@@ -257,9 +257,11 @@ public class BookingOccupancyService {
         int gymCancelled = gymReservations.onBookingEnded(saved, "Guest checked out");
 
         String roomLabel = null;
+        boolean alreadyDirty = false;
         if (currentRoomUnitId != null) {
             RoomUnitEntity unit =
                     roomUnitRepository.findById(currentRoomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
+            alreadyDirty = unit.getHousekeepingStatus() == HousekeepingStatus.DIRTY;
             unit.setHousekeepingStatus(HousekeepingStatus.DIRTY);
             roomUnitRepository.saveAndFlush(unit);
             roomLabel = unit.getLabel();
@@ -277,7 +279,7 @@ public class BookingOccupancyService {
                 AuditAction.BOOKING_CHECKED_OUT,
                 AuditEntityType.BOOKING,
                 saved.getId(),
-                "Checked out " + saved.getGuestName() + (roomLabel != null ? " (" + roomLabel + ", now marked dirty)" : "")
+                "Checked out " + saved.getGuestName() + (roomLabel != null ? " (" + roomLabel + (alreadyDirty ? "" : ", now marked dirty") + ")" : "")
                         + shortened
                         + recorded
                         + (gymCancelled > 0 ? "; " + gymCancelled + " gym reservation(s) cancelled" : "")

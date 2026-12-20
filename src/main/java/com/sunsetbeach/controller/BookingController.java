@@ -68,8 +68,8 @@ public class BookingController implements BookingsApi {
     }
 
     @Override
-    public ResponseEntity<List<Booking>> listBookings(String from, String to, BookingStatus status, String guestName) {
-        return ResponseEntity.ok(bookingService.list(from, to, status, guestName));
+    public ResponseEntity<List<Booking>> listBookings(String from, String to, BookingStatus status, String guestName, String spaDate) {
+        return ResponseEntity.ok(spaDate == null ? bookingService.list(from, to, status, guestName) : bookingService.listForSpa(from, to, status, guestName, spaDate));
     }
 
     @Override
