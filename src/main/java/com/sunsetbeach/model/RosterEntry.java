@@ -235,6 +235,7 @@ public class RosterEntry {
    * The id of a `PENDING` shift request on this entry (at most one); absent when there is none.
    * @return pendingShiftRequestId
    */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   
   @JsonProperty("pendingShiftRequestId")
   public String getPendingShiftRequestId() {
@@ -254,6 +255,7 @@ public class RosterEntry {
    * Get pendingShiftRequestType
    * @return pendingShiftRequestType
    */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   @Valid 
   @JsonProperty("pendingShiftRequestType")
   public ShiftChangeRequestType getPendingShiftRequestType() {
@@ -273,6 +275,7 @@ public class RosterEntry {
    * `GET /roster` only: the medical certificate covering this employee and date (the newest if several), on an entry whose code has `requiresCertificate`; absent (or null) otherwise. 
    * @return certificateId
    */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
   
   @JsonProperty("certificateId")
   public String getCertificateId() {

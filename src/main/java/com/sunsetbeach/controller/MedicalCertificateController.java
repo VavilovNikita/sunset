@@ -29,7 +29,7 @@ public class MedicalCertificateController implements MedicalCertificatesApi {
 
     @Override
     public ResponseEntity<List<MedicalCertificate>> listMedicalCertificates(String employeeUserId, String from, String to) {
-        return ResponseEntity.ok(service.list(employeeUserId, from, to, CertificateAccess.ofCaller()));
+        return ResponseEntity.ok(service.list(employeeUserId, from, to));
     }
 
     @Override
@@ -37,17 +37,17 @@ public class MedicalCertificateController implements MedicalCertificatesApi {
             String employeeUserId, String fromDate, String toDate, String note, List<MultipartFile> files) {
         String callerId = ((StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(service.create(employeeUserId, fromDate, toDate, note, files, CertificateAccess.ofCaller(), callerId));
+                .body(service.create(employeeUserId, fromDate, toDate, note, files, callerId));
     }
 
     @Override
     public ResponseEntity<MedicalCertificate> addMedicalCertificateFiles(String id, List<MultipartFile> files) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.addFiles(id, files, CertificateAccess.ofCaller()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.addFiles(id, files));
     }
 
     @Override
     public ResponseEntity<MedicalCertificate> updateMedicalCertificate(String id, MedicalCertificateUpdateInput input) {
-        return ResponseEntity.ok(service.update(id, input, CertificateAccess.ofCaller()));
+        return ResponseEntity.ok(service.update(id, input));
     }
 
     @Override
@@ -64,7 +64,7 @@ public class MedicalCertificateController implements MedicalCertificatesApi {
     /** Health data: an attachment that no cache keeps and no browser guesses the type of. */
     @Override
     public ResponseEntity<Resource> downloadMedicalCertificateFile(String id, String fileId) {
-        MedicalCertificateService.Download file = service.download(id, fileId, CertificateAccess.ofCaller());
+        MedicalCertificateService.Download file = service.download(id, fileId);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(file.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,

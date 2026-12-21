@@ -101,6 +101,23 @@ class RosterCopyTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void sickLeave_isNeverCopied_andIsCountedOnItsOwn() {
+        ShiftCode mc = shiftCodeService.create(
+                new com.sunsetbeach.model.ShiftCodeCreateInput(
+                        "MC" + UUID.randomUUID().toString().substring(0, 5), com.sunsetbeach.model.ShiftCodeKind.ABSENCE, false, true, "2020-01-01")
+                        .requiresCertificate(true),
+                manager.getId());
+        UserEntity ill = user(Role.WAITER, true);
+        entry(ill, LocalDate.of(2027, 3, 1), mc.getId());
+
+        RosterCopyResult result = rosterService.copyMonth(new RosterCopyInput(2027, 4), manager.getId());
+
+        assertThat(aprilOf(ill)).isEmpty();
+        // The source is four whole weeks, so its first Monday comes round once in April.
+        assertThat(result.getSkippedSickLeave()).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
     void inactiveEmployees_areSkipped() {
         UserEntity departed = user(Role.WAITER, true);
         entry(departed, LocalDate.of(2027, 3, 1), codeV1.getId());

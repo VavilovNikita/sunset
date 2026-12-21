@@ -217,11 +217,37 @@ public class RosterService {
         return getMonth(year, month);
     }
 
+    /**
+     * The one rule for the manual gestures: an entry (moved, given away, swapped) or a code being assigned that
+     * needs a medical certificate is sick leave, which only ADMIN and the HR job function handle. Without it a
+     * manager could record or shift sick leave around {@code POST /roster/medical-leave}.
+     */
+    private static void requireMayHandleSickLeave(boolean sickLeaveAllowed, ShiftCodeEntity... codes) {
+        if (sickLeaveAllowed) {
+            return;
+        }
+        for (ShiftCodeEntity code : codes) {
+            if (code.isRequiresCertificate()) {
+                throw new ForbiddenException("Only the HR director and administrators can add, move or remove sick leave");
+            }
+        }
+    }
+
+    private ShiftCodeEntity codeOf(RosterEntryEntity entry) {
+        return shiftCodeRepository.findById(entry.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
+    }
+
     @Transactional
     public RosterEntry createEntry(RosterEntryCreateInput input, String actorUserId) {
+        return createEntry(input, actorUserId, true);
+    }
+
+    @Transactional
+    public RosterEntry createEntry(RosterEntryCreateInput input, String actorUserId, boolean sickLeaveAllowed) {
         UserEntity employee = userRepository.findById(input.getEmployeeUserId()).orElseThrow(() -> new NotFoundException("Employee not found"));
         requireActiveEmployee(employee);
         ShiftCodeEntity shiftCode = shiftCodeRepository.findById(input.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        requireMayHandleSickLeave(sickLeaveAllowed, shiftCode);
         LocalDate date = LocalDate.parse(input.getDate());
         rosterEntryRepository.findByEmployeeUserIdAndDate(employee.getId(), date).ifPresent(e -> {
             throw new BadRequestException("This employee already has an entry on this date");
@@ -249,20 +275,23 @@ public class RosterService {
 
     @Transactional
     public void deleteEntry(String id) {
-        deleteEntry(id, true);
+        deleteEntry(id, true, true);
     }
 
     /**
-     * @param mayDeleteAny false for the HR director below MANAGER, who may only take back sick leave: an entry
-     *                     whose code needs a medical certificate. A certificate covering the day stays.
+     * @param mayDeleteAny     MANAGER and above: an ordinary entry may be removed. False for the HR director below
+     *                         MANAGER, who may only take back sick leave.
+     * @param sickLeaveAllowed ADMIN or HR: an entry whose code needs a medical certificate may be removed. A
+     *                         certificate covering the day stays.
      */
     @Transactional
-    public void deleteEntry(String id, boolean mayDeleteAny) {
+    public void deleteEntry(String id, boolean mayDeleteAny, boolean sickLeaveAllowed) {
         RosterEntryEntity entity = rosterEntryRepository.findById(id).orElseThrow(() -> new NotFoundException("Entry not found"));
-        ShiftCodeEntity code = shiftCodeRepository.findById(entity.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        ShiftCodeEntity code = codeOf(entity);
         if (!mayDeleteAny && !code.isRequiresCertificate()) {
             throw new ForbiddenException("The HR director can only remove sick leave - an entry whose code needs a medical certificate");
         }
+        requireMayHandleSickLeave(sickLeaveAllowed, code);
         if (entity.isLocked()) {
             throw new BadRequestException("This entry is locked");
         }
@@ -334,7 +363,13 @@ public class RosterService {
     /** The drag-to-another-date gesture - same employee, new date. */
     @Transactional
     public RosterEntry moveEntry(String id, RosterMoveInput input, String actorUserId) {
+        return moveEntry(id, input, actorUserId, true);
+    }
+
+    @Transactional
+    public RosterEntry moveEntry(String id, RosterMoveInput input, String actorUserId, boolean sickLeaveAllowed) {
         RosterEntryEntity entity = rosterEntryRepository.findById(id).orElseThrow(() -> new NotFoundException("Entry not found"));
+        requireMayHandleSickLeave(sickLeaveAllowed, codeOf(entity));
         if (entity.isLocked()) {
             throw new BadRequestException("This entry is locked");
         }
@@ -371,7 +406,13 @@ public class RosterService {
      */
     @Transactional
     public RosterEntry reassignEntry(String id, RosterReassignInput input, String actorUserId) {
+        return reassignEntry(id, input, actorUserId, true);
+    }
+
+    @Transactional
+    public RosterEntry reassignEntry(String id, RosterReassignInput input, String actorUserId, boolean sickLeaveAllowed) {
         RosterEntryEntity entity = rosterEntryRepository.findById(id).orElseThrow(() -> new NotFoundException("Entry not found"));
+        requireMayHandleSickLeave(sickLeaveAllowed, codeOf(entity));
         if (entity.isLocked()) {
             throw new BadRequestException("This entry is locked");
         }
@@ -413,11 +454,17 @@ public class RosterService {
      */
     @Transactional
     public RosterEntry swapEntries(String id, RosterSwapInput input, String actorUserId) {
+        return swapEntries(id, input, actorUserId, true);
+    }
+
+    @Transactional
+    public RosterEntry swapEntries(String id, RosterSwapInput input, String actorUserId, boolean sickLeaveAllowed) {
         if (id.equals(input.getOtherEntryId())) {
             throw new BadRequestException("Can't swap an entry with itself");
         }
         RosterEntryEntity entity = rosterEntryRepository.findById(id).orElseThrow(() -> new NotFoundException("Entry not found"));
         RosterEntryEntity other = rosterEntryRepository.findById(input.getOtherEntryId()).orElseThrow(() -> new NotFoundException("Other entry not found"));
+        requireMayHandleSickLeave(sickLeaveAllowed, codeOf(entity), codeOf(other));
         if (entity.isLocked() || other.isLocked()) {
             throw new BadRequestException("One of these entries is locked");
         }
@@ -541,6 +588,7 @@ public class RosterService {
         int created = 0;
         int skippedExisting = 0;
         int skippedNoCurrentCode = 0;
+        int skippedSickLeave = 0;
         for (Map.Entry<String, Map<LocalDate, RosterEntryEntity>> employee : sourceByEmployee.entrySet()) {
             for (LocalDate date = targetStart; !date.isAfter(targetEnd); date = date.plusDays(1)) {
                 LocalDate sourceDate = sourceFrom.plusDays(Math.floorMod(ChronoUnit.DAYS.between(sourceFrom, date), period));
@@ -558,6 +606,11 @@ public class RosterService {
                     skippedNoCurrentCode++;
                     continue;
                 }
+                // Illness does not repeat by weekday - whoever copies, sick leave is not carried into a new month.
+                if (sourceCode.isRequiresCertificate() || code.isRequiresCertificate()) {
+                    skippedSickLeave++;
+                    continue;
+                }
                 RosterEntryEntity entry = new RosterEntryEntity();
                 entry.setEmployeeUserId(employee.getKey());
                 entry.setDate(date);
@@ -573,10 +626,10 @@ public class RosterService {
         auditLogService.record(
                 AuditAction.ROSTER_MONTH_COPIED, AuditEntityType.ROSTER_ENTRY, null,
                 "Copied " + DateText.date(sourceFrom) + " to " + DateText.date(usedSourceTo) + " into the " + DateText.month(target) + " roster: " + created + " entr" + (created == 1 ? "y" : "ies")
-                        + " created, " + skippedExisting + " existing left alone, " + skippedNoCurrentCode + " without a current code skipped");
+                        + " created, " + skippedExisting + " existing left alone, " + skippedNoCurrentCode + " without a current code skipped, " + skippedSickLeave + " sick leave not copied");
 
         return new RosterCopyResult(
-                getMonth(target.getYear(), target.getMonthValue()), sourceFrom.toString(), usedSourceTo.toString(), created, skippedExisting, skippedNoCurrentCode);
+                getMonth(target.getYear(), target.getMonthValue()), sourceFrom.toString(), usedSourceTo.toString(), created, skippedExisting, skippedNoCurrentCode, skippedSickLeave);
     }
 
     private static String versionKey(ShiftCodeEntity code) {
@@ -653,7 +706,7 @@ public class RosterService {
             }
         }
 
-        return new RosterMonth(year, month, entryDtos, employeeDtos, warnings);
+        return new RosterMonth(year, month, entryDtos, employeeDtos).coverageWarnings(warnings);
     }
 
     private Map<String, UserEntity> resolveUsers(List<String> userIds) {

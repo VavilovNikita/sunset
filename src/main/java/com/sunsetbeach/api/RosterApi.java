@@ -183,7 +183,7 @@ public interface RosterApi {
 
     /**
      * POST /roster/copy : Fill a month by copying an earlier stretch of the roster
-     * Requires MANAGER or above. The way to set up a month when nobody has an employee pattern (so &#x60;POST /roster/generate&#x60; has nothing to work from): copy what was actually rostered before. The source defaults to the whole previous month; &#x60;sourceFrom&#x60;/&#x60;sourceTo&#x60; narrow it to any range of at least 7 days. Copied by weekday, not by day of the month, because a roster is a weekly rhythm (a weekly day off has to stay on the same weekday). The source is cut to whole weeks - its first &#x60;7 x floor(days / 7)&#x60; days - and repeated to cover the target month: each target date takes the entry its own weekday had at the matching point of that cycle, i.e. &#x60;sourceFrom + ((target - sourceFrom) mod period)&#x60;. A blank source cell (a day off) stays blank. Same safety rules as &#x60;/roster/generate&#x60;: an existing entry in the target month is never overwritten (re-running is harmless), an inactive employee is skipped, and a copied code is re-pointed to the version of that code in force on the target date (see &#x60;ShiftCode.effectiveFrom&#x60;) - a code with no such version is skipped and counted, never guessed. Notes and locks are not copied. 
+     * Requires MANAGER or above. The way to set up a month when nobody has an employee pattern (so &#x60;POST /roster/generate&#x60; has nothing to work from): copy what was actually rostered before. The source defaults to the whole previous month; &#x60;sourceFrom&#x60;/&#x60;sourceTo&#x60; narrow it to any range of at least 7 days. Copied by weekday, not by day of the month, because a roster is a weekly rhythm (a weekly day off has to stay on the same weekday). The source is cut to whole weeks - its first &#x60;7 x floor(days / 7)&#x60; days - and repeated to cover the target month: each target date takes the entry its own weekday had at the matching point of that cycle, i.e. &#x60;sourceFrom + ((target - sourceFrom) mod period)&#x60;. A blank source cell (a day off) stays blank. Same safety rules as &#x60;/roster/generate&#x60;: an existing entry in the target month is never overwritten (re-running is harmless), an inactive employee is skipped, and a copied code is re-pointed to the version of that code in force on the target date (see &#x60;ShiftCode.effectiveFrom&#x60;) - a code with no such version is skipped and counted, never guessed. Notes and locks are not copied, and neither is sick leave (a code with &#x60;requiresCertificate&#x60;), counted as &#x60;skippedSickLeave&#x60;. 
      *
      * @param rosterCopyInput  (required)
      * @return The target month after copying, with what happened. (status code 200)
@@ -204,7 +204,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"sourceTo\" : \"sourceTo\", \"month\" : { \"entries\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ], \"month\" : 6, \"year\" : 0, \"employees\" : [ { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }, { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } ], \"coverageWarnings\" : [ { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 }, { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 } ] }, \"skippedNoCurrentCode\" : 1, \"created\" : 0, \"skippedExisting\" : 6, \"sourceFrom\" : \"sourceFrom\" }";
+                    String exampleString = "{ \"sourceTo\" : \"sourceTo\", \"month\" : { \"entries\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ], \"month\" : 6, \"year\" : 0, \"employees\" : [ { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }, { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } ], \"coverageWarnings\" : [ { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 }, { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 } ] }, \"skippedNoCurrentCode\" : 1, \"created\" : 0, \"skippedExisting\" : 6, \"skippedSickLeave\" : 5, \"sourceFrom\" : \"sourceFrom\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -232,13 +232,13 @@ public interface RosterApi {
 
     /**
      * PUT /attendance/day : Replace one employee&#39;s punches for one day, keeping the old ones as history
-     * Requires MANAGER or above. The one way to fix a day: change a time, add or drop a punch, clear the day, or roll it back to an earlier version (send that version&#39;s times again). &#x60;times&#x60; is the complete list of the day&#39;s punches in the hotel&#39;s own zone (&#x60;HH:mm&#x60;, strictly increasing); directions are not sent - they alternate &#x60;IN&#x60;, &#x60;OUT&#x60;, &#x60;IN&#x60;, ... in time order, the same positional rule every report pairs by. An empty list clears the day. Nothing is deleted or edited in place, so the correction can&#39;t be used to hide anything: every live punch of that day is *voided* (it stays in the table, flagged with who voided it, when, and the &#x60;reason&#x60;) and the new times are recorded as &#x60;MANUAL&#x60; punches carrying the same &#x60;reason&#x60; and a shared &#x60;correctionId&#x60;. A scanner punch voided this way is never re-ingested by the next poll. Voided punches count in no report, summary or today board. A time later than now is refused, like &#x60;POST /attendance&#x60;. &#x60;reason&#x60; is required. Sending the times the day already has is a 400 rather than an empty correction. Audited as &#x60;ATTENDANCE_DAY_CORRECTED&#x60;, with the before and after times and the reason. 
+     * Requires ADMIN. The one way to fix a day: change a time, add or drop a punch, clear the day, or roll it back to an earlier version (send that version&#39;s times again). &#x60;times&#x60; is the complete list of the day&#39;s punches in the hotel&#39;s own zone (&#x60;HH:mm&#x60;, strictly increasing); directions are not sent - they alternate &#x60;IN&#x60;, &#x60;OUT&#x60;, &#x60;IN&#x60;, ... in time order, the same positional rule every report pairs by. An empty list clears the day. Nothing is deleted or edited in place, so the correction can&#39;t be used to hide anything: every live punch of that day is *voided* (it stays in the table, flagged with who voided it, when, and the &#x60;reason&#x60;) and the new times are recorded as &#x60;MANUAL&#x60; punches carrying the same &#x60;reason&#x60; and a shared &#x60;correctionId&#x60;. A scanner punch voided this way is never re-ingested by the next poll. Voided punches count in no report, summary or today board. A time later than now is refused, like &#x60;POST /attendance&#x60;. &#x60;reason&#x60; is required. Sending the times the day already has is a 400 rather than an empty correction. Audited as &#x60;ATTENDANCE_DAY_CORRECTED&#x60;, with the before and after times and the reason. 
      *
      * @param attendanceDayCorrectionInput  (required)
      * @return The day&#39;s live punches after the correction, oldest first. (status code 200)
      *         or Missing reason, malformed or non-increasing times, a time in the future, or nothing changed. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or No such employee. (status code 404)
      */
     @RequestMapping(
@@ -287,12 +287,12 @@ public interface RosterApi {
 
     /**
      * POST /employee-pay-rates : Set a new daily rate, effective from a given date
-     * Requires MANAGER or above. Never edits an existing rate - a raise creates a new versioned row, so a month straddling the change (a rise partway through, say, August) computes each day&#39;s pay from whichever rate was actually in effect that day. Same \&quot;agreed terms are frozen\&quot; shape as &#x60;ShiftCode&#x60; and &#x60;BookingSegmentNightlyRate&#x60;. 
+     * Requires ADMIN. Never edits an existing rate - a raise creates a new versioned row, so a month straddling the change (a rise partway through, say, August) computes each day&#39;s pay from whichever rate was actually in effect that day. Same \&quot;agreed terms are frozen\&quot; shape as &#x60;ShiftCode&#x60; and &#x60;BookingSegmentNightlyRate&#x60;. 
      *
      * @param employeePayRateCreateInput  (required)
      * @return The new rate version. (status code 201)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or No such employee. (status code 404)
      */
     @RequestMapping(
@@ -358,7 +358,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -507,7 +507,7 @@ public interface RosterApi {
      * @return The new shift code version. (status code 201)
      *         or A second interval was given without a first, or an interval&#39;s end isn&#39;t after its start. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Caller is below MANAGER; or the write would change whether the code needs a medical certificate (&#x60;requiresCertificate&#x60;, a new version that drops it included) and they are neither ADMIN nor &#x60;HR&#x60;.  (status code 403)
      *         or A version of this &#x60;(staffArea, code)&#x60; already starts on &#x60;effectiveFrom&#x60; (one version per start date). Use &#x60;POST /shift-codes/{id}/versions&#x60; to change it. (status code 409)
      */
     @RequestMapping(
@@ -563,7 +563,7 @@ public interface RosterApi {
      * @return The new (or, for a same-day re-edit, amended) current version. (status code 201)
      *         or An interval is malformed, &#x60;kind&#x60; doesn&#39;t match the hours / &#x60;countsAsWorked&#x60; (e.g. &#x60;ABSENCE&#x60; that counts as worked), or &#x60;effectiveFrom&#x60; is not a date or is before the code&#39;s first version. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Caller is below MANAGER; or the write would change whether the code needs a medical certificate (&#x60;requiresCertificate&#x60;, a new version that drops it included) and they are neither ADMIN nor &#x60;HR&#x60;.  (status code 403)
      *         or No such shift code. (status code 404)
      *         or &#x60;id&#x60; is a retired version (edit the current one instead), &#x60;effectiveFrom&#x60; is before the current version&#39;s own start, or it equals that start and an entry dated before it already points at the version.  (status code 409)
      */
@@ -619,7 +619,7 @@ public interface RosterApi {
 
     /**
      * DELETE /roster/entries/{id} : Remove an entry (turn the day back into a day off)
-     * Requires MANAGER or above. The &#x60;HR&#x60; job function may call it too, **only for an entry whose code has &#x60;requiresCertificate&#x60;** (undoing a sick day recorded by mistake; 403 for any other entry). Refused on a &#x60;locked&#x60; entry - unlock it first. A medical certificate covering the day is not touched. 
+     * Requires MANAGER or above for an ordinary entry. An entry whose code has &#x60;requiresCertificate&#x60; (a sick day) is removed by ADMIN or the &#x60;HR&#x60; job function only (403 for anyone else); the &#x60;HR&#x60; job function below MANAGER may remove nothing else. Refused on a &#x60;locked&#x60; entry - unlock it first. A medical certificate covering the day is not touched. 
      *
      * @param id  (required)
      * @return Removed. (status code 200)
@@ -673,13 +673,13 @@ public interface RosterApi {
 
     /**
      * GET /roster/actuals-export : Export a month&#39;s assigned vs. actual worked days and hours, as an Excel workbook
-     * Requires MANAGER or above, the same floor as the rest of the roster module&#39;s write/export surface. Lists the same people as &#x60;GET /roster/export&#x60; for the same month: every active employee, plus anyone - deactivated or not - with a roster entry or a real &#x60;AttendancePunch&#x60; that month (a punch with no matching entry is exactly the kind of anomaly this export exists to surface, not drop). Two sheets. \&quot;Summary\&quot;: one row per such employee (zeros for someone who neither was scheduled nor punched) - Days assigned/Hours assigned are the plan (&#x60;OP&#x60; counts as a day with no fixed hours, &#x60;PH&#x60; doesn&#39;t count at all, same as before this export reported real attendance); Days present/Hours worked are real punches, paired consecutive IN/OUT per day the same way &#x60;GET /attendance/summary&#x60; does; Incomplete days counts days that month with an odd punch count. \&quot;Arrivals &amp; departures\&quot;: an employee x day matrix for the month - each cell is that day&#39;s punches as IN-OUT pairs (&#x60;07:01-16:05&#x60;, several pairs on separate lines, &#x60;IN-?&#x60; for an unpaired punch, a trailing &#x60;*&#x60; on a manually entered time) - the same positional pairing Summary&#39;s totals are computed from. \&quot;Late &amp; anomalies\&quot; is sorted by date, then employee, and never reports a scheduled day as MISSED until that day is over, nor today&#39;s lone punch as INCOMPLETE (that person is still in the house); the Summary&#39;s incomplete count follows the same rule. No money: the hotel&#39;s accountant keeps pay calculation off-system (everyone is currently on a monthly salary held in a sheet this system has never seen, and there are no part-timers), so this export reports only the underlying facts and leaves the arithmetic where it already lives. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function, the same floor as the rest of the roster module&#39;s write/export surface. Lists the same people as &#x60;GET /roster/export&#x60; for the same month: every active employee, plus anyone - deactivated or not - with a roster entry or a real &#x60;AttendancePunch&#x60; that month (a punch with no matching entry is exactly the kind of anomaly this export exists to surface, not drop). Two sheets. \&quot;Summary\&quot;: one row per such employee (zeros for someone who neither was scheduled nor punched) - Days assigned/Hours assigned are the plan (&#x60;OP&#x60; counts as a day with no fixed hours, &#x60;PH&#x60; doesn&#39;t count at all, same as before this export reported real attendance); Days present/Hours worked are real punches, paired consecutive IN/OUT per day the same way &#x60;GET /attendance/summary&#x60; does; Incomplete days counts days that month with an odd punch count. \&quot;Arrivals &amp; departures\&quot;: an employee x day matrix for the month - each cell is that day&#39;s punches as IN-OUT pairs (&#x60;07:01-16:05&#x60;, several pairs on separate lines, &#x60;IN-?&#x60; for an unpaired punch, a trailing &#x60;*&#x60; on a manually entered time) - the same positional pairing Summary&#39;s totals are computed from. \&quot;Late &amp; anomalies\&quot; is sorted by date, then employee, and never reports a scheduled day as MISSED until that day is over, nor today&#39;s lone punch as INCOMPLETE (that person is still in the house); the Summary&#39;s incomplete count follows the same rule. No money: the hotel&#39;s accountant keeps pay calculation off-system (everyone is currently on a monthly salary held in a sheet this system has never seen, and there are no part-timers), so this export reports only the underlying facts and leaves the arithmetic where it already lives. 
      *
      * @param year  (required)
      * @param month  (required)
      * @return The .xlsx workbook (Summary, Arrivals &amp; departures). (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -772,7 +772,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"entries\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ], \"month\" : 6, \"year\" : 0, \"employees\" : [ { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }, { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } ], \"coverageWarnings\" : [ { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 }, { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 } ] }";
+                    String exampleString = "{ \"entries\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ], \"month\" : 6, \"year\" : 0, \"employees\" : [ { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }, { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } ], \"coverageWarnings\" : [ { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 }, { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 } ] }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -795,14 +795,14 @@ public interface RosterApi {
 
     /**
      * GET /attendance/summary : Planned vs. actual, one employee, one month
-     * Requires MANAGER or above - same visibility floor as pay, since this is the data pay depends on. One entry per day: the planned shift (if any - &#x60;OP&#x60; and a day off both carry no planned interval, distinguished by whether a &#x60;RosterEntry&#x60; exists at all, and &#x60;OP&#x60;&#39;s own zero-interval shape means this never shows a fabricated zero planned. A day with an odd number of punches is &#x60;incomplete&#x60;, closed only by another punch recorded through &#x60;POST /attendance&#x60; with an explanatory note. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function - same visibility floor as pay, since this is the data pay depends on. One entry per day: the planned shift (if any - &#x60;OP&#x60; and a day off both carry no planned interval, distinguished by whether a &#x60;RosterEntry&#x60; exists at all, and &#x60;OP&#x60;&#39;s own zero-interval shape means this never shows a fabricated zero planned. A day with an odd number of punches is &#x60;incomplete&#x60;, closed only by another punch recorded through &#x60;POST /attendance&#x60; with an explanatory note. 
      *
      * @param employeeUserId  (required)
      * @param year  (required)
      * @param month  (required)
      * @return One summary row per day of the month. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -861,7 +861,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "[ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ]";
+                    String exampleString = "[ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ]";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -879,7 +879,7 @@ public interface RosterApi {
 
     /**
      * GET /roster : The whole roster grid for one month
-     * Requires MANAGER or above. &#x60;coverageWarnings&#x60; is computed here, not on the frontend - every &#x60;(staffArea, date)&#x60; whose &#x60;countsAsWorked&#x60; entries fall below that area&#39;s &#x60;StaffAreaCoverageRule.minimumWorking&#x60; (default 0, meaning no rule set yet, never warns). This is a warning, not a block: the roster this endpoint returns can already be under-covered, same \&quot;the software doesn&#39;t get to veto a fact about the world\&quot; reasoning &#x60;RoomUnitService#createBlock&#x60; already documents. Also readable with the &#x60;HR&#x60; job function. An entry whose code has &#x60;requiresCertificate&#x60; carries &#x60;certificateId&#x60; when a medical certificate covers that employee and date. 
+     * Requires MANAGER or above, or the &#x60;HR&#x60; job function. &#x60;coverageWarnings&#x60; is computed here, not on the frontend - every &#x60;(staffArea, date)&#x60; whose &#x60;countsAsWorked&#x60; entries fall below that area&#39;s &#x60;StaffAreaCoverageRule.minimumWorking&#x60; (default 0, meaning no rule set yet, never warns). This is a warning, not a block: the roster this endpoint returns can already be under-covered, same \&quot;the software doesn&#39;t get to veto a fact about the world\&quot; reasoning &#x60;RoomUnitService#createBlock&#x60; already documents. For a manager without &#x60;HR&#x60; the response has no &#x60;coverageWarnings&#x60; and its entries no &#x60;certificateId&#x60; or &#x60;pendingShiftRequest*&#x60;. An entry whose code has &#x60;requiresCertificate&#x60; carries &#x60;certificateId&#x60; when a medical certificate covers that employee and date. 
      *
      * @param year  (required)
      * @param month 1-12. (required)
@@ -900,7 +900,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"entries\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ], \"month\" : 6, \"year\" : 0, \"employees\" : [ { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }, { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } ], \"coverageWarnings\" : [ { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 }, { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 } ] }";
+                    String exampleString = "{ \"entries\" : [ { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ], \"month\" : 6, \"year\" : 0, \"employees\" : [ { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }, { \"staffArea\" : \"\", \"name\" : \"name\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } ], \"coverageWarnings\" : [ { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 }, { \"staffArea\" : \"ADMIN\", \"date\" : \"date\", \"workingCount\" : 1, \"minimumWorking\" : 5 } ] }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -923,11 +923,11 @@ public interface RosterApi {
 
     /**
      * GET /attendance/server-time : What time the server currently thinks it is
-     * Requires MANAGER or above, same floor as the rest of attendance. A diagnostic read of the app&#39;s own injected &#x60;Clock&#x60; bean (&#x60;ClockConfig&#x60;) - not a fresh &#x60;Instant.now()&#x60;/ &#x60;LocalDateTime.now()&#x60; - so this can never disagree with what \&quot;today\&quot;/\&quot;now\&quot; actually resolves to for attendance and roster. Exists so a clock/timezone drift (the server computing \&quot;today\&quot; in the wrong zone) is visible at a glance instead of only showing up as a subtly wrong attendance status. 
+     * Requires ADMIN, same floor as the rest of attendance. A diagnostic read of the app&#39;s own injected &#x60;Clock&#x60; bean (&#x60;ClockConfig&#x60;) - not a fresh &#x60;Instant.now()&#x60;/ &#x60;LocalDateTime.now()&#x60; - so this can never disagree with what \&quot;today\&quot;/\&quot;now\&quot; actually resolves to for attendance and roster. Exists so a clock/timezone drift (the server computing \&quot;today\&quot; in the wrong zone) is visible at a glance instead of only showing up as a subtly wrong attendance status. 
      *
      * @return The server&#39;s current time, per its own clock. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -964,11 +964,11 @@ public interface RosterApi {
 
     /**
      * GET /attendance/today : Who&#39;s on shift right now
-     * Requires MANAGER or above, same floor as the rest of attendance. One row per employee with a &#x60;countsAsWorked&#x60; &#x60;RosterEntry&#x60; for today - see &#x60;TodayShiftStatus&#x60;&#39;s own description for exactly who that excludes. Meant to be polled (there is no push mechanism here): every value is computed fresh from this instant&#39;s &#x60;Clock&#x60;, today&#39;s &#x60;RosterEntry&#x60;/&#x60;ShiftCode&#x60;, and today&#39;s &#x60;AttendancePunch&#x60; rows - never cached between requests. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function, same floor as the rest of attendance. One row per employee with a &#x60;countsAsWorked&#x60; &#x60;RosterEntry&#x60; for today - see &#x60;TodayShiftStatus&#x60;&#39;s own description for exactly who that excludes. Meant to be polled (there is no push mechanism here): every value is computed fresh from this instant&#39;s &#x60;Clock&#x60;, today&#39;s &#x60;RosterEntry&#x60;/&#x60;ShiftCode&#x60;, and today&#39;s &#x60;AttendancePunch&#x60; rows - never cached between requests. 
      *
      * @return One status row per employee on shift-relevant duty today. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -1005,7 +1005,7 @@ public interface RosterApi {
 
     /**
      * GET /attendance : List raw attendance punches
-     * Requires MANAGER or above. The raw stream, not paired sessions - see &#x60;AttendancePunch&#x60;&#39;s own description for why a split shift&#39;s four punches need no special handling here. Punches are never deleted or edited; a correction (&#x60;PUT /attendance/day&#x60;) *voids* the old ones and records new ones. By default only the live (non-voided) punches are returned - what every report counts. With &#x60;includeVoided&#x3D;true&#x60; the voided ones come back too, each carrying who voided it, when and why, so the history of a day can be shown. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function. The raw stream, not paired sessions - see &#x60;AttendancePunch&#x60;&#39;s own description for why a split shift&#39;s four punches need no special handling here. Punches are never deleted or edited; a correction (&#x60;PUT /attendance/day&#x60;) *voids* the old ones and records new ones. By default only the live (non-voided) punches are returned - what every report counts. With &#x60;includeVoided&#x3D;true&#x60; the voided ones come back too, each carrying who voided it, when and why, so the history of a day can be shown. 
      *
      * @param employeeUserId  (required)
      * @param from  (required)
@@ -1013,7 +1013,7 @@ public interface RosterApi {
      * @param includeVoided  (optional, default to false)
      * @return Every punch for this employee in the range, oldest first. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -1053,11 +1053,11 @@ public interface RosterApi {
 
     /**
      * GET /employee-patterns : List every employee&#39;s roster pattern
-     * Requires MANAGER or above. One row per employee who has a pattern set - an employee with none yet (just added, not set up) simply doesn&#39;t appear; &#x60;POST /roster/generate&#x60; only ever fills dates for employees who do. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function. One row per employee who has a pattern set - an employee with none yet (just added, not set up) simply doesn&#39;t appear; &#x60;POST /roster/generate&#x60; only ever fills dates for employees who do. 
      *
      * @return Every set pattern. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -1094,12 +1094,12 @@ public interface RosterApi {
 
     /**
      * GET /employee-pay-rates : List one employee&#39;s daily-rate history
-     * Requires MANAGER or above.
+     * Requires ADMIN or the &#x60;HR&#x60; job function.
      *
      * @param employeeUserId  (required)
      * @return Every rate version, oldest first. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -1213,11 +1213,11 @@ public interface RosterApi {
 
     /**
      * GET /staff-area-coverage-rules : List every area&#39;s minimum-staffing rule
-     * Requires MANAGER or above. An area with no rule set simply doesn&#39;t appear - treated as no minimum (never warns).
+     * Requires ADMIN or the &#x60;HR&#x60; job function. An area with no rule set simply doesn&#39;t appear - treated as no minimum (never warns).
      *
      * @return Every rule currently set. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -1278,7 +1278,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1443,7 +1443,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1476,12 +1476,12 @@ public interface RosterApi {
 
     /**
      * POST /attendance : Record a punch by hand
-     * Requires MANAGER or above in v1 - an employee punching themselves on a shared device needs the same identity-confirmation decision the phone POS already makes for money actions, deliberately not decided here (see this module&#39;s own proposal). &#x60;source&#x60; is always &#x60;MANUAL&#x60; from this endpoint; a future scanner integration writes the same table with &#x60;source&#x3D;SCANNER&#x60; and no separate write path. Also the mechanism behind closing an \&quot;incomplete\&quot; day (an odd punch count) - there is no separate correction endpoint, a correction is just another punch recorded here, with a note explaining it, and &#x60;ATTENDANCE_PUNCH_CORRECTED&#x60; used instead of &#x60;ATTENDANCE_PUNCH_RECORDED&#x60; for its own audit entry when &#x60;note&#x60; is given alongside a punch that resolves a day that was previously incomplete. 
+     * Requires ADMIN in v1 - an employee punching themselves on a shared device needs the same identity-confirmation decision the phone POS already makes for money actions, deliberately not decided here (see this module&#39;s own proposal). &#x60;source&#x60; is always &#x60;MANUAL&#x60; from this endpoint; a future scanner integration writes the same table with &#x60;source&#x3D;SCANNER&#x60; and no separate write path. Also the mechanism behind closing an \&quot;incomplete\&quot; day (an odd punch count) - there is no separate correction endpoint, a correction is just another punch recorded here, with a note explaining it, and &#x60;ATTENDANCE_PUNCH_CORRECTED&#x60; used instead of &#x60;ATTENDANCE_PUNCH_RECORDED&#x60; for its own audit entry when &#x60;note&#x60; is given alongside a punch that resolves a day that was previously incomplete. 
      *
      * @param attendancePunchCreateInput  (required)
      * @return The recorded punch. (status code 201)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or No such employee. (status code 404)
      */
     @RequestMapping(
@@ -1525,7 +1525,7 @@ public interface RosterApi {
 
     /**
      * POST /roster/medical-leave : Record sick leave - make every day of a period a medical-certificate code
-     * Requires MANAGER or above, or the &#x60;HR&#x60; job function. The one roster write the HR director has besides removing such an entry again. Every day from &#x60;fromDate&#x60; to &#x60;toDate&#x60; (inclusive, at most 90 days) becomes &#x60;shiftCodeId&#x60;, a code with &#x60;requiresCertificate&#x60;: a free day gets an entry; an entry with another code is removed and replaced, **a locked one too** (the history says the lock was overridden); a day already carrying that code is left alone. A waiting shift request on a replaced entry becomes &#x60;EXPIRED&#x60;. The employee gets the usual \&quot;your schedule changed\&quot; message. All or nothing.  With files, a &#x60;MedicalCertificate&#x60; for the same period is created in the same transaction. Sending files or a note needs the &#x60;HR&#x60; job function or ADMIN (403 otherwise - a manager records the days only), and a note without a file is refused: it is kept with the certificate. Without files only the days are set; the certificate can be attached later. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function. The one roster write the HR director has besides removing such an entry again. Every day from &#x60;fromDate&#x60; to &#x60;toDate&#x60; (inclusive, at most 90 days) becomes &#x60;shiftCodeId&#x60;, a code with &#x60;requiresCertificate&#x60;: a free day gets an entry; an entry with another code is removed and replaced, **a locked one too** (the history says the lock was overridden); a day already carrying that code is left alone. A waiting shift request on a replaced entry becomes &#x60;EXPIRED&#x60;. The employee gets the usual \&quot;your schedule changed\&quot; message. All or nothing.  With files, a &#x60;MedicalCertificate&#x60; for the same period is created in the same transaction. A note without a file is refused: it is kept with the certificate. Without files only the days are set; the certificate can be attached later. 
      *
      * @param employeeUserId  (required)
      * @param fromDate YYYY-MM-DD, a hotel date. (required)
@@ -1536,7 +1536,7 @@ public interface RosterApi {
      * @return Which days changed, and the certificate if files were sent. (status code 200)
      *         or A bad period, a deactivated employee, a retired code or one that doesn&#39;t need a certificate, a note without a file, too long a note, more than 5 files, a file over 10 MB or not a PDF/JPEG/PNG. Nothing was changed.  (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Neither MANAGER or above nor &#x60;HR&#x60;; or files/a note from someone who is not &#x60;HR&#x60; or ADMIN. (status code 403)
+     *         or Neither &#x60;ADMIN&#x60; nor &#x60;HR&#x60;. (status code 403)
      *         or No such employee or shift code. (status code 404)
      *         or The roster changed while this was being saved. Nothing was changed. (status code 409)
      */
@@ -1596,14 +1596,14 @@ public interface RosterApi {
 
     /**
      * PUT /employee-patterns/{employeeUserId} : Set (or replace) one employee&#39;s roster pattern
-     * Requires MANAGER or above. Full replacement, not a partial update - matches this project&#39;s own convention wherever the caller has no reason not to send everything. &#x60;defaultShiftCodeId&#x60;, if given, must be an active code belonging to the same &#x60;staffArea&#x60; named in this same body. 
+     * Requires ADMIN. Full replacement, not a partial update - matches this project&#39;s own convention wherever the caller has no reason not to send everything. &#x60;defaultShiftCodeId&#x60;, if given, must be an active code belonging to the same &#x60;staffArea&#x60; named in this same body. 
      *
      * @param employeeUserId  (required)
      * @param employeePatternInput  (required)
      * @return The saved pattern. (status code 200)
      *         or &#x60;defaultShiftCodeId&#x60; belongs to a different &#x60;staffArea&#x60; than the one given, or isn&#39;t active. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or No such employee. (status code 404)
      */
     @RequestMapping(
@@ -1676,7 +1676,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1704,13 +1704,13 @@ public interface RosterApi {
 
     /**
      * PUT /staff-area-coverage-rules/{staffArea} : Set one area&#39;s minimum-staffing rule
-     * Requires MANAGER or above.
+     * Requires ADMIN.
      *
      * @param staffArea  (required)
      * @param staffAreaCoverageRuleInput  (required)
      * @return The saved rule. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.PUT,
@@ -1773,7 +1773,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"MOVE\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"date\" : \"date\", \"employeeName\" : \"employeeName\", \"note\" : \"note\", \"certificateId\" : \"certificateId\", \"employeeEmail\" : \"employeeEmail\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"pendingShiftRequestId\" : \"pendingShiftRequestId\", \"shiftCode\" : { \"staffArea\" : \"\", \"suggestedKind\" : \"\", \"code\" : \"code\", \"kind\" : \"\", \"countsAsWorked\" : true, \"active\" : true, \"endTime1\" : \"endTime1\", \"createdByEmail\" : \"createdByEmail\", \"isPaid\" : true, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"endTime2\" : \"endTime2\", \"requiresCertificate\" : true, \"startTime2\" : \"startTime2\", \"startTime1\" : \"startTime1\", \"id\" : \"id\", \"displayColor\" : \"displayColor\", \"effectiveFrom\" : \"effectiveFrom\", \"suggestedColor\" : \"suggestedColor\" }, \"id\" : \"id\", \"locked\" : true, \"employeeUserId\" : \"employeeUserId\", \"pendingShiftRequestType\" : \"\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1920,14 +1920,14 @@ public interface RosterApi {
 
     /**
      * PATCH /shift-codes/{id}/requires-certificate : Say whether this code needs a medical certificate, in place
-     * Requires MANAGER or above. Same no-versioning pattern as &#x60;PATCH /shift-codes/{id}/kind&#x60;: &#x60;requiresCertificate&#x60; is a classification of what the code is, not an agreed term any &#x60;RosterEntry&#x60; depends on staying frozen, so this mutates the existing row. Only an &#x60;ABSENCE&#x60; code may carry it (400 otherwise). 
+     * Requires ADMIN or the &#x60;HR&#x60; job function. Same no-versioning pattern as &#x60;PATCH /shift-codes/{id}/kind&#x60;: &#x60;requiresCertificate&#x60; is a classification of what the code is, not an agreed term any &#x60;RosterEntry&#x60; depends on staying frozen, so this mutates the existing row. Only an &#x60;ABSENCE&#x60; code may carry it (400 otherwise). 
      *
      * @param id  (required)
      * @param shiftCodeRequiresCertificateInput  (required)
      * @return The updated shift code. (status code 200)
      *         or The code&#39;s kind is not &#x60;ABSENCE&#x60;. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      *         or No such shift code. (status code 404)
      */
     @RequestMapping(

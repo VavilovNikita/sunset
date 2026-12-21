@@ -35,13 +35,13 @@ public interface AttendanceDevicesApi {
 
     /**
      * POST /attendance/devices : Register a fingerprint terminal
-     * Requires MANAGER or above. &#x60;serial&#x60; must be unique - registering the same physical device twice is rejected with 409.
+     * Requires ADMIN. &#x60;serial&#x60; must be unique - registering the same physical device twice is rejected with 409.
      *
      * @param attendanceDeviceInput  (required)
      * @return Device registered. (status code 201)
      *         or Body failed validation. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or A device with this serial is already registered. (status code 409)
      */
     @RequestMapping(
@@ -90,12 +90,12 @@ public interface AttendanceDevicesApi {
 
     /**
      * DELETE /attendance/devices/{id} : Delete a fingerprint terminal
-     * Requires MANAGER or above. A device that has ever produced a punch (has &#x60;AttendancePunch&#x60; rows) can&#39;t be deleted - deactivate it (&#x60;active&#x3D;false&#x60;) instead, the same convention as &#x60;DELETE /printers/{id}&#x60;. 
+     * Requires ADMIN. A device that has ever produced a punch (has &#x60;AttendancePunch&#x60; rows) can&#39;t be deleted - deactivate it (&#x60;active&#x3D;false&#x60;) instead, the same convention as &#x60;DELETE /printers/{id}&#x60;. 
      *
      * @param id  (required)
      * @return Deleted. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or Device not found. (status code 404)
      *         or This device has recorded punches and can&#39;t be deleted. (status code 409)
      */
@@ -144,11 +144,11 @@ public interface AttendanceDevicesApi {
 
     /**
      * GET /attendance/devices : List fingerprint terminals
-     * Requires MANAGER or above. Every registered device, active or not.
+     * Requires ADMIN. Every registered device, active or not.
      *
      * @return All devices. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -185,12 +185,12 @@ public interface AttendanceDevicesApi {
 
     /**
      * POST /attendance/devices/{id}/resync : Force a full re-read of one device&#39;s attendance log
-     * Requires MANAGER or above. Every poll after a device&#39;s first is windowed (see &#x60;AttendanceDevice.lastSeenAt&#x60;&#39;s own description) - this forces a full read instead, regardless of any existing watermark, for the one case a window can&#39;t recover from on its own: a device whose clock jumped far enough backward (most plausibly a factory reset) that new records now fall before the last watermark rather than after it. Attempts the read immediately (bounded by a short socket timeout) and returns the device either way - &#x60;lastSeenAt&#x60; moving to just now means it worked, an unchanged &#x60;lastSeenAt&#x60; means it didn&#39;t, the same \&quot;attempt now, report what actually happened\&quot; shape as &#x60;POST /printers/{id}/test&#x60;. 
+     * Requires ADMIN. Every poll after a device&#39;s first is windowed (see &#x60;AttendanceDevice.lastSeenAt&#x60;&#39;s own description) - this forces a full read instead, regardless of any existing watermark, for the one case a window can&#39;t recover from on its own: a device whose clock jumped far enough backward (most plausibly a factory reset) that new records now fall before the last watermark rather than after it. Attempts the read immediately (bounded by a short socket timeout) and returns the device either way - &#x60;lastSeenAt&#x60; moving to just now means it worked, an unchanged &#x60;lastSeenAt&#x60; means it didn&#39;t, the same \&quot;attempt now, report what actually happened\&quot; shape as &#x60;POST /printers/{id}/test&#x60;. 
      *
      * @param id  (required)
      * @return Resync attempted - see &#x60;lastSeenAt&#x60; for whether it reached the device. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or Device not found. (status code 404)
      */
     @RequestMapping(
@@ -233,14 +233,14 @@ public interface AttendanceDevicesApi {
 
     /**
      * PATCH /attendance/devices/{id} : Update a fingerprint terminal
-     * Requires MANAGER or above. Full replacement of all &#x60;AttendanceDeviceInput&#x60; fields - no partial update, same convention as &#x60;PrinterInput&#x60;.
+     * Requires ADMIN. Full replacement of all &#x60;AttendanceDeviceInput&#x60; fields - no partial update, same convention as &#x60;PrinterInput&#x60;.
      *
      * @param id  (required)
      * @param attendanceDeviceInput  (required)
      * @return Updated device. (status code 200)
      *         or Body failed validation. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      *         or Device not found. (status code 404)
      *         or Another device already has this serial. (status code 409)
      */

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
  * "Summary" for MANAGER+: the hotel's day in a few lines - arrivals, departures, the house, occupancy, rooms, staff and
  * waiting shift requests - exactly the message the directors get each morning. Where each figure comes from, and which
  * ones are deliberately absent, is in {@link StaffSummaryService}; the blocks shown are the ones the settings switch on.
+ * A manager without the HR function gets it without the staff and waiting-requests blocks.
  */
 @Component
 public class SummaryCommand implements BotCommandHandler {
@@ -54,6 +55,6 @@ public class SummaryCommand implements BotCommandHandler {
 
     @Override
     public List<BotReply> handle(BotContext ctx, String arguments) {
-        return List.of(BotReply.text(summaryService.render(summaryService.collect(ctx.settings()), ctx.language())));
+        return List.of(BotReply.text(summaryService.render(summaryService.collect(ctx.settings(), BotAccess.adminOrHr(ctx.user())), ctx.language())));
     }
 }

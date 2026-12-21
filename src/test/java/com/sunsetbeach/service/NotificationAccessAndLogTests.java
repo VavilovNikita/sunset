@@ -36,6 +36,7 @@ class NotificationAccessAndLogTests extends NotificationTestBase {
 
     private UserEntity admin;
     private UserEntity manager;
+    private UserEntity logReader;
     private UserEntity cashier;
     private UserEntity waiter;
 
@@ -43,6 +44,7 @@ class NotificationAccessAndLogTests extends NotificationTestBase {
     void people() {
         admin = user("Admin", Role.ADMIN);
         manager = user("Manager", Role.MANAGER);
+        logReader = user("Log Reader", Role.ADMIN);
         cashier = user("Cashier", Role.CASHIER);
         waiter = user("Waiter", Role.WAITER);
     }
@@ -67,7 +69,7 @@ class NotificationAccessAndLogTests extends NotificationTestBase {
 
         mockMvc.perform(as(get("/notifications/status"), manager)).andExpect(status().isOk());
         mockMvc.perform(as(get("/notifications/staff"), manager)).andExpect(status().isOk());
-        mockMvc.perform(as(get("/notifications/log"), manager)).andExpect(status().isOk());
+        mockMvc.perform(as(get("/notifications/log"), manager)).andExpect(status().isForbidden());
 
         mockMvc.perform(as(get("/settings/notifications"), manager)).andExpect(status().isForbidden());
         mockMvc.perform(as(put("/settings/notifications").contentType(MediaType.APPLICATION_JSON).content("{}"), manager)).andExpect(status().isForbidden());
@@ -131,14 +133,14 @@ class NotificationAccessAndLogTests extends NotificationTestBase {
         raiseAt("2033-05-17T23:59:59", "L:end-of-17", person);
         raiseAt("2033-05-18T00:00:00", "L:start-of-18", person);
 
-        mockMvc.perform(as(get("/notifications/log?from=2033-05-17&to=2033-05-17&limit=500"), manager))
+        mockMvc.perform(as(get("/notifications/log?from=2033-05-17&to=2033-05-17&limit=500"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + person.getId() + "')]", hasSize(3)));
-        mockMvc.perform(as(get("/notifications/log?from=2033-05-16&to=2033-05-16&limit=500"), manager))
+        mockMvc.perform(as(get("/notifications/log?from=2033-05-16&to=2033-05-16&limit=500"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + person.getId() + "')]", hasSize(1)));
-        mockMvc.perform(as(get("/notifications/log?from=2033-05-18&to=2033-05-18&limit=500"), manager))
+        mockMvc.perform(as(get("/notifications/log?from=2033-05-18&to=2033-05-18&limit=500"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + person.getId() + "')]", hasSize(1)));
-        mockMvc.perform(as(get("/notifications/log?from=2033-05-18&to=2033-05-17"), manager)).andExpect(status().isBadRequest());
-        mockMvc.perform(as(get("/notifications/log?from=17-05-2033"), manager)).andExpect(status().isBadRequest());
+        mockMvc.perform(as(get("/notifications/log?from=2033-05-18&to=2033-05-17"), logReader)).andExpect(status().isBadRequest());
+        mockMvc.perform(as(get("/notifications/log?from=17-05-2033"), logReader)).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -155,16 +157,16 @@ class NotificationAccessAndLogTests extends NotificationTestBase {
         deliveryService.runOnce();
 
         String day = "from=2033-05-17&to=2033-05-17&limit=500&";
-        mockMvc.perform(as(get("/notifications/log?" + day + "deliveryStatus=SENT"), manager))
+        mockMvc.perform(as(get("/notifications/log?" + day + "deliveryStatus=SENT"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + linked.getId() + "')]", hasSize(1)));
-        mockMvc.perform(as(get("/notifications/log?" + day + "deliveryStatus=FAILED"), manager))
+        mockMvc.perform(as(get("/notifications/log?" + day + "deliveryStatus=FAILED"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + linked.getId() + "')].error").value("Telegram refused the request (HTTP 400)"));
-        mockMvc.perform(as(get("/notifications/log?" + day + "deliveryStatus=NO_CHANNEL"), manager))
+        mockMvc.perform(as(get("/notifications/log?" + day + "deliveryStatus=NO_CHANNEL"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + unlinked.getId() + "')]", hasSize(1)))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + linked.getId() + "')]", hasSize(0)));
-        mockMvc.perform(as(get("/notifications/log?" + day + "type=LATE"), manager))
+        mockMvc.perform(as(get("/notifications/log?" + day + "type=LATE"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + linked.getId() + "')]", hasSize(0)));
-        mockMvc.perform(as(get("/notifications/log?" + day + "type=BLOCK_LAST_DAY&deliveryStatus=PENDING"), manager))
+        mockMvc.perform(as(get("/notifications/log?" + day + "type=BLOCK_LAST_DAY&deliveryStatus=PENDING"), logReader))
                 .andExpect(jsonPath("$[?(@.recipientUserId=='" + linked.getId() + "')]", hasSize(0)));
     }
 
@@ -176,6 +178,6 @@ class NotificationAccessAndLogTests extends NotificationTestBase {
         raiseAt("2033-05-17T10:01", "N:2", person);
         raiseAt("2033-05-17T10:02", "N:3", person);
 
-        mockMvc.perform(as(get("/notifications/log?from=2033-05-17&to=2033-05-17&limit=2"), manager)).andExpect(jsonPath("$", hasSize(2)));
+        mockMvc.perform(as(get("/notifications/log?from=2033-05-17&to=2033-05-17&limit=2"), logReader)).andExpect(jsonPath("$", hasSize(2)));
     }
 }

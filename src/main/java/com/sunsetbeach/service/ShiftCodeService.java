@@ -7,6 +7,7 @@ import com.sunsetbeach.entity.ShiftCodeEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
+import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.mapper.DateText;
@@ -115,6 +116,11 @@ public class ShiftCodeService {
 
     @Transactional
     public ShiftCode create(ShiftCodeCreateInput input, String actorUserId) {
+        return create(input, actorUserId, true);
+    }
+
+    @Transactional
+    public ShiftCode create(ShiftCodeCreateInput input, String actorUserId, boolean sickLeaveAllowed) {
         LocalTime start1 = parseTime(input.getStartTime1().orElse(null));
         LocalTime end1 = parseTime(input.getEndTime1().orElse(null));
         LocalTime start2 = parseTime(input.getStartTime2().orElse(null));
@@ -139,6 +145,7 @@ public class ShiftCodeService {
                 .map(ShiftCodeEntity::isRequiresCertificate)
                 .orElse(false);
         boolean requiresCertificate = requiresCertificate(input.getRequiresCertificate(), input.getKind(), previouslyRequired);
+        requireMayChangeCertificateFlag(sickLeaveAllowed, previouslyRequired, requiresCertificate);
 
         // Retires the current version of this exact (staffArea, code) pair, if one exists - the
         // new row takes over for anything created from here on, every RosterEntry already
@@ -208,6 +215,11 @@ public class ShiftCodeService {
      */
     @Transactional
     public ShiftCode createVersion(String id, ShiftCodeVersionInput input, String actorUserId) {
+        return createVersion(id, input, actorUserId, true);
+    }
+
+    @Transactional
+    public ShiftCode createVersion(String id, ShiftCodeVersionInput input, String actorUserId, boolean sickLeaveAllowed) {
         ShiftCodeEntity current = shiftCodeRepository.findById(id).orElseThrow(() -> new NotFoundException("Shift code not found"));
         if (!current.isActive()) {
             throw new ConflictException("This is a retired version of \"" + current.getCode() + "\" - edit the current one instead");
@@ -234,6 +246,7 @@ public class ShiftCodeService {
         }
         String before = describeTerms(current);
         boolean requiresCertificate = requiresCertificate(input.getRequiresCertificate(), input.getKind(), current.isRequiresCertificate());
+        requireMayChangeCertificateFlag(sickLeaveAllowed, current.isRequiresCertificate(), requiresCertificate);
 
         ShiftCodeEntity target;
         if (current.getEffectiveFrom().isBefore(effectiveFrom)) {
@@ -317,6 +330,16 @@ public class ShiftCodeService {
             requireAbsence(kind);
         }
         return asked;
+    }
+
+    /**
+     * Whether a code needs a medical certificate is ADMIN's and HR's to say: a manager's new version that dropped
+     * it would turn sick leave into an ordinary code they could assign.
+     */
+    private static void requireMayChangeCertificateFlag(boolean sickLeaveAllowed, boolean before, boolean after) {
+        if (!sickLeaveAllowed && before != after) {
+            throw new ForbiddenException("Only the HR director and administrators can change whether a code needs a medical certificate");
+        }
     }
 
     private static void requireAbsence(ShiftCodeKind kind) {

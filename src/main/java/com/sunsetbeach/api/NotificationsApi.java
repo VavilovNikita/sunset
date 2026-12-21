@@ -188,7 +188,7 @@ public interface NotificationsApi {
 
     /**
      * GET /notifications/log : What was sent to whom, and whether it arrived
-     * Requires MANAGER or above. Newest first. &#x60;from&#x60; / &#x60;to&#x60; are hotel (Asia/Bangkok) days, both inclusive. &#x60;deliveryStatus&#x60; &#x60;NO_CHANNEL&#x60; means the recipient had no linked chat when the message was raised. At most &#x60;limit&#x60; rows (default 200, at most 500). 
+     * Requires ADMIN. Newest first. &#x60;from&#x60; / &#x60;to&#x60; are hotel (Asia/Bangkok) days, both inclusive. &#x60;deliveryStatus&#x60; &#x60;NO_CHANNEL&#x60; means the recipient had no linked chat when the message was raised. At most &#x60;limit&#x60; rows (default 200, at most 500). 
      *
      * @param from  (optional)
      * @param to  (optional)
@@ -198,7 +198,7 @@ public interface NotificationsApi {
      * @return The entries. (status code 200)
      *         or A date that is not YYYY-MM-DD, or &#x60;from&#x60; after &#x60;to&#x60;. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,

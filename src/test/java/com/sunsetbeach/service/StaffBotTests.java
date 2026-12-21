@@ -1038,7 +1038,7 @@ class StaffBotTests extends NotificationTestBase {
                 .andExpect(status().isForbidden());
         mockMvc.perform(as(post("/roster/generate").contentType(MediaType.APPLICATION_JSON).content("{}"), hr)).andExpect(status().isForbidden());
         // A manager reads the requests but is not a decider (no HR function, not an administrator).
-        mockMvc.perform(as(get("/shift-change-requests"), manager)).andExpect(status().isOk());
+        mockMvc.perform(as(get("/shift-change-requests"), manager)).andExpect(status().isForbidden());
         mockMvc.perform(as(post("/shift-change-requests/" + request.getId() + "/decision").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"decision\":\"APPROVE\"}"), manager)).andExpect(status().isForbidden());
         // A waiter without the function reads nothing here.
@@ -1057,7 +1057,7 @@ class StaffBotTests extends NotificationTestBase {
         RosterEntryEntity entry = entry(employee, SHIFT_DAY);
         ShiftChangeRequestEntity request = file(entry, ShiftChangeRequestType.MOVE, TARGET_DAY, "x");
 
-        mockMvc.perform(as(get("/roster?year=" + SHIFT_DAY.getYear() + "&month=" + SHIFT_DAY.getMonthValue()), manager))
+        mockMvc.perform(as(get("/roster?year=" + SHIFT_DAY.getYear() + "&month=" + SHIFT_DAY.getMonthValue()), admin("Grid Admin")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.entries[?(@.id == '" + entry.getId() + "')].pendingShiftRequestId").value(request.getId()))
                 .andExpect(jsonPath("$.entries[?(@.id == '" + entry.getId() + "')].pendingShiftRequestType").value("MOVE"));

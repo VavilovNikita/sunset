@@ -233,13 +233,10 @@ class MedicalCertificateTests extends NotificationTestBase {
     // ---- who may do what ---------------------------------------------------------------------------------
 
     @Test
-    void theHrDirectorAndAdministratorsOpenFiles_aManagerOnlySeesThatTheyExist() throws Exception {
+    void theHrDirectorAndAdministratorsOpenFiles_aManagerWithoutHrIsRefused() throws Exception {
         JsonNode certificate = certificate(D1, D2, NOTE, file(FILE_NAME, PDF));
 
-        MockHttpServletResponse list = send(get("/medical-certificates").param("employeeUserId", employee.getId()), manager);
-        assertThat(list.getStatus()).isEqualTo(200);
-        assertThat(json(list).get(0).get("fileCount").asInt()).isEqualTo(1);
-
+        assertThat(send(get("/medical-certificates").param("employeeUserId", employee.getId()), manager).getStatus()).isEqualTo(403);
         assertThat(send(get(fileUrl(certificate, 0)), manager).getStatus()).isEqualTo(403);
         assertThat(send(upload(D1, D2, null, file("a.pdf", PDF)), manager).getStatus()).isEqualTo(403);
         assertThat(send(multipart(HttpMethod.POST, "/medical-certificates/" + id(certificate) + "/files").file(file("a.pdf", PDF)), manager)
@@ -270,20 +267,8 @@ class MedicalCertificateTests extends NotificationTestBase {
         certificate(D3, D3, null, file(FILE_NAME, PDF));
         String base = "/medical-certificates/" + id(certificate);
 
-        MockHttpServletResponse list = send(get("/medical-certificates").param("employeeUserId", employee.getId()), manager);
-
-        assertThat(list.getStatus()).isEqualTo(200);
-        assertThat(json(list)).hasSize(2).allSatisfy(c -> {
-            // Left out altogether: not null, not an empty list, not a placeholder.
-            assertThat(c.has("note")).isFalse();
-            assertThat(c.has("files")).isFalse();
-            assertThat(c.propertyNames()).containsExactlyInAnyOrder(
-                    "id", "employeeUserId", "employeeName", "fromDate", "toDate", "uploadedByUserId", "uploadedByName", "createdAt", "fileCount");
-        });
-        assertThat(json(list).valueStream().map(c -> c.get("fileCount").asInt())).containsExactlyInAnyOrder(1, 2);
-
         // Everything else a manager can ask about it, refusals included.
-        List<MockHttpServletResponse> responses = new ArrayList<>(List.of(list));
+        List<MockHttpServletResponse> responses = new ArrayList<>();
         for (AbstractMockHttpServletRequestBuilder<?> request : List.<AbstractMockHttpServletRequestBuilder<?>>of(
                 get("/medical-certificates"), get("/roster?year=2033&month=5"), get("/audit-log?entityType=MEDICAL_CERTIFICATE"),
                 sickLeave(mc, D1, D1, null), upload(D1, D1, null, file("a.pdf", PDF)), get(fileUrl(certificate, 0)),
@@ -355,12 +340,12 @@ class MedicalCertificateTests extends NotificationTestBase {
     }
 
     @Test
-    void withoutManagerRankOrTheHrFunction_everythingIsRefused() throws Exception {
+    void withoutTheHrFunctionOrTheAdminRole_everythingIsRefused() throws Exception {
         JsonNode certificate = certificate(D1, D1, null, file("a.pdf", PDF));
         RosterEntryEntity sickDay = entry(employee, D1, mc);
         String base = "/medical-certificates/" + id(certificate);
 
-        for (UserEntity nobody : List.of(user("Cass Cashier", Role.CASHIER), user("Wim Waiter", Role.WAITER, "ENGINEER", "THERAPIST"))) {
+        for (UserEntity nobody : List.of(user("Cass Cashier", Role.CASHIER), user("Wim Waiter", Role.WAITER, "ENGINEER", "THERAPIST"), manager)) {
             for (AbstractMockHttpServletRequestBuilder<?> request : List.of(
                     get("/medical-certificates"), upload(D1, D1, null, file("b.pdf", PDF)),
                     multipart(HttpMethod.POST, base + "/files").file(file("b.pdf", PDF)),
@@ -540,13 +525,12 @@ class MedicalCertificateTests extends NotificationTestBase {
     }
 
     @Test
-    void sickLeave_aManagerRecordsTheDaysButCannotAttach() throws Exception {
-        assertThat(send(sickLeave(mc, D1, D1, null, file("a.pdf", PDF)), manager).getStatus()).isEqualTo(403);
-        assertThat(send(sickLeave(mc, D1, D1, NOTE), manager).getStatus()).isEqualTo(403);
+    void sickLeave_isNotAManagersToRecord_andTheHrDirectorMayRecordItWithoutACertificate() throws Exception {
+        assertThat(send(sickLeave(mc, D1, D1, null), manager).getStatus()).isEqualTo(403);
         assertThat(codeOn(D1)).isNull();
 
         // A form with no file chosen still sends one empty, unnamed part.
-        assertThat(send(sickLeave(mc, D1, D1, null, file("", new byte[0])), manager).getStatus()).isEqualTo(200);
+        assertThat(send(sickLeave(mc, D1, D1, null, file("", new byte[0])), hr).getStatus()).isEqualTo(200);
         assertThat(codeOn(D1)).isEqualTo(mc.getId());
         assertThat(certificatesOfEmployee()).isZero();
     }
@@ -645,8 +629,7 @@ class MedicalCertificateTests extends NotificationTestBase {
                 post(sickUrl + "/swap").content("{\"otherEntryId\":\"" + shift.getId() + "\"}"),
                 patch(sickUrl + "/lock").content("{\"locked\":true}"),
                 delete(shiftUrl),
-                post("/roster/generate?year=2033&month=5"), post("/roster/copy").content("{\"year\":2033,\"month\":7}"),
-                patch("/shift-codes/" + dayOff.getId() + "/requires-certificate").content("{\"requiresCertificate\":true}"))) {
+                post("/roster/generate?year=2033&month=5"), post("/roster/copy").content("{\"year\":2033,\"month\":7}"))) {
             request.contentType(MediaType.APPLICATION_JSON);
             assertThat(send(request, hr).getStatus()).as(request.buildRequest(null).getRequestURI()).isEqualTo(403);
         }
@@ -677,7 +660,7 @@ class MedicalCertificateTests extends NotificationTestBase {
         entry(colleague, D4, mc);
         certificate(D4, D4, null, file("c.pdf", PDF));
 
-        MockHttpServletResponse response = send(get("/roster?year=2033&month=5"), manager);
+        MockHttpServletResponse response = send(get("/roster?year=2033&month=5"), hr);
 
         assertThat(response.getStatus()).isEqualTo(200);
         List<JsonNode> entries = json(response).get("entries").valueStream().filter(e -> userIds.contains(e.get("employeeUserId").asString())).toList();
@@ -685,6 +668,9 @@ class MedicalCertificateTests extends NotificationTestBase {
         assertThat(entryOn(entries, employee, D2).hasNonNull("certificateId")).isTrue();
         assertThat(entryOn(entries, employee, D3).hasNonNull("certificateId")).isFalse();
         assertThat(entryOn(entries, colleague, D4).hasNonNull("certificateId")).isFalse();
+        // A manager without HR sees the codes, not that a certificate exists.
+        assertThat(json(send(get("/roster?year=2033&month=5"), manager)).get("entries").valueStream())
+                .isNotEmpty().noneMatch(e -> e.has("certificateId"));
     }
 
     @Test

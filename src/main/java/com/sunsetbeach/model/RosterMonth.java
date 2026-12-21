@@ -46,12 +46,11 @@ public class RosterMonth {
   /**
    * Constructor with only required parameters
    */
-  public RosterMonth(Integer year, Integer month, List<@Valid RosterEntry> entries, List<@Valid RosterEmployee> employees, List<@Valid RosterCoverageWarning> coverageWarnings) {
+  public RosterMonth(Integer year, Integer month, List<@Valid RosterEntry> entries, List<@Valid RosterEmployee> employees) {
     this.year = year;
     this.month = month;
     this.entries = entries;
     this.employees = employees;
-    this.coverageWarnings = coverageWarnings;
   }
 
   public RosterMonth year(Integer year) {
@@ -160,10 +159,11 @@ public class RosterMonth {
   }
 
   /**
-   * Get coverageWarnings
+   * Absent for a manager without the `HR` job function.
    * @return coverageWarnings
    */
-  @NotNull @Valid 
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  @Valid 
   @JsonProperty("coverageWarnings")
   public List<@Valid RosterCoverageWarning> getCoverageWarnings() {
     return coverageWarnings;

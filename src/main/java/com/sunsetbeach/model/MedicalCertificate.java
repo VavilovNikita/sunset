@@ -20,7 +20,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * A medical certificate kept for one employee and a period of hotel dates (both ends inclusive, at most 90 days). It stands on its own: removing a roster day never removes it, and nothing deletes it automatically. &#x60;note&#x60; and &#x60;files&#x60; are health data, present only for the &#x60;HR&#x60; job function and ADMIN; for anyone else the two properties are absent. 
+ * A medical certificate kept for one employee and a period of hotel dates (both ends inclusive, at most 90 days). It stands on its own: removing a roster day never removes it, and nothing deletes it automatically. Health data: only the &#x60;HR&#x60; job function and ADMIN can read a certificate at all. 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -170,7 +170,7 @@ public class MedicalCertificate {
   }
 
   /**
-   * `HR` and ADMIN only. Absent when there is no note, and absent for anyone else.
+   * Absent when there is no note.
    * @return note
    */
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -274,7 +274,7 @@ public class MedicalCertificate {
   }
 
   /**
-   * `HR` and ADMIN only; absent for anyone else, who gets `fileCount` alone.
+   * The files on record.
    * @return files
    */
   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)

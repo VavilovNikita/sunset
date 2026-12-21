@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
- * "Who is on shift" for managers (and, if the setting allows, the HR director): the attendance board
+ * "Who is on shift" for administrators (and, if the setting allows, the HR director): the attendance board
  * ({@link AttendanceService#getTodayShiftBoard}, the {@code GET /attendance/today} derivation) in words, by department -
  * late, absent, on shift, still to come, finished. Nothing is derived here; a person's state is the board's row.
  *
@@ -56,10 +56,11 @@ public class WhoIsOnShiftCommand implements BotCommandHandler {
         return settings.isWhoIsOnShiftEnabled();
     }
 
-    /** MANAGER+; the HR director too while {@code whoIsOnShiftForHr} is on (they can already read attendance). */
+    /** ADMIN; the HR director too while {@code whoIsOnShiftForHr} is on. Attendance is not a manager's to see. */
     @Override
     public boolean availableTo(UserEntity user, LocalDate today) {
-        return BotAccess.managerPlus(user) || (BotAccess.hasFunction(user, "HR") && settingsService.getEntity().isWhoIsOnShiftForHr());
+        return user != null && user.isActive() && (user.getRole() == com.sunsetbeach.model.Role.ADMIN
+                || (BotAccess.hasFunction(user, "HR") && settingsService.getEntity().isWhoIsOnShiftForHr()));
     }
 
     @Override

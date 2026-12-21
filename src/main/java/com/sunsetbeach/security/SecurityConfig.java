@@ -412,38 +412,41 @@ public class SecurityConfig {
                         // bare "/roster" MANAGER+ rule below, so order relative to it doesn't
                         // matter, listed here next to the rest of this module's ADMIN-only rules.
                         .requestMatchers("/roster/export").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
-                        // Everything else roster-shaped is MANAGER or above - the whole grid,
-                        // editing it (move/reassign/swap/lock/generate), employee patterns,
-                        // coverage minimums, pay rates, attendance, and the actuals export all
-                        // sit behind the same floor as pay itself, per this module's own
-                        // proposal ("visible only to admin and manager... not merely hidden on a
-                        // screen"). Bare resource path and its "/**" nested paths are both listed
-                        // explicitly, deliberately, rather than relying on "/**" alone to also
-                        // match the bare path - not worth leaving to an AntPathMatcher edge case
-                        // EndpointCoverageTests wouldn't catch either (it confirms every path has
-                        // *a* rule, not that the rule actually matches every method on it).
-                        // The HR director (job function HR, a second axis - never a role) READS the month's roster, its
-                        // employees and the attendance summary: whoever decides shift requests must see the data they
-                        // decide on. Reads only - every write stays MANAGER+ below. Specific GET matchers first.
-                        .requestMatchers(HttpMethod.GET, "/roster", "/roster/employees", "/attendance/summary").access(managerPlusOrHr())
-                        // Sick leave is the HR director's own to record: a period of a medical-certificate code, and
-                        // taking such an entry back. The service refuses every other code for them. Before the
-                        // MANAGER-floor roster rules below.
-                        .requestMatchers(HttpMethod.POST, "/roster/medical-leave").access(managerPlusOrHr())
+                        // Attendance, everything that follows from it, pay rates, patterns, coverage minimums, sick
+                        // leave, medical certificates and shift requests are ADMIN or HR (owner's decision,
+                        // 21 December 2026): a MANAGER works with the schedule only. Writes of attendance, patterns,
+                        // coverage and pay rates are ADMIN only - HR gets no new write rights. These specific rules
+                        // come before the MANAGER-floor roster rules below. HR is hasAuthority(FUNCTION_HR), never
+                        // hasRole.
+                        .requestMatchers(HttpMethod.GET, "/roster", "/roster/employees").access(managerPlusOrHr())
+                        .requestMatchers(HttpMethod.GET, "/roster/actuals-export").access(adminOrHr())
+                        .requestMatchers(HttpMethod.POST, "/roster/medical-leave").access(adminOrHr())
+                        // A manager removes ordinary entries; HR (below MANAGER) removes sick leave only. Which entry
+                        // needs which is the service's (RosterService#deleteEntry) - a route can't see it.
                         .requestMatchers(HttpMethod.DELETE, "/roster/entries/*").access(managerPlusOrHr())
-                        // Certificates: MANAGER+ or HR may see that one exists. Who adds, opens or deletes a file is
-                        // decided in MedicalCertificateService (HR and ADMIN; deleting ADMIN only).
-                        .requestMatchers("/medical-certificates", "/medical-certificates/**").access(managerPlusOrHr())
+                        .requestMatchers("/medical-certificates", "/medical-certificates/**").access(adminOrHr())
+                        .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/requires-certificate").access(adminOrHr())
+                        .requestMatchers(HttpMethod.GET, "/employee-patterns", "/employee-patterns/**").access(adminOrHr())
+                        .requestMatchers("/employee-patterns", "/employee-patterns/**").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
+                        .requestMatchers(HttpMethod.GET, "/staff-area-coverage-rules", "/staff-area-coverage-rules/**").access(adminOrHr())
+                        .requestMatchers("/staff-area-coverage-rules", "/staff-area-coverage-rules/**").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
+                        .requestMatchers(HttpMethod.GET, "/employee-pay-rates", "/employee-pay-rates/**").access(adminOrHr())
+                        .requestMatchers("/employee-pay-rates", "/employee-pay-rates/**").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
+                        // server-time is a diagnostic of the terminals, ADMIN only, so before the GET rule.
+                        .requestMatchers("/attendance/server-time", "/attendance/devices", "/attendance/devices/**")
+                        .hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
+                        .requestMatchers(HttpMethod.GET, "/attendance", "/attendance/summary", "/attendance/today").access(adminOrHr())
+                        .requestMatchers("/attendance", "/attendance/**").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         // Payslips: ADMIN or the HR job function, whatever the role - not "MANAGER+ or HR". A salary is
                         // more sensitive than a medical certificate, so a manager without HR gets 403 on every route.
                         // HR is hasAuthority(FUNCTION_HR), never hasRole. The template (/settings/payslip) stays under
                         // the ADMIN-only /settings/** rule.
                         .requestMatchers("/payslips", "/payslips/**").access(adminOrHr())
                         // Shift requests (employees' asks to move/remove a shift, filed in the staff bot): reading is
-                        // MANAGER+ or HR; deciding, withdrawing and the HR director's leave are ADMIN or HR here, and the
+                        // ADMIN or HR; deciding, withdrawing and the HR director's leave are ADMIN or HR here, and the
                         // service then asks "are you one of today's deciders" (leave dates and the fallback setting
                         // decide that, which a route can't see). HR is hasAuthority(FUNCTION_HR), never hasRole.
-                        .requestMatchers(HttpMethod.GET, "/shift-change-requests", "/shift-change-requests/deciders").access(managerPlusOrHr())
+                        .requestMatchers(HttpMethod.GET, "/shift-change-requests", "/shift-change-requests/deciders").access(adminOrHr())
                         .requestMatchers(HttpMethod.PUT, "/shift-change-requests/hr-vacation").access(adminOrHr())
                         .requestMatchers(HttpMethod.POST, "/shift-change-requests/*/decision", "/shift-change-requests/*/cancel").access(adminOrHr())
                         .requestMatchers(HttpMethod.POST, "/shift-codes").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
@@ -453,18 +456,17 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/shift-codes/*/versions").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/kind").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/display-color").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/requires-certificate").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers("/employee-patterns", "/employee-patterns/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers("/roster/employees", "/roster/generate", "/roster/copy", "/roster/actuals-export").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
+                        // Generating and copying a month stay MANAGER+: the generator reads the patterns on the server,
+                        // so a manager need not see them.
+                        .requestMatchers("/roster/employees", "/roster/generate", "/roster/copy").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers("/roster", "/roster/entries", "/roster/entries/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers("/staff-area-coverage-rules", "/staff-area-coverage-rules/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers("/attendance", "/attendance/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        // Notification centre: status, the staff list, linking a Telegram chat, language and the
-                        // log are MANAGER+ (a manager who can link a chat must also see who there is to link -
+                        // Notification centre: status, the staff list, linking a Telegram chat and language
+                        // are MANAGER+ (a manager who can link a chat must also see who there is to link -
                         // /users/** is ADMIN-only, so /notifications/staff is its own list). The settings are
-                        // ADMIN through /settings/** above. Telegram is polled, never called in: no public route.
+                        // ADMIN through /settings/** above. Telegram is polled, never called in: no public route. The log is
+                        // ADMIN only: its texts tell who was late or absent.
+                        .requestMatchers("/notifications/log").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         .requestMatchers("/notifications/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers("/employee-pay-rates", "/employee-pay-rates/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         // SiteMinder import: the polling script's own credential only (see
                         // IntegrationKeyAuthFilter) - hasAuthority, not hasRole, so no staff role
                         // reaches it through the hierarchy. The mapping table it reads is room-type

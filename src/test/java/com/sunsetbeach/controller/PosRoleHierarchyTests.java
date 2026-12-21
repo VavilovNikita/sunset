@@ -2128,7 +2128,7 @@ class PosRoleHierarchyTests {
 
     @Test
     void createShiftCode_withManagerToken_isCreated() throws Exception {
-        when(shiftCodeService.create(any(), anyString())).thenReturn(sampleShiftCode());
+        when(shiftCodeService.create(any(), anyString(), org.mockito.ArgumentMatchers.eq(false))).thenReturn(sampleShiftCode());
         mockMvc.perform(post("/shift-codes")
                         .header("Authorization", token(Role.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -2165,7 +2165,7 @@ class PosRoleHierarchyTests {
 
     @Test
     void moveRosterEntry_withManagerToken_isOk() throws Exception {
-        when(rosterService.moveEntry(eq("entry-1"), any(), anyString())).thenReturn(sampleRosterEntry());
+        when(rosterService.moveEntry(eq("entry-1"), any(), anyString(), eq(false))).thenReturn(sampleRosterEntry());
         mockMvc.perform(patch("/roster/entries/entry-1/date")
                         .header("Authorization", token(Role.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -2183,10 +2183,10 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void setStaffAreaCoverageRule_withManagerToken_isOk() throws Exception {
+    void setStaffAreaCoverageRule_withAdminToken_isOk() throws Exception {
         when(staffAreaCoverageRuleService.set(any(), any(), anyString())).thenReturn(sampleCoverageRule());
         mockMvc.perform(put("/staff-area-coverage-rules/KITCHEN")
-                        .header("Authorization", token(Role.MANAGER))
+                        .header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new com.sunsetbeach.model.StaffAreaCoverageRuleInput(2))))
                 .andExpect(status().isOk());
@@ -2203,10 +2203,10 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void recordAttendancePunch_withManagerToken_isCreated() throws Exception {
+    void recordAttendancePunch_withAdminToken_isCreated() throws Exception {
         when(attendanceService.recordPunch(any(), anyString())).thenReturn(sampleAttendancePunch());
         mockMvc.perform(post("/attendance")
-                        .header("Authorization", token(Role.MANAGER))
+                        .header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new com.sunsetbeach.model.AttendancePunchCreateInput(
                                 "user-1", OffsetDateTime.now(), com.sunsetbeach.model.PunchDirection.IN))))
@@ -2219,9 +2219,9 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void listAttendanceDevices_withManagerToken_isOk() throws Exception {
+    void listAttendanceDevices_withAdminToken_isOk() throws Exception {
         when(attendanceDeviceService.list()).thenReturn(List.of(sampleAttendanceDevice()));
-        mockMvc.perform(get("/attendance/devices").header("Authorization", token(Role.MANAGER))).andExpect(status().isOk());
+        mockMvc.perform(get("/attendance/devices").header("Authorization", token(Role.ADMIN))).andExpect(status().isOk());
     }
 
     @Test
@@ -2234,20 +2234,20 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void createAttendanceDevice_withManagerToken_isCreated() throws Exception {
+    void createAttendanceDevice_withAdminToken_isCreated() throws Exception {
         when(attendanceDeviceService.create(any())).thenReturn(sampleAttendanceDevice());
         mockMvc.perform(post("/attendance/devices")
-                        .header("Authorization", token(Role.MANAGER))
+                        .header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(sampleAttendanceDeviceInput())))
                 .andExpect(status().isCreated());
     }
 
     @Test
-    void updateAttendanceDevice_withManagerToken_isOk() throws Exception {
+    void updateAttendanceDevice_withAdminToken_isOk() throws Exception {
         when(attendanceDeviceService.update(eq("device-1"), any())).thenReturn(sampleAttendanceDevice());
         mockMvc.perform(patch("/attendance/devices/device-1")
-                        .header("Authorization", token(Role.MANAGER))
+                        .header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(sampleAttendanceDeviceInput())))
                 .andExpect(status().isOk());
@@ -2259,8 +2259,8 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void deleteAttendanceDevice_withManagerToken_isOk() throws Exception {
-        mockMvc.perform(delete("/attendance/devices/device-1").header("Authorization", token(Role.MANAGER))).andExpect(status().isOk());
+    void deleteAttendanceDevice_withAdminToken_isOk() throws Exception {
+        mockMvc.perform(delete("/attendance/devices/device-1").header("Authorization", token(Role.ADMIN))).andExpect(status().isOk());
     }
 
     @Test
@@ -2269,9 +2269,9 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void resyncAttendanceDevice_withManagerToken_isOk() throws Exception {
+    void resyncAttendanceDevice_withAdminToken_isOk() throws Exception {
         when(attendanceDeviceService.resync("device-1")).thenReturn(sampleAttendanceDevice());
-        mockMvc.perform(post("/attendance/devices/device-1/resync").header("Authorization", token(Role.MANAGER))).andExpect(status().isOk());
+        mockMvc.perform(post("/attendance/devices/device-1/resync").header("Authorization", token(Role.ADMIN))).andExpect(status().isOk());
     }
 
     @Test
@@ -2284,10 +2284,10 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void createEmployeePayRate_withManagerToken_isCreated() throws Exception {
+    void createEmployeePayRate_withAdminToken_isCreated() throws Exception {
         when(employeePayRateService.create(any(), anyString())).thenReturn(sampleEmployeePayRate());
         mockMvc.perform(post("/employee-pay-rates")
-                        .header("Authorization", token(Role.MANAGER))
+                        .header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new com.sunsetbeach.model.EmployeePayRateCreateInput("user-1", "700.00", "2027-01-01"))))
                 .andExpect(status().isCreated());
@@ -2299,9 +2299,9 @@ class PosRoleHierarchyTests {
     }
 
     @Test
-    void exportRosterActuals_withManagerToken_isOk() throws Exception {
+    void exportRosterActuals_withAdminToken_isOk() throws Exception {
         when(rosterExportService.exportActuals(anyInt(), anyInt(), anyString())).thenReturn(new byte[0]);
-        mockMvc.perform(get("/roster/actuals-export?year=2027&month=1").header("Authorization", token(Role.MANAGER))).andExpect(status().isOk());
+        mockMvc.perform(get("/roster/actuals-export?year=2027&month=1").header("Authorization", token(Role.ADMIN))).andExpect(status().isOk());
     }
 
     // --- The Excel schedule importer is ADMIN only - a floor stricter than the rest of Roster's MANAGER+ ---
@@ -2376,7 +2376,7 @@ class PosRoleHierarchyTests {
     }
 
     private static com.sunsetbeach.model.RosterMonth sampleRosterMonth() {
-        return new com.sunsetbeach.model.RosterMonth(2027, 1, java.util.List.of(), java.util.List.of(), java.util.List.of());
+        return new com.sunsetbeach.model.RosterMonth(2027, 1, java.util.List.of(), java.util.List.of());
     }
 
     private static com.sunsetbeach.model.StaffAreaCoverageRule sampleCoverageRule() {

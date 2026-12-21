@@ -259,7 +259,7 @@ public interface MedicalCertificatesApi {
 
     /**
      * GET /medical-certificates/{id}/files/{fileId} : Download one file of a certificate
-     * &#x60;HR&#x60; job function or ADMIN (a manager gets 403: managers see that a certificate exists, not its content). Sent as an attachment under its original name, with &#x60;Cache-Control: no-store&#x60; and &#x60;X-Content-Type-Options: nosniff&#x60;. Every download is written to the audit log. Never served under &#x60;/uploads/_**&#x60;. 
+     * &#x60;HR&#x60; job function or ADMIN (a manager without &#x60;HR&#x60; gets 403). Sent as an attachment under its original name, with &#x60;Cache-Control: no-store&#x60; and &#x60;X-Content-Type-Options: nosniff&#x60;. Every download is written to the audit log. Never served under &#x60;/uploads/_**&#x60;. 
      *
      * @param id  (required)
      * @param fileId  (required)
@@ -304,14 +304,14 @@ public interface MedicalCertificatesApi {
 
     /**
      * GET /medical-certificates : List certificates
-     * Requires MANAGER or above, or the &#x60;HR&#x60; job function. &#x60;from&#x60;/&#x60;to&#x60; select the certificates whose period overlaps that range (either may be omitted). Newest first. No file content. **A caller who is neither &#x60;HR&#x60; nor ADMIN gets no &#x60;note&#x60; and no &#x60;files&#x60;** - a note and a file name can carry a diagnosis - only who the certificate is for, its dates, who uploaded it and when, and &#x60;fileCount&#x60;. Both properties are left out of the response, not sent as null. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function. &#x60;from&#x60;/&#x60;to&#x60; select the certificates whose period overlaps that range (either may be omitted). Newest first. No file content. **A caller who is neither &#x60;HR&#x60; nor ADMIN gets no &#x60;note&#x60; and no &#x60;files&#x60;** - a note and a file name can carry a diagnosis - only who the certificate is for, its dates, who uploaded it and when, and &#x60;fileCount&#x60;. Both properties are left out of the response, not sent as null. 
      *
      * @param employeeUserId  (optional)
      * @param from  (optional)
      * @param to  (optional)
      * @return The matching certificates. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,

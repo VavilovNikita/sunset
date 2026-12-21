@@ -61,13 +61,9 @@ public class MedicalLeaveService {
 
     public RosterMedicalLeaveResult record(
             String employeeUserId, String fromDate, String toDate, String shiftCodeId, String note, List<MultipartFile> files,
-            MedicalCertificateService.Access access, String actorUserId) {
+            String actorUserId) {
         List<MultipartFile> chosen = storage.chosen(files);
         String cleanNote = MedicalCertificateService.cleanNote(note);
-        // A manager records the days; what goes into a certificate is the HR director's and the administrators'.
-        if (!chosen.isEmpty() || cleanNote != null) {
-            access.requireFiles();
-        }
         if (cleanNote != null && chosen.isEmpty()) {
             throw ValidationException.field("note", "The note is kept with the certificate - attach a file, or leave the note empty");
         }
@@ -123,7 +119,7 @@ public class MedicalLeaveService {
         RosterMedicalLeaveResult result = new RosterMedicalLeaveResult(
                 text(days.created()), text(days.replaced()), text(days.unchanged()), text(days.unlocked()));
         if (outcome.certificateId() != null) {
-            result.certificate(certificateService.get(outcome.certificateId(), access));
+            result.certificate(certificateService.get(outcome.certificateId()));
         }
         return result;
     }

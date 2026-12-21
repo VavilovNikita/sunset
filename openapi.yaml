@@ -43,12 +43,13 @@ tags:
   - name: Notifications
     description: >
       Staff notification centre: what was raised, to whom and over which channel (Telegram today), the
-      employees' linked chats and languages. MANAGER+; the settings are ADMIN (`/settings/notifications`).
+      employees' linked chats and languages. MANAGER+, except the log (`/notifications/log`), which is ADMIN;
+      the settings are ADMIN (`/settings/notifications`).
       Telegram is polled with getUpdates - nothing here is called by Telegram.
   - name: ShiftRequests
     description: >
       Employees' requests (made in the staff Telegram bot) to move or remove one of their shifts, and
-      the HR director's / administrators' decisions. Read: MANAGER+ or the `HR` job function; decide: `HR`
+      the HR director's / administrators' decisions. Read: `ADMIN` or the `HR` job function; decide: `HR`
       (or `ADMIN` while nobody holds it or they are away). An approval is applied through the roster's own code.
   - name: Auth
     description: >
@@ -229,17 +230,16 @@ tags:
       salaries being more sensitive than medical certificates. Amounts never appear in the audit log.
   - name: MedicalCertificates
     description: >
-      Medical (sick leave) certificates kept per employee and period. The route floor is MANAGER or
-      above, or the `HR` job function. What a certificate holds (its files) is health data: only the
-      HR director and administrators may add or open files, and only an administrator may delete.
+      Medical (sick leave) certificates kept per employee and period - health data: ADMIN or the `HR`
+      job function only (a manager without `HR` gets 403), and only an administrator may delete.
       Nothing is ever deleted automatically.
   - name: Roster
     description: >
       The staff work schedule - not `Shifts` (a cash-drawer session) or `Payments` (cross-shift
       cash reconciliation). See `RosterEntry`'s own description for the roster/attendance
-      naming split this module is built around. Viewing the full grid, editing it, setting
-      coverage minimums and employee patterns, and reading pay/attendance data are all MANAGER
-      or above - every employee (any role) may read their own entries via `GET /roster/me`, and
+      naming split this module is built around. Viewing the grid and editing it are MANAGER
+      or above; attendance, pay rates, coverage minimums, employee patterns and sick leave are
+      ADMIN or the `HR` job function (their writes ADMIN only, sick leave excepted). Every employee (any role) may read their own entries via `GET /roster/me`, and
       `GET /shift-codes` (what a code on the grid actually means) is open to any authenticated
       staff member for exactly that reason.
 
@@ -9364,7 +9364,13 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          description: >
+            Caller is below MANAGER; or the write would change whether the code needs a medical certificate
+            (`requiresCertificate`, a new version that drops it included) and they are neither ADMIN nor `HR`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
         "409":
           description: A version of this `(staffArea, code)` already starts on `effectiveFrom` (one version per start date). Use `POST /shift-codes/{id}/versions` to change it.
           content:
@@ -9430,7 +9436,13 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          description: >
+            Caller is below MANAGER; or the write would change whether the code needs a medical certificate
+            (`requiresCertificate`, a new version that drops it included) and they are neither ADMIN nor `HR`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
         "404":
           description: No such shift code.
           content:
@@ -9559,7 +9571,7 @@ paths:
       tags: [Roster]
       summary: Say whether this code needs a medical certificate, in place
       description: >
-        Requires MANAGER or above. Same no-versioning pattern as `PATCH /shift-codes/{id}/kind`:
+        Requires ADMIN or the `HR` job function. Same no-versioning pattern as `PATCH /shift-codes/{id}/kind`:
         `requiresCertificate` is a classification of what the code is, not an agreed term any
         `RosterEntry` depends on staying frozen, so this mutates the existing row. Only an `ABSENCE`
         code may carry it (400 otherwise).
@@ -9585,7 +9597,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
         "404":
           description: No such shift code.
           content:
@@ -9599,7 +9611,7 @@ paths:
       tags: [Roster]
       summary: List every employee's roster pattern
       description: >
-        Requires MANAGER or above. One row per employee who has a pattern set - an employee
+        Requires ADMIN or the `HR` job function. One row per employee who has a pattern set - an employee
         with none yet (just added, not set up) simply doesn't appear; `POST /roster/generate`
         only ever fills dates for employees who do.
       responses:
@@ -9614,7 +9626,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /employee-patterns/{employeeUserId}:
     parameters:
@@ -9628,7 +9640,7 @@ paths:
       tags: [Roster]
       summary: Set (or replace) one employee's roster pattern
       description: >
-        Requires MANAGER or above. Full replacement, not a partial update - matches this
+        Requires ADMIN. Full replacement, not a partial update - matches this
         project's own convention wherever the caller has no reason not to send everything.
         `defaultShiftCodeId`, if given, must be an active code belonging to the same
         `staffArea` named in this same body.
@@ -9654,7 +9666,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: No such employee.
           content:
@@ -9692,12 +9704,13 @@ paths:
       tags: [Roster]
       summary: The whole roster grid for one month
       description: >
-        Requires MANAGER or above. `coverageWarnings` is computed here, not on the frontend -
+        Requires MANAGER or above, or the `HR` job function. `coverageWarnings` is computed here, not on the frontend -
         every `(staffArea, date)` whose `countsAsWorked` entries fall below that area's
         `StaffAreaCoverageRule.minimumWorking` (default 0, meaning no rule set yet, never
         warns). This is a warning, not a block: the roster this endpoint returns can already be
         under-covered, same "the software doesn't get to veto a fact about the world" reasoning
-        `RoomUnitService#createBlock` already documents. Also readable with the `HR` job function. An
+        `RoomUnitService#createBlock` already documents. For a manager without `HR` the response has no
+        `coverageWarnings` and its entries no `certificateId` or `pendingShiftRequest*`. An
         entry whose code has `requiresCertificate` carries `certificateId` when a medical certificate
         covers that employee and date.
       parameters:
@@ -9819,7 +9832,8 @@ paths:
         overwritten (re-running is harmless), an inactive employee is skipped, and a copied code
         is re-pointed to the version of that code in force on the target date (see
         `ShiftCode.effectiveFrom`) - a code with no such version is skipped and counted, never
-        guessed. Notes and locks are not copied.
+        guessed. Notes and locks are not copied, and neither is sick leave (a code with
+        `requiresCertificate`), counted as `skippedSickLeave`.
       requestBody:
         required: true
         content:
@@ -9850,7 +9864,7 @@ paths:
       tags: [Roster]
       summary: Record sick leave - make every day of a period a medical-certificate code
       description: >
-        Requires MANAGER or above, or the `HR` job function. The one roster write the HR director has
+        Requires ADMIN or the `HR` job function. The one roster write the HR director has
         besides removing such an entry again. Every day from `fromDate` to `toDate` (inclusive, at
         most 90 days) becomes `shiftCodeId`, a code with `requiresCertificate`: a free day gets an
         entry; an entry with another code is removed and replaced, **a locked one too** (the history
@@ -9860,9 +9874,7 @@ paths:
 
 
         With files, a `MedicalCertificate` for the same period is created in the same transaction.
-        Sending files or a note needs the `HR` job function or ADMIN (403 otherwise - a manager
-        records the days only), and a note without a file is refused: it is kept with the
-        certificate. Without files only the days are set; the certificate can be attached later.
+        A note without a file is refused: it is kept with the certificate. Without files only the days are set; the certificate can be attached later.
       requestBody:
         required: true
         content:
@@ -9909,7 +9921,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Neither MANAGER or above nor `HR`; or files/a note from someone who is not `HR` or ADMIN.
+          description: Neither `ADMIN` nor `HR`.
           content:
             application/json:
               schema:
@@ -10487,7 +10499,7 @@ paths:
       tags: [MedicalCertificates]
       summary: List certificates
       description: >
-        Requires MANAGER or above, or the `HR` job function. `from`/`to` select the certificates whose
+        Requires ADMIN or the `HR` job function. `from`/`to` select the certificates whose
         period overlaps that range (either may be omitted). Newest first. No file content. **A caller
         who is neither `HR` nor ADMIN gets no `note` and no `files`** - a note and a file name can
         carry a diagnosis - only who the certificate is for, its dates, who uploaded it and when, and
@@ -10519,7 +10531,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
     post:
       operationId: createMedicalCertificate
       tags: [MedicalCertificates]
@@ -10720,8 +10732,7 @@ paths:
       tags: [MedicalCertificates]
       summary: Download one file of a certificate
       description: >
-        `HR` job function or ADMIN (a manager gets 403: managers see that a certificate exists, not
-        its content). Sent as an attachment under its original name, with `Cache-Control: no-store`
+        `HR` job function or ADMIN (a manager without `HR` gets 403). Sent as an attachment under its original name, with `Cache-Control: no-store`
         and `X-Content-Type-Options: nosniff`. Every download is written to the audit log. Never
         served under `/uploads/**`.
       responses:
@@ -10830,9 +10841,9 @@ paths:
       tags: [Roster]
       summary: Remove an entry (turn the day back into a day off)
       description: >
-        Requires MANAGER or above. The `HR` job function may call it too, **only for an entry whose
-        code has `requiresCertificate`** (undoing a sick day recorded by mistake; 403 for any other
-        entry). Refused on a `locked` entry - unlock it first. A medical certificate covering the
+        Requires MANAGER or above for an ordinary entry. An entry whose code has `requiresCertificate`
+        (a sick day) is removed by ADMIN or the `HR` job function only (403 for anyone else); the `HR`
+        job function below MANAGER may remove nothing else. Refused on a `locked` entry - unlock it first. A medical certificate covering the
         day is not touched.
       responses:
         "200":
@@ -11049,7 +11060,7 @@ paths:
       operationId: listStaffAreaCoverageRules
       tags: [Roster]
       summary: List every area's minimum-staffing rule
-      description: Requires MANAGER or above. An area with no rule set simply doesn't appear - treated as no minimum (never warns).
+      description: Requires ADMIN or the `HR` job function. An area with no rule set simply doesn't appear - treated as no minimum (never warns).
       responses:
         "200":
           description: Every rule currently set.
@@ -11062,7 +11073,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /staff-area-coverage-rules/{staffArea}:
     parameters:
@@ -11075,7 +11086,7 @@ paths:
       operationId: setStaffAreaCoverageRule
       tags: [Roster]
       summary: Set one area's minimum-staffing rule
-      description: Requires MANAGER or above.
+      description: Requires ADMIN.
       requestBody:
         required: true
         content:
@@ -11092,7 +11103,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
 
   /attendance:
     get:
@@ -11100,7 +11111,7 @@ paths:
       tags: [Roster]
       summary: List raw attendance punches
       description: >
-        Requires MANAGER or above. The raw stream, not paired sessions - see `AttendancePunch`'s
+        Requires ADMIN or the `HR` job function. The raw stream, not paired sessions - see `AttendancePunch`'s
         own description for why a split shift's four punches need no special handling here.
 
         Punches are never deleted or edited; a correction (`PUT /attendance/day`) *voids* the old
@@ -11143,14 +11154,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
     post:
       operationId: recordAttendancePunch
       tags: [Roster]
       summary: Record a punch by hand
       description: >
-        Requires MANAGER or above in v1 - an employee punching themselves on a shared device
+        Requires ADMIN in v1 - an employee punching themselves on a shared device
         needs the same identity-confirmation decision the phone POS already makes for money
         actions, deliberately not decided here (see this module's own proposal). `source` is
         always `MANUAL` from this endpoint; a future scanner integration writes the same table
@@ -11177,7 +11188,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: No such employee.
           content:
@@ -11191,7 +11202,7 @@ paths:
       tags: [Roster]
       summary: Replace one employee's punches for one day, keeping the old ones as history
       description: >
-        Requires MANAGER or above. The one way to fix a day: change a time, add or drop a punch,
+        Requires ADMIN. The one way to fix a day: change a time, add or drop a punch,
         clear the day, or roll it back to an earlier version (send that version's times again).
         `times` is the complete list of the day's punches in the hotel's own zone (`HH:mm`, strictly
         increasing); directions are not sent - they alternate `IN`, `OUT`, `IN`, ... in time order,
@@ -11229,7 +11240,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: No such employee.
           content:
@@ -11243,7 +11254,7 @@ paths:
       tags: [Roster]
       summary: Planned vs. actual, one employee, one month
       description: >
-        Requires MANAGER or above - same visibility floor as pay, since this is the data pay
+        Requires ADMIN or the `HR` job function - same visibility floor as pay, since this is the data pay
         depends on. One entry per day: the planned shift (if any - `OP` and a day off both carry
         no planned interval, distinguished by whether a `RosterEntry` exists at all, and `OP`'s
         own zero-interval shape means this never shows a fabricated zero planned. A day with an
@@ -11279,7 +11290,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /attendance/today:
     get:
@@ -11287,7 +11298,7 @@ paths:
       tags: [Roster]
       summary: Who's on shift right now
       description: >
-        Requires MANAGER or above, same floor as the rest of attendance. One row per employee
+        Requires ADMIN or the `HR` job function, same floor as the rest of attendance. One row per employee
         with a `countsAsWorked` `RosterEntry` for today - see `TodayShiftStatus`'s own description
         for exactly who that excludes. Meant to be polled (there is no push mechanism here): every
         value is computed fresh from this instant's `Clock`, today's `RosterEntry`/`ShiftCode`,
@@ -11304,7 +11315,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /attendance/server-time:
     get:
@@ -11312,7 +11323,7 @@ paths:
       tags: [Roster]
       summary: What time the server currently thinks it is
       description: >
-        Requires MANAGER or above, same floor as the rest of attendance. A diagnostic read of
+        Requires ADMIN, same floor as the rest of attendance. A diagnostic read of
         the app's own injected `Clock` bean (`ClockConfig`) - not a fresh `Instant.now()`/
         `LocalDateTime.now()` - so this can never disagree with what "today"/"now" actually
         resolves to for attendance and roster. Exists so a clock/timezone drift (the server
@@ -11328,14 +11339,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
 
   /attendance/devices:
     get:
       operationId: listAttendanceDevices
       tags: [AttendanceDevices]
       summary: List fingerprint terminals
-      description: Requires MANAGER or above. Every registered device, active or not.
+      description: Requires ADMIN. Every registered device, active or not.
       responses:
         "200":
           description: All devices.
@@ -11348,12 +11359,12 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
     post:
       operationId: createAttendanceDevice
       tags: [AttendanceDevices]
       summary: Register a fingerprint terminal
-      description: Requires MANAGER or above. `serial` must be unique - registering the same physical device twice is rejected with 409.
+      description: Requires ADMIN. `serial` must be unique - registering the same physical device twice is rejected with 409.
       requestBody:
         required: true
         content:
@@ -11376,7 +11387,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "409":
           description: A device with this serial is already registered.
           content:
@@ -11397,7 +11408,7 @@ paths:
       operationId: updateAttendanceDevice
       tags: [AttendanceDevices]
       summary: Update a fingerprint terminal
-      description: Requires MANAGER or above. Full replacement of all `AttendanceDeviceInput` fields - no partial update, same convention as `PrinterInput`.
+      description: Requires ADMIN. Full replacement of all `AttendanceDeviceInput` fields - no partial update, same convention as `PrinterInput`.
       requestBody:
         required: true
         content:
@@ -11420,7 +11431,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Device not found.
           content:
@@ -11442,7 +11453,7 @@ paths:
       tags: [AttendanceDevices]
       summary: Delete a fingerprint terminal
       description: >
-        Requires MANAGER or above. A device that has ever produced a punch (has
+        Requires ADMIN. A device that has ever produced a punch (has
         `AttendancePunch` rows) can't be deleted - deactivate it (`active=false`) instead, the
         same convention as `DELETE /printers/{id}`.
       responses:
@@ -11455,7 +11466,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Device not found.
           content:
@@ -11485,7 +11496,7 @@ paths:
       tags: [AttendanceDevices]
       summary: Force a full re-read of one device's attendance log
       description: >
-        Requires MANAGER or above. Every poll after a device's first is windowed (see
+        Requires ADMIN. Every poll after a device's first is windowed (see
         `AttendanceDevice.lastSeenAt`'s own description) - this forces a full read instead,
         regardless of any existing watermark, for the one case a window can't recover from on its
         own: a device whose clock jumped far enough backward (most plausibly a factory reset) that
@@ -11504,7 +11515,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Device not found.
           content:
@@ -11519,7 +11530,7 @@ paths:
       operationId: listEmployeePayRates
       tags: [Roster]
       summary: List one employee's daily-rate history
-      description: Requires MANAGER or above.
+      description: Requires ADMIN or the `HR` job function.
       parameters:
         - name: employeeUserId
           in: query
@@ -11538,13 +11549,13 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
     post:
       operationId: createEmployeePayRate
       tags: [Roster]
       summary: Set a new daily rate, effective from a given date
       description: >
-        Requires MANAGER or above. Never edits an existing rate - a raise creates a new
+        Requires ADMIN. Never edits an existing rate - a raise creates a new
         versioned row, so a month straddling the change (a rise partway through, say, August)
         computes each day's pay from whichever rate was actually in effect that day. Same
         "agreed terms are frozen" shape as `ShiftCode` and `BookingSegmentNightlyRate`.
@@ -11564,7 +11575,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: No such employee.
           content:
@@ -11578,7 +11589,7 @@ paths:
       tags: [Roster]
       summary: Export a month's assigned vs. actual worked days and hours, as an Excel workbook
       description: >
-        Requires MANAGER or above, the same floor as the rest of the roster module's write/export
+        Requires ADMIN or the `HR` job function, the same floor as the rest of the roster module's write/export
         surface. Lists the same people as `GET /roster/export` for the same month: every active
         employee, plus anyone - deactivated or not - with a roster entry or a real
         `AttendancePunch` that month (a punch with no matching entry is exactly the kind of anomaly
@@ -11621,7 +11632,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /roster/export:
     get:
@@ -13262,7 +13273,7 @@ paths:
       tags: [ShiftRequests]
       summary: List employees' requests to move or remove a shift
       description: >
-        Requires MANAGER or above, or the `HR` job function (a read: only `HR` holders and `ADMIN`
+        Requires ADMIN or the `HR` job function (a read: only `HR` holders and `ADMIN`
         may decide, see `POST /shift-change-requests/{id}/decision`). Newest first, at most 200.
         `from` and `to` filter on the date of the shift the request is about (hotel dates, both
         ends inclusive). Each row carries the snapshot taken when it was filed, so it still reads
@@ -13312,7 +13323,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /shift-change-requests/deciders:
     get:
@@ -13320,7 +13331,7 @@ paths:
       tags: [ShiftRequests]
       summary: Who decides shift requests right now
       description: >
-        Requires MANAGER or above, or the `HR` job function. The active `HR` holder (at most
+        Requires ADMIN or the `HR` job function. The active `HR` holder (at most
         one), whether they are on leave today, whether `ADMIN` is the fallback (setting
         `fallbackToAdmin`) and who therefore decides today. `callerMayDecide` is the answer for the
         caller, so a screen can show or hide the Approve / Reject buttons without guessing.
@@ -13334,7 +13345,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
 
   /shift-change-requests/hr-vacation:
     put:
@@ -13643,7 +13654,7 @@ paths:
       tags: [Notifications]
       summary: What was sent to whom, and whether it arrived
       description: >
-        Requires MANAGER or above. Newest first. `from` / `to` are hotel (Asia/Bangkok) days, both
+        Requires ADMIN. Newest first. `from` / `to` are hotel (Asia/Bangkok) days, both
         inclusive. `deliveryStatus` `NO_CHANNEL` means the recipient had no linked chat when the
         message was raised. At most `limit` rows (default 200, at most 500).
       parameters:
@@ -13695,7 +13706,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenManagerPlus"
+          $ref: "#/components/responses/Forbidden"
 
   /lighting/status:
     get:
@@ -14138,8 +14149,9 @@ components:
         only surface), so it exists purely as a tag on who counts as a bookable therapist.
         `HR` marks the HR director, who decides employees' requests to move or remove a shift
         (`/shift-change-requests`) - in the staff Telegram bot or on the admin screen - and may
-        *read* the month's roster and the attendance summary (`GET /roster`, `GET /roster/employees`,
-        `GET /attendance/summary`) to decide on real data; every write to the roster stays MANAGER+.
+        *read* the month's roster, attendance, patterns, coverage and pay rates, and handle sick leave
+        and medical certificates. Those are open to `ADMIN` and `HR` only - a MANAGER without `HR`
+        sees none of them. Ordinary writes to the roster stay MANAGER+.
         **At most one active user holds `HR`**: giving it to a second active user (or reactivating a
         deactivated holder while another holds it) is a 409 naming the current holder. While nobody
         holds it, or the holder is on leave (`PUT /shift-change-requests/hr-vacation`), the
@@ -20589,11 +20601,14 @@ components:
           type: boolean
           description: '"Do not move" - see `PATCH /roster/entries/{id}/lock`.'
         pendingShiftRequestId:
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
           description: The id of a `PENDING` shift request on this entry (at most one); absent when there is none.
         pendingShiftRequestType:
-          $ref: "#/components/schemas/ShiftChangeRequestType"
+          allOf: [{ $ref: "#/components/schemas/ShiftChangeRequestType" }]
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
         certificateId:
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
           description: >
             `GET /roster` only: the medical certificate covering this employee and date (the newest
@@ -20610,8 +20625,8 @@ components:
       description: >
         A medical certificate kept for one employee and a period of hotel dates (both ends
         inclusive, at most 90 days). It stands on its own: removing a roster day never removes it,
-        and nothing deletes it automatically. `note` and `files` are health data, present only for the
-        `HR` job function and ADMIN; for anyone else the two properties are absent.
+        and nothing deletes it automatically. Health data: only the `HR` job function and ADMIN can read a
+        certificate at all.
       required: [id, employeeUserId, employeeName, fromDate, toDate, uploadedByUserId, uploadedByName, createdAt, fileCount]
       properties:
         id:
@@ -20630,7 +20645,7 @@ components:
           type: string
           x-sensitive: true
           x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
-          description: "`HR` and ADMIN only. Absent when there is no note, and absent for anyone else."
+          description: Absent when there is no note.
         uploadedByUserId:
           type: string
         uploadedByName:
@@ -20644,7 +20659,7 @@ components:
         files:
           type: array
           x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
-          description: "`HR` and ADMIN only; absent for anyone else, who gets `fileCount` alone."
+          description: The files on record.
           items:
             $ref: "#/components/schemas/MedicalCertificateFile"
 
@@ -21238,7 +21253,7 @@ components:
 
     RosterCopyResult:
       type: object
-      required: [month, sourceFrom, sourceTo, created, skippedExisting, skippedNoCurrentCode]
+      required: [month, sourceFrom, sourceTo, created, skippedExisting, skippedNoCurrentCode, skippedSickLeave]
       properties:
         month:
           $ref: "#/components/schemas/RosterMonth"
@@ -21257,11 +21272,14 @@ components:
         skippedNoCurrentCode:
           type: integer
           description: Cells whose shift code has no version in force on the target date.
+        skippedSickLeave:
+          type: integer
+          description: Sick-leave cells (a code with `requiresCertificate`), never copied.
 
     RosterMonth:
       type: object
       description: Response of `GET /roster` and `POST /roster/generate`.
-      required: [year, month, entries, employees, coverageWarnings]
+      required: [year, month, entries, employees]
       properties:
         year:
           type: integer
@@ -21276,6 +21294,8 @@ components:
           items:
             $ref: "#/components/schemas/RosterEmployee"
         coverageWarnings:
+          description: Absent for a manager without the `HR` job function.
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: array
           items:
             $ref: "#/components/schemas/RosterCoverageWarning"

@@ -104,6 +104,14 @@ public class StaffSummaryService {
 
     /** Reads the figures of every block the settings switch on, as of the hotel's today. */
     public Data collect(StaffBotSettingsEntity settings) {
+        return collect(settings, true);
+    }
+
+    /**
+     * @param withStaffData false for a reader who may not see attendance or shift requests: the staff and
+     *                      waiting-requests blocks are left out, as if switched off.
+     */
+    public Data collect(StaffBotSettingsEntity settings, boolean withStaffData) {
         LocalDate today = LocalDate.now(clock);
         boolean needBoard = settings.isSummaryArrivals() || settings.isSummaryDepartures() || settings.isSummaryInHouse()
                 || settings.isSummaryRoomConflicts();
@@ -133,8 +141,8 @@ public class StaffSummaryService {
                     .count();
             rooms = new Rooms(report.getRooms().getOutOfOrder(), dirty);
         }
-        Staff staff = settings.isSummaryStaff() ? staff() : null;
-        Integer pending = settings.isSummaryRequests() ? requestRepository.findByStatus("PENDING").size() : null;
+        Staff staff = withStaffData && settings.isSummaryStaff() ? staff() : null;
+        Integer pending = withStaffData && settings.isSummaryRequests() ? requestRepository.findByStatus("PENDING").size() : null;
         // The Today block's own list, without the turnover it shows as information only.
         List<RoomConflict> conflicts = settings.isSummaryRoomConflicts()
                 ? board.getRoomConflicts().stream().filter(c -> !c.getInformational()).toList()

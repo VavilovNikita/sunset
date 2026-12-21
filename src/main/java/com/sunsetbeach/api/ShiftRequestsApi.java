@@ -142,11 +142,11 @@ public interface ShiftRequestsApi {
 
     /**
      * GET /shift-change-requests/deciders : Who decides shift requests right now
-     * Requires MANAGER or above, or the &#x60;HR&#x60; job function. The active &#x60;HR&#x60; holder (at most one), whether they are on leave today, whether &#x60;ADMIN&#x60; is the fallback (setting &#x60;fallbackToAdmin&#x60;) and who therefore decides today. &#x60;callerMayDecide&#x60; is the answer for the caller, so a screen can show or hide the Approve / Reject buttons without guessing. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function. The active &#x60;HR&#x60; holder (at most one), whether they are on leave today, whether &#x60;ADMIN&#x60; is the fallback (setting &#x60;fallbackToAdmin&#x60;) and who therefore decides today. &#x60;callerMayDecide&#x60; is the answer for the caller, so a screen can show or hide the Approve / Reject buttons without guessing. 
      *
      * @return The current arrangement. (status code 200)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,
@@ -183,7 +183,7 @@ public interface ShiftRequestsApi {
 
     /**
      * GET /shift-change-requests : List employees&#39; requests to move or remove a shift
-     * Requires MANAGER or above, or the &#x60;HR&#x60; job function (a read: only &#x60;HR&#x60; holders and &#x60;ADMIN&#x60; may decide, see &#x60;POST /shift-change-requests/{id}/decision&#x60;). Newest first, at most 200. &#x60;from&#x60; and &#x60;to&#x60; filter on the date of the shift the request is about (hotel dates, both ends inclusive). Each row carries the snapshot taken when it was filed, so it still reads correctly after the roster entry changed, and &#x60;coverage&#x60; - how many people of the employee&#39;s department would still work on the day(s) concerned against the department&#39;s minimum. Coverage below the minimum is information for the decider, never a block. 
+     * Requires ADMIN or the &#x60;HR&#x60; job function (a read: only &#x60;HR&#x60; holders and &#x60;ADMIN&#x60; may decide, see &#x60;POST /shift-change-requests/{id}/decision&#x60;). Newest first, at most 200. &#x60;from&#x60; and &#x60;to&#x60; filter on the date of the shift the request is about (hotel dates, both ends inclusive). Each row carries the snapshot taken when it was filed, so it still reads correctly after the roster entry changed, and &#x60;coverage&#x60; - how many people of the employee&#39;s department would still work on the day(s) concerned against the department&#39;s minimum. Coverage below the minimum is information for the decider, never a block. 
      *
      * @param status  (optional)
      * @param from  (optional)
@@ -192,7 +192,7 @@ public interface ShiftRequestsApi {
      * @return The requests. (status code 200)
      *         or A date is malformed, or &#x60;from&#x60; is after &#x60;to&#x60;. (status code 400)
      *         or No valid JWT. (status code 401)
-     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
      */
     @RequestMapping(
         method = RequestMethod.GET,

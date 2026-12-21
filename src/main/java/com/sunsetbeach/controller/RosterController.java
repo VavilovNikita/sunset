@@ -109,12 +109,12 @@ public class RosterController implements RosterApi {
 
     @Override
     public ResponseEntity<ShiftCode> createShiftCode(ShiftCodeCreateInput shiftCodeCreateInput) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.create(shiftCodeCreateInput, callerId()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.create(shiftCodeCreateInput, callerId(), callerIsAdminOrHr()));
     }
 
     @Override
     public ResponseEntity<ShiftCode> createShiftCodeVersion(String id, ShiftCodeVersionInput shiftCodeVersionInput) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.createVersion(id, shiftCodeVersionInput, callerId()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.createVersion(id, shiftCodeVersionInput, callerId(), callerIsAdminOrHr()));
     }
 
     @Override
@@ -144,7 +144,7 @@ public class RosterController implements RosterApi {
 
     @Override
     public ResponseEntity<RosterMonth> getRosterMonth(Integer year, Integer month) {
-        return ResponseEntity.ok(rosterService.getMonth(year, month));
+        return ResponseEntity.ok(forCaller(rosterService.getMonth(year, month)));
     }
 
     @Override
@@ -154,22 +154,24 @@ public class RosterController implements RosterApi {
 
     @Override
     public ResponseEntity<RosterMonth> generateRosterMonth(Integer year, Integer month) {
-        return ResponseEntity.ok(rosterService.generateMonth(year, month, callerId()));
+        return ResponseEntity.ok(forCaller(rosterService.generateMonth(year, month, callerId())));
     }
 
     @Override
     public ResponseEntity<RosterCopyResult> copyRosterMonth(RosterCopyInput rosterCopyInput) {
-        return ResponseEntity.ok(rosterService.copyMonth(rosterCopyInput, callerId()));
+        RosterCopyResult result = rosterService.copyMonth(rosterCopyInput, callerId());
+        forCaller(result.getMonth());
+        return ResponseEntity.ok(result);
     }
 
     @Override
     public ResponseEntity<RosterEntry> createRosterEntry(RosterEntryCreateInput rosterEntryCreateInput) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(rosterService.createEntry(rosterEntryCreateInput, callerId()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(rosterService.createEntry(rosterEntryCreateInput, callerId(), callerIsAdminOrHr()));
     }
 
     @Override
     public ResponseEntity<OkTrue> deleteRosterEntry(String id) {
-        rosterService.deleteEntry(id, callerIsManagerPlus());
+        rosterService.deleteEntry(id, callerIsManagerPlus(), callerIsAdminOrHr());
         return ResponseEntity.ok(new OkTrue(true));
     }
 
@@ -177,7 +179,7 @@ public class RosterController implements RosterApi {
     public ResponseEntity<RosterMedicalLeaveResult> recordMedicalLeave(
             String employeeUserId, String fromDate, String toDate, String shiftCodeId, String note, List<MultipartFile> files) {
         return ResponseEntity.ok(medicalLeaveService.record(
-                employeeUserId, fromDate, toDate, shiftCodeId, note, files, CertificateAccess.ofCaller(), callerId()));
+                employeeUserId, fromDate, toDate, shiftCodeId, note, files, callerId()));
     }
 
     @Override
@@ -187,17 +189,17 @@ public class RosterController implements RosterApi {
 
     @Override
     public ResponseEntity<RosterEntry> moveRosterEntry(String id, RosterMoveInput rosterMoveInput) {
-        return ResponseEntity.ok(rosterService.moveEntry(id, rosterMoveInput, callerId()));
+        return ResponseEntity.ok(rosterService.moveEntry(id, rosterMoveInput, callerId(), callerIsAdminOrHr()));
     }
 
     @Override
     public ResponseEntity<RosterEntry> reassignRosterEntry(String id, RosterReassignInput rosterReassignInput) {
-        return ResponseEntity.ok(rosterService.reassignEntry(id, rosterReassignInput, callerId()));
+        return ResponseEntity.ok(rosterService.reassignEntry(id, rosterReassignInput, callerId(), callerIsAdminOrHr()));
     }
 
     @Override
     public ResponseEntity<RosterEntry> swapRosterEntries(String id, RosterSwapInput rosterSwapInput) {
-        return ResponseEntity.ok(rosterService.swapEntries(id, rosterSwapInput, callerId()));
+        return ResponseEntity.ok(rosterService.swapEntries(id, rosterSwapInput, callerId(), callerIsAdminOrHr()));
     }
 
     @Override
@@ -311,6 +313,27 @@ public class RosterController implements RosterApi {
 
     private static String callerId() {
         return ((StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();
+    }
+
+    /**
+     * The month as the caller may see it: sick-leave certificate marks, waiting shift requests and coverage
+     * warnings are ADMIN's and HR's, so for a manager without HR the properties are left out altogether.
+     */
+    private static RosterMonth forCaller(RosterMonth month) {
+        if (month == null || callerIsAdminOrHr()) {
+            return month;
+        }
+        month.getEntries().forEach(e -> {
+            e.setCertificateId(null);
+            e.setPendingShiftRequestId(null);
+            e.setPendingShiftRequestType(null);
+        });
+        month.setCoverageWarnings(null);
+        return month;
+    }
+
+    private static boolean callerIsAdminOrHr() {
+        return CertificateAccess.isAdminOrHr();
     }
 
     /** The route also admits the HR director to deleting an entry; below MANAGER they may only take back sick leave. */

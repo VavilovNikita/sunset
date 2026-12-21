@@ -44,11 +44,8 @@ import org.springframework.web.multipart.MultipartFile;
  * Medical certificates: filed for an employee and a period, kept until an administrator removes one - there is
  * no sweep, and neither a removed sick day nor a deactivated employee touches them.
  *
- * <p>Who may do what is checked here, not only at the route (which admits MANAGER+ and the HR job function to
- * the whole resource): a manager sees that a certificate exists - whose, which dates, who uploaded it, how many
- * files - and nothing it holds. The note, the file names, adding and opening are the HR director's and
- * administrators'; deleting is administrators' only ({@link Access}). Every certificate that leaves this class
- * goes through {@link #toDtos}, which is the one place the note and the files are left out.
+ * <p>The routes admit only ADMIN and the HR job function, who see everything: the note and the file names, adding
+ * and opening. Deleting is administrators' only ({@link Access}).
  *
  * <p>Audit entries name the employee, the dates and the number of files - never the note or a file name, which
  * can carry a diagnosis - and are written after the change has committed.
@@ -61,14 +58,8 @@ public class MedicalCertificateService {
 
     private static final Logger log = LoggerFactory.getLogger(MedicalCertificateService.class);
 
-    /** What the caller may do with certificates beyond seeing that they exist. */
-    public record Access(boolean mayHandleFiles, boolean admin) {
-        void requireFiles() {
-            if (!mayHandleFiles) {
-                throw new ForbiddenException("Only the HR director and administrators can add, change or open medical certificates");
-            }
-        }
-
+    /** What the caller may do beyond what the route already allows. */
+    public record Access(boolean admin) {
         void requireAdmin() {
             if (!admin) {
                 throw new ForbiddenException("Only an administrator can delete a medical certificate or its files");
@@ -129,7 +120,7 @@ public class MedicalCertificateService {
     }
 
     @Transactional(readOnly = true)
-    public List<MedicalCertificate> list(String employeeUserId, String fromText, String toText, Access access) {
+    public List<MedicalCertificate> list(String employeeUserId, String fromText, String toText) {
         LocalDate from = fromText == null ? null : LocalDate.parse(fromText);
         LocalDate to = toText == null ? null : LocalDate.parse(toText);
         if (from != null && to != null && from.isAfter(to)) {
@@ -149,12 +140,11 @@ public class MedicalCertificateService {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
-        return toDtos(certificateRepository.findAll(spec, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))), access);
+        return toDtos(certificateRepository.findAll(spec, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
     }
 
     public MedicalCertificate create(
-            String employeeUserId, String fromDate, String toDate, String note, List<MultipartFile> files, Access access, String actorUserId) {
-        access.requireFiles();
+            String employeeUserId, String fromDate, String toDate, String note, List<MultipartFile> files, String actorUserId) {
         Period period = Period.parse(fromDate, toDate);
         String cleanNote = cleanNote(note);
         UserEntity employee = userRepository.findById(employeeUserId).orElseThrow(() -> new NotFoundException("Employee not found"));
@@ -169,7 +159,7 @@ public class MedicalCertificateService {
             throw e;
         }
         auditCreated(saved.getId(), employee, period, accepted.size());
-        return get(saved.getId(), access);
+        return get(saved.getId());
     }
 
     /**
@@ -219,8 +209,7 @@ public class MedicalCertificateService {
         }
     }
 
-    public MedicalCertificate addFiles(String certificateId, List<MultipartFile> files, Access access) {
-        access.requireFiles();
+    public MedicalCertificate addFiles(String certificateId, List<MultipartFile> files) {
         List<MedicalCertificateStorage.AcceptedFile> accepted = acceptAtLeastOne(files);
         Written written = new Written();
         MedicalCertificateEntity certificate;
@@ -234,15 +223,14 @@ public class MedicalCertificateService {
             discardUnstored(written);
             throw e;
         }
-        MedicalCertificate dto = get(certificateId, access);
+        MedicalCertificate dto = get(certificateId);
         auditLogService.record(
                 AuditAction.MEDICAL_CERTIFICATE_FILES_ADDED, AuditEntityType.MEDICAL_CERTIFICATE, certificateId,
                 "Added " + files(accepted.size()) + " to " + describe(certificate) + "; " + files(dto.getFileCount()) + " now");
         return dto;
     }
 
-    public MedicalCertificate update(String certificateId, MedicalCertificateUpdateInput input, Access access) {
-        access.requireFiles();
+    public MedicalCertificate update(String certificateId, MedicalCertificateUpdateInput input) {
         String change = tx.execute(status -> {
             MedicalCertificateEntity certificate = lock(certificateId);
             Period before = new Period(certificate.getFromDate(), certificate.getToDate());
@@ -267,7 +255,7 @@ public class MedicalCertificateService {
         if (!change.isEmpty()) {
             auditLogService.record(AuditAction.MEDICAL_CERTIFICATE_UPDATED, AuditEntityType.MEDICAL_CERTIFICATE, certificateId, change);
         }
-        return get(certificateId, access);
+        return get(certificateId);
     }
 
     public void delete(String certificateId, Access access) {
@@ -304,12 +292,11 @@ public class MedicalCertificateService {
         });
         storage.delete(certificateId, removed.storedName());
         auditLogService.record(AuditAction.MEDICAL_CERTIFICATE_FILE_DELETED, AuditEntityType.MEDICAL_CERTIFICATE, certificateId, removed.summary());
-        return get(certificateId, access);
+        return get(certificateId);
     }
 
     /** The file's content, for the HR director or an administrator. Who opened it is recorded. */
-    public Download download(String certificateId, String fileId, Access access) {
-        access.requireFiles();
+    public Download download(String certificateId, String fileId) {
         MedicalCertificateEntity certificate =
                 certificateRepository.findById(certificateId).orElseThrow(() -> new NotFoundException("Certificate not found"));
         MedicalCertificateFileEntity row = file(certificateId, fileId);
@@ -321,10 +308,10 @@ public class MedicalCertificateService {
         return new Download(resource, row.getOriginalName(), row.getContentType());
     }
 
-    public MedicalCertificate get(String certificateId, Access access) {
+    public MedicalCertificate get(String certificateId) {
         MedicalCertificateEntity certificate =
                 certificateRepository.findById(certificateId).orElseThrow(() -> new NotFoundException("Certificate not found"));
-        return toDtos(List.of(certificate), access).get(0);
+        return toDtos(List.of(certificate)).get(0);
     }
 
     public void auditCreated(String certificateId, UserEntity employee, Period period, int fileCount) {
@@ -374,8 +361,8 @@ public class MedicalCertificateService {
         return count + (count == 1 ? " file" : " files");
     }
 
-    /** The note and the files only for who may handle them; otherwise both are null, which leaves them out of the JSON. */
-    private List<MedicalCertificate> toDtos(List<MedicalCertificateEntity> certificates, Access access) {
+    /** Every certificate that leaves this class goes through here. */
+    private List<MedicalCertificate> toDtos(List<MedicalCertificateEntity> certificates) {
         if (certificates.isEmpty()) {
             return List.of();
         }
@@ -398,15 +385,11 @@ public class MedicalCertificateService {
                     c.getId(), c.getEmployeeUserId(), employee == null ? "" : employee.getName(), c.getFromDate().toString(),
                     c.getToDate().toString(), c.getUploadedByUserId(), uploader == null ? "" : uploader.getName(),
                     TimestampFormat.toUtc(c.getCreatedAt()), stored.size());
-            if (access.mayHandleFiles()) {
-                dto.setNote(c.getNote());
-                dto.setFiles(stored.stream()
-                        .map(f -> new MedicalCertificateFile(
-                                f.getId(), f.getOriginalName(), f.getContentType(), f.getSizeBytes(), TimestampFormat.toUtc(f.getUploadedAt())))
-                        .toList());
-            } else {
-                dto.setFiles(null);
-            }
+            dto.setNote(c.getNote());
+            dto.setFiles(stored.stream()
+                    .map(f -> new MedicalCertificateFile(
+                            f.getId(), f.getOriginalName(), f.getContentType(), f.getSizeBytes(), TimestampFormat.toUtc(f.getUploadedAt())))
+                    .toList());
             return dto;
         }).toList();
     }

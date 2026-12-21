@@ -19,6 +19,11 @@ final class BotAccess {
         return user != null && user.isActive() && (user.getRole() == Role.MANAGER || user.getRole() == Role.ADMIN);
     }
 
+    /** ADMIN or the HR job function, whatever the role: who may see attendance and shift requests. */
+    static boolean adminOrHr(UserEntity user) {
+        return user != null && user.isActive() && (user.getRole() == Role.ADMIN || hasFunction(user, "HR"));
+    }
+
     static boolean hasFunction(UserEntity user, String function) {
         return user != null && user.isActive() && user.getJobFunctions() != null && Arrays.asList(user.getJobFunctions()).contains(function);
     }

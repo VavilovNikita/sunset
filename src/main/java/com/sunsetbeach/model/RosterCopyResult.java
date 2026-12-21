@@ -33,6 +33,8 @@ public class RosterCopyResult {
 
   private Integer skippedNoCurrentCode;
 
+  private Integer skippedSickLeave;
+
   public RosterCopyResult() {
     super();
   }
@@ -40,13 +42,14 @@ public class RosterCopyResult {
   /**
    * Constructor with only required parameters
    */
-  public RosterCopyResult(RosterMonth month, String sourceFrom, String sourceTo, Integer created, Integer skippedExisting, Integer skippedNoCurrentCode) {
+  public RosterCopyResult(RosterMonth month, String sourceFrom, String sourceTo, Integer created, Integer skippedExisting, Integer skippedNoCurrentCode, Integer skippedSickLeave) {
     this.month = month;
     this.sourceFrom = sourceFrom;
     this.sourceTo = sourceTo;
     this.created = created;
     this.skippedExisting = skippedExisting;
     this.skippedNoCurrentCode = skippedNoCurrentCode;
+    this.skippedSickLeave = skippedSickLeave;
   }
 
   public RosterCopyResult month(RosterMonth month) {
@@ -163,6 +166,25 @@ public class RosterCopyResult {
     this.skippedNoCurrentCode = skippedNoCurrentCode;
   }
 
+  public RosterCopyResult skippedSickLeave(Integer skippedSickLeave) {
+    this.skippedSickLeave = skippedSickLeave;
+    return this;
+  }
+
+  /**
+   * Sick-leave cells (a code with `requiresCertificate`), never copied.
+   * @return skippedSickLeave
+   */
+  @NotNull 
+  @JsonProperty("skippedSickLeave")
+  public Integer getSkippedSickLeave() {
+    return skippedSickLeave;
+  }
+
+  public void setSkippedSickLeave(Integer skippedSickLeave) {
+    this.skippedSickLeave = skippedSickLeave;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -177,12 +199,13 @@ public class RosterCopyResult {
         Objects.equals(this.sourceTo, rosterCopyResult.sourceTo) &&
         Objects.equals(this.created, rosterCopyResult.created) &&
         Objects.equals(this.skippedExisting, rosterCopyResult.skippedExisting) &&
-        Objects.equals(this.skippedNoCurrentCode, rosterCopyResult.skippedNoCurrentCode);
+        Objects.equals(this.skippedNoCurrentCode, rosterCopyResult.skippedNoCurrentCode) &&
+        Objects.equals(this.skippedSickLeave, rosterCopyResult.skippedSickLeave);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(month, sourceFrom, sourceTo, created, skippedExisting, skippedNoCurrentCode);
+    return Objects.hash(month, sourceFrom, sourceTo, created, skippedExisting, skippedNoCurrentCode, skippedSickLeave);
   }
 
   @Override
@@ -195,6 +218,7 @@ public class RosterCopyResult {
     sb.append("    created: ").append(toIndentedString(created)).append("\n");
     sb.append("    skippedExisting: ").append(toIndentedString(skippedExisting)).append("\n");
     sb.append("    skippedNoCurrentCode: ").append(toIndentedString(skippedNoCurrentCode)).append("\n");
+    sb.append("    skippedSickLeave: ").append(toIndentedString(skippedSickLeave)).append("\n");
     sb.append("}");
     return sb.toString();
   }

@@ -348,6 +348,7 @@ class StaffBotScreenTests extends NotificationTestBase {
         String housekeeperChat = link(housekeeper);
         String therapistChat = link(therapist);
         String hrChat = link(hrDirector);
+        String adminChat = link(user("Ada Admin", Role.ADMIN));
 
         // Before anybody opens the menu everyone sees the same short list: the menu plus what is for everyone.
         // The default list is set once per run; set it again for this test.
@@ -355,7 +356,7 @@ class StaffBotScreenTests extends NotificationTestBase {
         botService.ensureDefaultCommands();
         assertThat(telegram.commandSets.stream().filter(c -> c.startsWith("default:"))).isNotEmpty().allSatisfy(c -> assertThat(c).endsWith(":6"));
 
-        for (String chat : List.of(waiterChat, engineerChat, housekeeperChat, therapistChat, hrChat, managerChat)) {
+        for (String chat : List.of(waiterChat, engineerChat, housekeeperChat, therapistChat, hrChat, managerChat, adminChat)) {
             say(chat, "/menu");
         }
         // The person's own list: 6 for everyone + the screens of their role/function.
@@ -364,7 +365,11 @@ class StaffBotScreenTests extends NotificationTestBase {
         assertThat(commandsOf(housekeeperChat)).isEqualTo(7); // + blocks
         assertThat(commandsOf(therapistChat)).isEqualTo(7); // + procedures
         assertThat(commandsOf(hrChat)).isEqualTo(9); // + pending, vacation, who is on shift (allowed by default for HR)
-        assertThat(commandsOf(managerChat)).isEqualTo(9); // + tasks (manager fallback), who is on shift, summary
+        assertThat(commandsOf(managerChat)).isEqualTo(8); // + tasks (manager fallback), summary - not who is on shift
+        say(managerChat, "/onshift");
+        assertThat(telegram.lastTo(managerChat).text()).isEqualTo("You can't do that.");
+        say(adminChat, "/onshift");
+        assertThat(telegram.lastTo(adminChat).text()).isNotEqualTo("You can't do that.");
 
         // A screen a person may not use is refused when typed; one the administrator switched off says so.
         say(waiterChat, "/summary");
@@ -548,15 +553,16 @@ class StaffBotScreenTests extends NotificationTestBase {
         roster(late, code, manager);
         punchIn(onShift, "09:02", manager);
         var terminal = healthyDevice("Front desk terminal");
+        String adminChat = link(user("Ada Admin", Role.ADMIN));
 
-        say(managerChat, "/onshift");
-        String healthy = telegram.lastTo(managerChat).text();
+        say(adminChat, "/onshift");
+        String healthy = telegram.lastTo(adminChat).text();
         assertThat(healthy).doesNotContain("terminal").contains("Late: Lena Late").contains("On shift: Olga OnShift");
 
         // The terminal stops answering: nobody's scans can be seen, so "late" would be an accusation.
         touchDevice(terminal, DAY + "T09:00");
-        say(managerChat, "/onshift");
-        String mute = telegram.lastTo(managerChat).text();
+        say(adminChat, "/onshift");
+        String mute = telegram.lastTo(adminChat).text();
         assertThat(mute.lines().findFirst().orElseThrow()).startsWith("! The attendance terminal is not responding (Front desk terminal)");
         assertThat(mute).doesNotContain("Late:").doesNotContain("Absent:").contains("On the roster: Lena Late, Olga OnShift");
         // The morning summary says the same in its staff line.
@@ -568,8 +574,8 @@ class StaffBotScreenTests extends NotificationTestBase {
             d.setActive(false);
             deviceRepository.saveAndFlush(d);
         });
-        say(managerChat, "/onshift");
-        assertThat(telegram.lastTo(managerChat).text().lines().findFirst().orElseThrow()).startsWith("! No attendance terminal is active");
+        say(adminChat, "/onshift");
+        assertThat(telegram.lastTo(adminChat).text().lines().findFirst().orElseThrow()).startsWith("! No attendance terminal is active");
     }
 
     // ---- the summary ---------------------------------------------------------------------------------------------------
@@ -618,8 +624,10 @@ class StaffBotScreenTests extends NotificationTestBase {
         JsonNode board = json("/bookings/today");
         JsonNode report = json("/reports/manager?date=" + DAY).get("today");
         JsonNode map = json("/property-map");
-        JsonNode attendance = json("/attendance/today");
-        JsonNode pending = json("/shift-change-requests?status=PENDING");
+        // Attendance and the requests are not a manager's to read.
+        UserEntity administrator = user("Ada Admin", Role.ADMIN);
+        JsonNode attendance = json("/attendance/today", administrator);
+        JsonNode pending = json("/shift-change-requests?status=PENDING", administrator);
 
         int overdueOnBoard = (int) stream(board.get("departingToday")).filter(e -> e.get("overdueDays").asInt() > 0).count();
         assertThat(data.arrivals().expected()).isEqualTo(board.get("arrivingToday").size()).isEqualTo(1);
@@ -641,13 +649,21 @@ class StaffBotScreenTests extends NotificationTestBase {
         assertThat(data.staff().absent()).isEqualTo((int) stream(attendance).filter(s -> "MISSED".equals(s.get("state").asText())).count());
         assertThat(data.pendingRequests()).isEqualTo(pending.size()).isEqualTo(1);
 
-        // And what a manager reads in the bot is those figures, with no guest's name in it.
-        say(managerChat, "/summary");
-        String text = telegram.lastTo(managerChat).text();
+        // And what an administrator reads in the bot is those figures, with no guest's name in it.
+        String adminChat = link(user("Ada Admin", Role.ADMIN));
+        say(adminChat, "/summary");
+        String text = telegram.lastTo(adminChat).text();
         assertThat(text).contains("Arrivals: 1 still expected (2 booked for today).")
                 .contains("Overdue departures (still in the house past check-out): 1.")
-                .contains("Shift requests waiting for a decision: 1.");
+                .contains("Shift requests waiting for a decision: 1.").contains("Staff:");
         assertThat(text).doesNotContain("Alice").doesNotContain("Bob").doesNotContain("Cora").doesNotContain("Dan");
+        // A manager without HR reads the same day without attendance and without the waiting requests.
+        say(managerChat, "/summary");
+        assertThat(telegram.lastTo(managerChat).text()).contains("Arrivals: 1 still expected")
+                .doesNotContain("Staff:").doesNotContain("Shift requests").doesNotContain("Alice");
+        String hrManagerChat = link(user("Harriet", Role.MANAGER, "HR"));
+        say(hrManagerChat, "/summary");
+        assertThat(telegram.lastTo(hrManagerChat).text()).contains("Staff:").contains("Shift requests waiting");
     }
 
     @Test
@@ -661,15 +677,16 @@ class StaffBotScreenTests extends NotificationTestBase {
             s.setSummaryStaff(false);
             s.setSummaryRoomConflicts(false);
         });
+        String adminChat = link(user("Ada Admin", Role.ADMIN));
 
-        say(managerChat, "/summary");
-        String text = telegram.lastTo(managerChat).text();
+        say(adminChat, "/summary");
+        String text = telegram.lastTo(adminChat).text();
         assertThat(text).contains("Shift requests waiting for a decision").doesNotContain("Arrivals").doesNotContain("Departures").doesNotContain("In the house")
                 .doesNotContain("Occupancy").doesNotContain("Rooms blocked").doesNotContain("Staff:");
 
         botSettings(s -> s.setSummaryRequests(false));
-        say(managerChat, "/summary");
-        assertThat(telegram.lastTo(managerChat).text()).contains("No blocks are switched on for the summary.");
+        say(adminChat, "/summary");
+        assertThat(telegram.lastTo(adminChat).text()).contains("No blocks are switched on for the summary.");
     }
 
     @Test
@@ -791,7 +808,11 @@ class StaffBotScreenTests extends NotificationTestBase {
     // ---- small helpers ---------------------------------------------------------------------------------------------------
 
     private JsonNode json(String url) throws Exception {
-        String body = mockMvc.perform(as(get(url), manager)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return json(url, manager);
+    }
+
+    private JsonNode json(String url, UserEntity who) throws Exception {
+        String body = mockMvc.perform(as(get(url), who)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return objectMapper.readTree(body);
     }
 
