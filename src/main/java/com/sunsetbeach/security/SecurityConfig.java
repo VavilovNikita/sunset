@@ -425,7 +425,7 @@ public class SecurityConfig {
                         // needs which is the service's (RosterService#deleteEntry) - a route can't see it.
                         .requestMatchers(HttpMethod.DELETE, "/roster/entries/*").access(managerPlusOrHr())
                         .requestMatchers("/medical-certificates", "/medical-certificates/**").access(adminOrHr())
-                        .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/requires-certificate").access(adminOrHr())
+                        .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/requires-certificate").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         .requestMatchers(HttpMethod.GET, "/employee-patterns", "/employee-patterns/**").access(adminOrHr())
                         .requestMatchers("/employee-patterns", "/employee-patterns/**").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         .requestMatchers(HttpMethod.GET, "/staff-area-coverage-rules", "/staff-area-coverage-rules/**").access(adminOrHr())

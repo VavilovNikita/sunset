@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.BadRequestException;
+import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.EmployeePattern;
 import com.sunsetbeach.model.EmployeePatternInput;
 import com.sunsetbeach.model.Role;
@@ -114,5 +115,25 @@ class EmployeePatternServiceTests extends AbstractIntegrationTest {
                         new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(kitchenCode.getId()),
                         manager.getId()))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void set_aSickLeaveDefaultCode_isRefusedOnTheCodeField() {
+        UserEntity manager = createUser(Role.MANAGER);
+        UserEntity employee = createUser(Role.WAITER);
+        ShiftCode sick = shiftCodeService.create(
+                new ShiftCodeCreateInput("MC" + UUID.randomUUID().toString().substring(0, 4), ShiftCodeKind.ABSENCE, false, true, "2026-01-01")
+                        .staffArea(StaffArea.RESTAURANT)
+                        .requiresCertificate(true),
+                manager.getId());
+        createdShiftCodeIds.add(sick.getId());
+
+        assertThatThrownBy(() -> employeePatternService.set(
+                        employee.getId(),
+                        new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(sick.getId()),
+                        manager.getId()))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.getFieldErrors()).containsKey("defaultShiftCodeId"));
+        assertThat(employeePatternRepository.findById(employee.getId())).isEmpty();
     }
 }

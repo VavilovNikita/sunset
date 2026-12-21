@@ -26,6 +26,8 @@ import jakarta.annotation.Generated;
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
 public class RosterMonth {
 
+  private Integer skippedSickLeave;
+
   private Integer year;
 
   private Integer month;
@@ -51,6 +53,26 @@ public class RosterMonth {
     this.month = month;
     this.entries = entries;
     this.employees = employees;
+  }
+
+  public RosterMonth skippedSickLeave(Integer skippedSickLeave) {
+    this.skippedSickLeave = skippedSickLeave;
+    return this;
+  }
+
+  /**
+   * `POST /roster/generate` only: days left empty because the employee's pattern has a sick-leave code. Absent everywhere else. 
+   * @return skippedSickLeave
+   */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  
+  @JsonProperty("skippedSickLeave")
+  public Integer getSkippedSickLeave() {
+    return skippedSickLeave;
+  }
+
+  public void setSkippedSickLeave(Integer skippedSickLeave) {
+    this.skippedSickLeave = skippedSickLeave;
   }
 
   public RosterMonth year(Integer year) {
@@ -182,7 +204,8 @@ public class RosterMonth {
       return false;
     }
     RosterMonth rosterMonth = (RosterMonth) o;
-    return Objects.equals(this.year, rosterMonth.year) &&
+    return Objects.equals(this.skippedSickLeave, rosterMonth.skippedSickLeave) &&
+        Objects.equals(this.year, rosterMonth.year) &&
         Objects.equals(this.month, rosterMonth.month) &&
         Objects.equals(this.entries, rosterMonth.entries) &&
         Objects.equals(this.employees, rosterMonth.employees) &&
@@ -191,13 +214,14 @@ public class RosterMonth {
 
   @Override
   public int hashCode() {
-    return Objects.hash(year, month, entries, employees, coverageWarnings);
+    return Objects.hash(skippedSickLeave, year, month, entries, employees, coverageWarnings);
   }
 
   @Override
   public String toString() {
     StringBuilder sb = new StringBuilder();
     sb.append("class RosterMonth {\n");
+    sb.append("    skippedSickLeave: ").append(toIndentedString(skippedSickLeave)).append("\n");
     sb.append("    year: ").append(toIndentedString(year)).append("\n");
     sb.append("    month: ").append(toIndentedString(month)).append("\n");
     sb.append("    entries: ").append(toIndentedString(entries)).append("\n");

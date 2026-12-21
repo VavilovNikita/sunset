@@ -9366,7 +9366,7 @@ paths:
         "403":
           description: >
             Caller is below MANAGER; or the write would change whether the code needs a medical certificate
-            (`requiresCertificate`, a new version that drops it included) and they are neither ADMIN nor `HR`.
+            (`requiresCertificate`, a new version that drops it included) and they are not ADMIN.
           content:
             application/json:
               schema:
@@ -9438,7 +9438,7 @@ paths:
         "403":
           description: >
             Caller is below MANAGER; or the write would change whether the code needs a medical certificate
-            (`requiresCertificate`, a new version that drops it included) and they are neither ADMIN nor `HR`.
+            (`requiresCertificate`, a new version that drops it included) and they are not ADMIN.
           content:
             application/json:
               schema:
@@ -9571,7 +9571,7 @@ paths:
       tags: [Roster]
       summary: Say whether this code needs a medical certificate, in place
       description: >
-        Requires ADMIN or the `HR` job function. Same no-versioning pattern as `PATCH /shift-codes/{id}/kind`:
+        Requires ADMIN: it is a setting of the codes, not work with sick leave. Same no-versioning pattern as `PATCH /shift-codes/{id}/kind`:
         `requiresCertificate` is a classification of what the code is, not an agreed term any
         `RosterEntry` depends on staying frozen, so this mutates the existing row. Only an `ABSENCE`
         code may carry it (400 otherwise).
@@ -9597,7 +9597,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/ForbiddenAdminOrHr"
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: No such shift code.
           content:
@@ -9643,7 +9643,8 @@ paths:
         Requires ADMIN. Full replacement, not a partial update - matches this
         project's own convention wherever the caller has no reason not to send everything.
         `defaultShiftCodeId`, if given, must be an active code belonging to the same
-        `staffArea` named in this same body.
+        `staffArea` named in this same body, and not one with `requiresCertificate`: illness does
+        not repeat by weekday (400 on `defaultShiftCodeId`).
       requestBody:
         required: true
         content:
@@ -9658,11 +9659,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/EmployeePattern"
         "400":
-          description: '`defaultShiftCodeId` belongs to a different `staffArea` than the one given, or isn''t active.'
+          description: >
+            `defaultShiftCodeId` belongs to a different `staffArea` than the one given or isn't active
+            (a plain error message), or is a sick-leave code (`ValidationError` on `defaultShiftCodeId`).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorMessage"
+                $ref: "#/components/schemas/ValidationError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -9784,7 +9787,9 @@ paths:
         what makes this safe to run again (after adding a new employee's pattern partway through
         setting up a month, for instance) without disturbing anything already hand-edited.
         Everything after this is the ordinary drag-editing surface - this is a starting draft,
-        not a final schedule.
+        not a final schedule. Sick leave is never generated: the days of a pattern whose default
+        code needs a medical certificate (a pattern saved before that was refused) stay empty and
+        are counted in `skippedSickLeave`.
       parameters:
         - name: year
           in: query
@@ -21281,6 +21286,12 @@ components:
       description: Response of `GET /roster` and `POST /roster/generate`.
       required: [year, month, entries, employees]
       properties:
+        skippedSickLeave:
+          description: >
+            `POST /roster/generate` only: days left empty because the employee's pattern has a
+            sick-leave code. Absent everywhere else.
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: integer
         year:
           type: integer
         month:

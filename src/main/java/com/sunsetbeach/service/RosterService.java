@@ -185,17 +185,23 @@ public class RosterService {
 
         Map<String, UserEntity> patternEmployees = resolveUsers(patterns.stream().map(EmployeePatternEntity::getEmployeeUserId).distinct().toList());
         int created = 0;
+        int skippedSickLeave = 0;
         for (EmployeePatternEntity pattern : patterns) {
             UserEntity patternEmployee = patternEmployees.get(pattern.getEmployeeUserId());
             if (pattern.getDefaultShiftCodeId() == null || patternEmployee == null || !patternEmployee.isActive()) {
                 continue;
             }
+            boolean sickCode = isSickLeaveCode(pattern.getDefaultShiftCodeId());
             for (LocalDate date = ym.atDay(1); !date.isAfter(ym.atEndOfMonth()); date = date.plusDays(1)) {
                 if (date.getDayOfWeek().name().equals(pattern.getWeeklyDayOff().name())) {
                     continue;
                 }
                 String key = pattern.getEmployeeUserId() + "|" + date;
                 if (occupied.contains(key)) {
+                    continue;
+                }
+                if (sickCode) {
+                    skippedSickLeave++;
                     continue;
                 }
                 RosterEntryEntity entry = new RosterEntryEntity();
@@ -212,9 +218,22 @@ public class RosterService {
 
         auditLogService.record(
                 AuditAction.ROSTER_MONTH_GENERATED, AuditEntityType.ROSTER_ENTRY, null,
-                "Generated " + DateText.month(ym) + " roster from patterns: " + created + " entr" + (created == 1 ? "y" : "ies") + " created");
+                "Generated " + DateText.month(ym) + " roster from patterns: " + created + " entr" + (created == 1 ? "y" : "ies") + " created"
+                        + (skippedSickLeave > 0 ? ", " + skippedSickLeave + " sick day" + (skippedSickLeave == 1 ? "" : "s") + " not generated" : ""));
 
-        return getMonth(year, month);
+        return getMonth(year, month).skippedSickLeave(skippedSickLeave);
+    }
+
+    /**
+     * A pattern can't be saved with a sick-leave code, but an older one may have it. The code's current version counts
+     * too: the flag may have been turned on after the pattern was saved against an earlier version.
+     */
+    private boolean isSickLeaveCode(String shiftCodeId) {
+        ShiftCodeEntity code = shiftCodeRepository.findById(shiftCodeId).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        return code.isRequiresCertificate()
+                || shiftCodeRepository.findByStaffAreaAndCodeAndActiveTrue(code.getStaffArea(), code.getCode())
+                        .map(ShiftCodeEntity::isRequiresCertificate)
+                        .orElse(false);
     }
 
     /**

@@ -109,12 +109,12 @@ public class RosterController implements RosterApi {
 
     @Override
     public ResponseEntity<ShiftCode> createShiftCode(ShiftCodeCreateInput shiftCodeCreateInput) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.create(shiftCodeCreateInput, callerId(), callerIsAdminOrHr()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.create(shiftCodeCreateInput, callerId(), callerIsAdmin()));
     }
 
     @Override
     public ResponseEntity<ShiftCode> createShiftCodeVersion(String id, ShiftCodeVersionInput shiftCodeVersionInput) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.createVersion(id, shiftCodeVersionInput, callerId(), callerIsAdminOrHr()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(shiftCodeService.createVersion(id, shiftCodeVersionInput, callerId(), callerIsAdmin()));
     }
 
     @Override
@@ -334,6 +334,10 @@ public class RosterController implements RosterApi {
 
     private static boolean callerIsAdminOrHr() {
         return CertificateAccess.isAdminOrHr();
+    }
+
+    private static boolean callerIsAdmin() {
+        return ((StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).role() == Role.ADMIN;
     }
 
     /** The route also admits the HR director to deleting an entry; below MANAGER they may only take back sick leave. */

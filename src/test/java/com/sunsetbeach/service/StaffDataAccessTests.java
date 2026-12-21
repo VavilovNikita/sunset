@@ -137,6 +137,22 @@ class StaffDataAccessTests extends NotificationTestBase {
     }
 
     @Test
+    void onlyAnAdministratorSaysWhetherACodeNeedsACertificate() throws Exception {
+        hrManager = user("Harriet", Role.MANAGER, "HR");
+        String url = "/shift-codes/" + mc.getId() + "/requires-certificate";
+        for (UserEntity refused : List.of(manager, hr, hrManager)) {
+            assertThat(send(patch(url).content("{\"requiresCertificate\":false}"), refused)).as(refused.getName()).isEqualTo(403);
+        }
+        for (UserEntity refused : List.of(manager, hrManager)) {
+            assertThat(send(post("/shift-codes/" + mc.getId() + "/versions")
+                    .content("{\"kind\":\"ABSENCE\",\"countsAsWorked\":false,\"isPaid\":true,\"requiresCertificate\":false}"), refused))
+                    .as(refused.getName() + " new version").isEqualTo(403);
+        }
+        assertThat(send(patch(url).content("{\"requiresCertificate\":false}"), admin)).isEqualTo(200);
+        assertThat(send(patch(url).content("{\"requiresCertificate\":true}"), admin)).isEqualTo(200);
+    }
+
+    @Test
     void sickLeaveCannotBeMadeOrMovedAroundThroughTheGrid() throws Exception {
         roster(employee, worked, manager);
         RosterEntryEntity shift = rosterEntryRepository.findByEmployeeUserIdAndDate(employee.getId(), TODAY).orElseThrow();

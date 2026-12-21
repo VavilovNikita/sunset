@@ -481,6 +481,29 @@ class RosterServiceTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void generateMonth_leavesSickLeaveFromAnOldPatternEmptyAndCountsIt() {
+        UserEntity mgr = createUser(Role.MANAGER);
+        manager = mgr;
+        UserEntity employee = createUserInArea(StaffArea.RESTAURANT);
+        ShiftCode sick = shiftCodeService.create(
+                new ShiftCodeCreateInput("MC" + UUID.randomUUID().toString().substring(0, 4), ShiftCodeKind.ABSENCE, false, true, "2020-01-01")
+                        .staffArea(StaffArea.RESTAURANT),
+                mgr.getId());
+        createdShiftCodeIds.add(sick.getId());
+        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.MONDAY).defaultShiftCodeId(sick.getId()), mgr.getId());
+        // The pattern is older than the rule: the code is marked as needing a certificate only now.
+        shiftCodeService.updateRequiresCertificate(sick.getId(), true);
+
+        RosterMonth month = rosterService.generateMonth(2027, 4, mgr.getId());
+
+        assertThat(rosterEntryRepository.findByEmployeeUserIdAndDateBetween(employee.getId(), LocalDate.of(2027, 4, 1), LocalDate.of(2027, 4, 30))).isEmpty();
+        // 30 days of April 2027 less its four Mondays.
+        assertThat(month.getSkippedSickLeave()).isGreaterThanOrEqualTo(26);
+        assertThat(rosterService.getMonth(2027, 4).getSkippedSickLeave()).isNull();
+        assertThat(employeePatternRepository.findById(employee.getId()).orElseThrow().getDefaultShiftCodeId()).isEqualTo(sick.getId());
+    }
+
+    @Test
     void generateMonth_skipsADeactivatedEmployeesPattern() {
         UserEntity mgr = createUser(Role.MANAGER);
         UserEntity active = createUserInArea(StaffArea.RESTAURANT);

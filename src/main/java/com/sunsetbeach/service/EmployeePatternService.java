@@ -5,6 +5,7 @@ import com.sunsetbeach.entity.ShiftCodeEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.NotFoundException;
+import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.EmployeePattern;
@@ -66,6 +67,10 @@ public class EmployeePatternService {
             }
             if (!shiftCode.isActive()) {
                 throw new BadRequestException("The default shift code is not an active one");
+            }
+            if (shiftCode.isRequiresCertificate()) {
+                throw ValidationException.field("defaultShiftCodeId",
+                        "Sick leave can't be a default code: illness doesn't repeat by weekday. Choose another code, and record sick leave when it happens.");
             }
         }
 
