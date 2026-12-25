@@ -21995,9 +21995,10 @@ components:
           format: date-time
           description: >
             Present only on a voided punch (only returned with `includeVoided=true`): replaced by
-            a correction, no longer counted anywhere, kept as history.
+            a correction or removed as a duplicate scan, no longer counted anywhere, kept as history.
         voidedByEmail:
           type: string
+          description: Who corrected the day. Absent when the system removed a duplicate scan.
         voidReason:
           type: string
         voidedByCorrectionId:

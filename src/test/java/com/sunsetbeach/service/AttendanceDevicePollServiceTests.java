@@ -17,6 +17,12 @@ import com.sunsetbeach.repository.AttendanceDeviceRepository;
 import com.sunsetbeach.repository.AttendancePunchRepository;
 import com.sunsetbeach.repository.UserRepository;
 import java.time.LocalDate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.nio.charset.StandardCharsets;
+import java.time.format.DateTimeFormatter;
+import java.time.LocalTime;
+import com.sunsetbeach.model.PunchSource;
+import com.sunsetbeach.entity.AttendancePunchEntity;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,6 +69,9 @@ class AttendanceDevicePollServiceTests extends AbstractIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private final List<String> createdDeviceIds = new ArrayList<>();
     private final List<String> createdUserIds = new ArrayList<>();
@@ -345,5 +354,134 @@ class AttendanceDevicePollServiceTests extends AbstractIntegrationTest {
         attendanceDevicePollService.pollDevices();
 
         assertThat(attendanceDeviceRepository.findById(device.getId()).orElseThrow().isWindowedReadUnsupported()).isFalse();
+    }
+
+    private static RawAttendancePunch scan(int enrollmentNumber, LocalDate date, String time) {
+        return new RawAttendancePunch(enrollmentNumber, date.atTime(LocalTime.parse(time)), PunchDirection.IN);
+    }
+
+    private List<String> live(UserEntity employee, LocalDate date) {
+        return attendancePunchRepository
+                .findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employee.getId(), date.atStartOfDay(), date.plusDays(1).atStartOfDay())
+                .stream()
+                .map(p -> p.getDirection() + " " + p.getPunchAt().toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")))
+                .toList();
+    }
+
+    /** The whole log is read again on every poll (the terminal has no windowed read), growing scan by scan over the day. */
+    private void pollGrowingLog(AttendanceDeviceEntity device, int enrollmentNumber, LocalDate date, String... times) {
+        List<RawAttendancePunch> log = new ArrayList<>();
+        for (String time : times) {
+            log.add(scan(enrollmentNumber, date, time));
+            fake().queue(device.getId(), List.copyOf(log));
+            attendanceDevicePollService.pollDevices();
+        }
+        for (int i = 0; i < 2; i++) {
+            fake().queue(device.getId(), List.copyOf(log));
+            attendanceDevicePollService.pollDevices();
+        }
+    }
+
+    @Test
+    void pollDevices_repeatedTapReadAgainAfterALaterPunch_isStillIgnored() {
+        AttendanceDeviceEntity device = createDevice();
+        int number = uniqueEnrollmentNumber();
+        UserEntity employee = createEnrolledUser(number);
+        LocalDate twice = LocalDate.of(2027, 9, 4);
+        LocalDate thrice = LocalDate.of(2027, 9, 5);
+        LocalDate split = LocalDate.of(2027, 9, 6);
+
+        pollGrowingLog(device, number, twice, "06:57:05", "06:57:08", "16:02:00");
+        pollGrowingLog(device, number, thrice, "06:58:05", "06:58:08", "06:58:11", "16:03:00");
+        pollGrowingLog(device, number, split, "08:53:01", "08:53:04", "14:03:01", "14:03:05", "16:56:00", "21:01:00", "21:01:03");
+
+        assertThat(live(employee, twice)).containsExactly("IN 06:57:05", "OUT 16:02:00");
+        assertThat(live(employee, thrice)).containsExactly("IN 06:58:05", "OUT 16:03:00");
+        assertThat(live(employee, split)).containsExactly("IN 08:53:01", "OUT 14:03:01", "IN 16:56:00", "OUT 21:01:00");
+    }
+
+    @Test
+    void pollDevices_repeatOfAScanCorrectedAway_doesNotComeBack() {
+        AttendanceDeviceEntity device = createDevice();
+        int number = uniqueEnrollmentNumber();
+        UserEntity employee = createEnrolledUser(number);
+        LocalDate date = LocalDate.of(2027, 9, 7);
+        pollGrowingLog(device, number, date, "06:57:05", "06:57:08", "16:02:00");
+        List<AttendancePunchEntity> scans = attendancePunchRepository
+                .findByEmployeeUserIdAndPunchAtBetweenOrderByPunchAt(employee.getId(), date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+        scans.forEach(p -> p.voidBy(employee.getId(), "test-correction", "came later", date.atTime(12, 0)));
+        attendancePunchRepository.saveAllAndFlush(scans);
+
+        pollGrowingLog(device, number, date, "06:57:05", "06:57:08", "16:02:00");
+
+        assertThat(live(employee, date)).isEmpty();
+    }
+
+    @Test
+    void pollDevices_punchArrivingAfterALaterOne_putsDirectionsInOrder() {
+        AttendanceDeviceEntity device = createDevice();
+        int number = uniqueEnrollmentNumber();
+        UserEntity employee = createEnrolledUser(number);
+        LocalDate date = LocalDate.of(2027, 9, 8);
+
+        pollGrowingLog(device, number, date, "17:35:00", "07:52:00");
+
+        assertThat(live(employee, date)).containsExactly("IN 07:52:00", "OUT 17:35:00");
+    }
+
+    /** V177 on days stored before the fix. Run twice: the second run must change nothing. */
+    @Test
+    void duplicateScanMigration_voidsRepeatsAndRestoresDirections() throws Exception {
+        AttendanceDeviceEntity device = createDevice();
+        int number = uniqueEnrollmentNumber();
+        UserEntity employee = createEnrolledUser(number);
+        LocalDate day = LocalDate.of(2027, 8, 1);
+        store(employee, device, day, "06:57:05 IN", "06:57:08 IN", "16:02:00 OUT");
+        store(employee, device, day.plusDays(1), "06:58:05 IN", "06:58:08 IN", "06:58:11 OUT", "16:03:00 OUT");
+        store(employee, device, day.plusDays(2), "08:53:01 IN", "08:53:04 IN", "14:03:01 OUT", "14:03:05 OUT", "16:56:00 OUT", "21:01:00 IN");
+        store(employee, null, day.plusDays(3), "09:00:00 OUT", "09:01:00 OUT");
+        store(employee, device, day.plusDays(4), "07:52:00 OUT", "17:35:00 IN");
+        store(employee, device, day.plusDays(5), "07:51:00 IN", "07:54:00 OUT");
+
+        String sql = new String(getClass().getResourceAsStream("/db/migration/V177__void_duplicate_scans.sql").readAllBytes(), StandardCharsets.UTF_8);
+        jdbc.execute(sql);
+        List<LocalDateTime> voidedAt = voids(employee, day).stream().map(AttendancePunchEntity::getVoidedAt).toList();
+        jdbc.execute(sql);
+
+        assertThat(live(employee, day)).containsExactly("IN 06:57:05", "OUT 16:02:00");
+        assertThat(live(employee, day.plusDays(1))).containsExactly("IN 06:58:05", "OUT 16:03:00");
+        assertThat(live(employee, day.plusDays(2))).containsExactly("IN 08:53:01", "OUT 14:03:01", "IN 16:56:00", "OUT 21:01:00");
+        assertThat(live(employee, day.plusDays(3))).containsExactly("OUT 09:00:00", "OUT 09:01:00");
+        assertThat(live(employee, day.plusDays(4))).containsExactly("IN 07:52:00", "OUT 17:35:00");
+        assertThat(live(employee, day.plusDays(5))).containsExactly("IN 07:51:00", "OUT 07:54:00");
+        assertThat(voids(employee, day)).hasSize(5).allSatisfy(p -> {
+            assertThat(p.getVoidedByUserId()).isNull();
+            assertThat(p.getVoidReason()).isEqualTo("Duplicate scan removed automatically");
+        });
+        assertThat(voids(employee, day).stream().map(AttendancePunchEntity::getVoidedAt)).containsExactlyElementsOf(voidedAt);
+    }
+
+    private List<AttendancePunchEntity> voids(UserEntity employee, LocalDate from) {
+        return attendancePunchRepository
+                .findByEmployeeUserIdAndPunchAtBetweenOrderByPunchAt(employee.getId(), from.atStartOfDay(), from.plusDays(10).atStartOfDay())
+                .stream().filter(AttendancePunchEntity::isVoided).toList();
+    }
+
+    private void store(UserEntity employee, AttendanceDeviceEntity device, LocalDate date, String... punches) {
+        for (String punch : punches) {
+            String[] parts = punch.split(" ");
+            AttendancePunchEntity entity = new AttendancePunchEntity();
+            entity.setEmployeeUserId(employee.getId());
+            entity.setPunchAt(date.atTime(LocalTime.parse(parts[0])));
+            entity.setDirection(PunchDirection.valueOf(parts[1]));
+            entity.setSource(device == null ? PunchSource.MANUAL : PunchSource.SCANNER);
+            if (device == null) {
+                entity.setRecordedByUserId(employee.getId());
+            } else {
+                entity.setDeviceId(device.getId());
+                entity.setEnrollmentNumber(employee.getEnrollmentNumber());
+            }
+            attendancePunchRepository.saveAndFlush(entity);
+        }
     }
 }
