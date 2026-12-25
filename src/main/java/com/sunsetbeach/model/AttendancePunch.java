@@ -293,7 +293,7 @@ public class AttendancePunch {
   }
 
   /**
-   * Present only on a voided punch (only returned with `includeVoided=true`): replaced by a correction, no longer counted anywhere, kept as history. 
+   * Present only on a voided punch (only returned with `includeVoided=true`): replaced by a correction or removed as a duplicate scan, no longer counted anywhere, kept as history. 
    * @return voidedAt
    */
   @Valid 
@@ -312,7 +312,7 @@ public class AttendancePunch {
   }
 
   /**
-   * Get voidedByEmail
+   * Who corrected the day. Absent when the system removed a duplicate scan.
    * @return voidedByEmail
    */
   

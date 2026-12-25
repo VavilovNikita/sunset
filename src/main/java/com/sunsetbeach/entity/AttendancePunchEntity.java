@@ -55,7 +55,7 @@ public class AttendancePunchEntity {
     // Set on the punches a PUT /attendance/day correction recorded.
     private String correctionId;
 
-    // Void columns: all set or all null (V134). A voided punch is kept as history and counted
+    // Void columns: all set or all null (V134), except that voidedByUserId is null when the system voided it (V177). A voided punch is kept as history and counted
     // nowhere. voidedAt is UTC wall-clock like every timestamp column (TimestampFormat.nowUtc).
     private LocalDateTime voidedAt;
 
@@ -165,7 +165,7 @@ public class AttendancePunchEntity {
         return voidedAt != null;
     }
 
-    /** The only edit a punch ever gets: marked replaced, with who/when/why. Never un-voided. */
+    /** The only edit a person ever makes to a punch: marked replaced, with who/when/why. Never un-voided. */
     public void voidBy(String userId, String correctionId, String reason, LocalDateTime at) {
         this.voidedAt = at;
         this.voidedByUserId = userId;
