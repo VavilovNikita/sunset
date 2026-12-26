@@ -111,11 +111,11 @@ public class RevenueExportService {
                 .sorted(Comparator.comparing(BookingEntity::getCheckOut).thenComparing(BookingEntity::getGuestName, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
-        Map<String, OrderEntity> orders = byId(orderRepository.findAllById(distinct(payments, PaymentEntity::getOrderId)), OrderEntity::getId);
+        Map<String, OrderEntity> orders = byId(IdBatches.load(distinct(payments, PaymentEntity::getOrderId), orderRepository::findAllById), OrderEntity::getId);
         Map<String, TableEntity> tables = byId(
                 tableRepository.findAllById(orders.values().stream().map(OrderEntity::getTableId).filter(Objects::nonNull).distinct().toList()),
                 TableEntity::getId);
-        Map<String, BookingEntity> folioBookings = byId(bookingRepository.findAllById(distinct(folioPayments, FolioPaymentEntity::getBookingId)), BookingEntity::getId);
+        Map<String, BookingEntity> folioBookings = byId(IdBatches.load(distinct(folioPayments, FolioPaymentEntity::getBookingId), bookingRepository::findAllById), BookingEntity::getId);
 
         Map<LocalDate, DayTotals> days = new TreeMap<>();
         for (LocalDate d = fromDate; !d.isAfter(toDate); d = d.plusDays(1)) {
