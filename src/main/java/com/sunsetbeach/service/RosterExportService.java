@@ -782,7 +782,11 @@ public class RosterExportService {
 
     // --- Cell appearance, mirroring RosterGrid.tsx's chipAppearanceFor ------------------------
 
-    private XSSFCellStyle chipCellStyle(XSSFWorkbook workbook, ShiftCode shiftCode) {
+    /**
+     * Package-private for its test. Same scheme as the screen's {@code chipAppearanceFor}: a colour an administrator
+     * set fills the cell whatever the kind is; the shapes (hatch, outline, dashed outline) are only for a code with none.
+     */
+    static XSSFCellStyle chipCellStyle(XSSFWorkbook workbook, ShiftCode shiftCode) {
         XSSFCellStyle style = workbook.createCellStyle();
         style.setAlignment(HorizontalAlignment.CENTER);
         ShiftCodeKind kind = kindOf(shiftCode);
@@ -794,29 +798,26 @@ public class RosterExportService {
             return style;
         }
 
-        if (kind == ShiftCodeKind.MORNING || kind == ShiftCodeKind.EVENING) {
+        if (displayColor != null || kind == ShiftCodeKind.MORNING || kind == ShiftCodeKind.EVENING) {
             int[] rgb = displayColor != null ? hexToRgb(displayColor) : chipRgbFor(startTime1Of(shiftCode));
             setSolidFill(style, rgb);
             setFontColor(workbook, style, contrastTextFor(rgb));
             return style;
         }
         if (kind == ShiftCodeKind.SPLIT) {
-            int[] rgb1 = displayColor != null ? hexToRgb(displayColor) : chipRgbFor(startTime1Of(shiftCode));
-            int[] rgb2 = displayColor != null ? hexToRgb(displayColor) : chipRgbFor(startTime2Of(shiftCode));
+            int[] rgb1 = chipRgbFor(startTime1Of(shiftCode));
             style.setFillForegroundColor(rgbColor(rgb1));
-            style.setFillBackgroundColor(rgbColor(rgb2));
+            style.setFillBackgroundColor(rgbColor(chipRgbFor(startTime2Of(shiftCode))));
             style.setFillPattern(FillPatternType.THIN_FORWARD_DIAG);
             setFontColor(workbook, style, contrastTextFor(rgb1));
             return style;
         }
         if (kind == ShiftCodeKind.OPEN_SCHEDULE) {
-            int[] borderRgb = displayColor != null ? hexToRgb(displayColor) : NEUTRAL_BORDER_RGB;
-            setBorder(workbook, style, borderRgb, BorderStyle.THIN);
+            setBorder(workbook, style, NEUTRAL_BORDER_RGB, BorderStyle.THIN);
             return style;
         }
-        // ABSENCE - hollow, dashed border; a colour never turns this into a filled chip.
-        int[] borderRgb = displayColor != null ? hexToRgb(displayColor) : NEUTRAL_BORDER_RGB;
-        setBorder(workbook, style, borderRgb, BorderStyle.DASHED);
+        // ABSENCE - hollow, dashed border.
+        setBorder(workbook, style, NEUTRAL_BORDER_RGB, BorderStyle.DASHED);
         XSSFFont font = workbook.createFont();
         font.setItalic(true);
         style.setFont(font);
@@ -852,7 +853,7 @@ public class RosterExportService {
         return style;
     }
 
-    private void setSolidFill(XSSFCellStyle style, int[] rgb) {
+    private static void setSolidFill(XSSFCellStyle style, int[] rgb) {
         style.setFillForegroundColor(rgbColor(rgb));
         style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
     }
@@ -861,7 +862,7 @@ public class RosterExportService {
         return new XSSFColor(new byte[] {(byte) rgb[0], (byte) rgb[1], (byte) rgb[2]}, null);
     }
 
-    private void setBorder(XSSFWorkbook workbook, XSSFCellStyle style, int[] rgb, BorderStyle borderStyle) {
+    private static void setBorder(XSSFWorkbook workbook, XSSFCellStyle style, int[] rgb, BorderStyle borderStyle) {
         XSSFColor c = rgbColor(rgb);
         style.setBorderTop(borderStyle);
         style.setBorderBottom(borderStyle);
@@ -873,7 +874,7 @@ public class RosterExportService {
         style.setRightBorderColor(c);
     }
 
-    private void setFontColor(XSSFWorkbook workbook, XSSFCellStyle style, int[] rgb) {
+    private static void setFontColor(XSSFWorkbook workbook, XSSFCellStyle style, int[] rgb) {
         XSSFFont font = workbook.createFont();
         font.setColor(rgbColor(rgb));
         style.setFont(font);
