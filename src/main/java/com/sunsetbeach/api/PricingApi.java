@@ -38,7 +38,7 @@ public interface PricingApi {
      * Requires CASHIER or above - a CASHIER needs to quote a price to a walk-in guest through an authenticated endpoint rather than the public site (see &#x60;GET /rooms&#x60; for the same reasoning). Setting a price override (&#x60;PATCH&#x60;, below) stays MANAGER-only. Part of the same deliberate combined cashier/front-desk role scoping - see &#x60;POST /bookings/staff&#x60;&#39;s description for the full reasoning. 
      *
      * @param roomId  (required)
-     * @param month Month key &#x60;YYYY-MM&#x60;. Defaults to the current UTC month. (optional)
+     * @param month Month key &#x60;YYYY-MM&#x60;. Defaults to the hotel&#39;s current month (Asia/Bangkok). (optional)
      * @return Base price and the resolved price for every day of the month. (status code 200)
      *         or No valid JWT. (status code 401)
      *         or Room not found. (status code 404)

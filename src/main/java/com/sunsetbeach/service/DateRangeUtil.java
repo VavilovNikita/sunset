@@ -1,8 +1,8 @@
 package com.sunsetbeach.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,15 +37,18 @@ public final class DateRangeUtil {
         return nights;
     }
 
-    /** Parses a "YYYY-MM" month key, defaulting to the current UTC month. */
-    public static YearMonth parseMonthOrCurrent(String monthParam) {
+    /**
+     * Parses a "YYYY-MM" month key, defaulting to the hotel's current month. It used to default to the UTC
+     * month, so on the 1st of a month the previous one was answered until 07:00 in the hotel.
+     */
+    public static YearMonth parseMonthOrCurrent(String monthParam, Clock hotelClock) {
         if (monthParam == null || monthParam.isBlank()) {
-            return YearMonth.now(ZoneOffset.UTC);
+            return YearMonth.now(hotelClock);
         }
         try {
             return YearMonth.parse(monthParam);
         } catch (DateTimeParseException e) {
-            return YearMonth.now(ZoneOffset.UTC);
+            return YearMonth.now(hotelClock);
         }
     }
 }

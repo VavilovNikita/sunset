@@ -1273,7 +1273,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Base price and the resolved price for every day of the month.
@@ -1364,7 +1364,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Availability for every day of the month.
@@ -8959,7 +8959,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Base price and the resolved price for every day of the month.
@@ -9070,7 +9070,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Availability for every day of the month.

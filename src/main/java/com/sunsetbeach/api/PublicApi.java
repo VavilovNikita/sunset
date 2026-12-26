@@ -108,7 +108,7 @@ public interface PublicApi {
      * Unauthenticated. Powers the guest booking calendar. Unlike the staff endpoint, this never reveals *why* a day is blocked (real booking vs. manual staff block), nor how many units remain (&#x60;availableCount&#x60;) - only whether at least one unit is still bookable. Exposing the exact remaining count would let competitors read occupancy/load straight off the public site. 
      *
      * @param id  (required)
-     * @param month Month key &#x60;YYYY-MM&#x60;. Defaults to the current UTC month. (optional)
+     * @param month Month key &#x60;YYYY-MM&#x60;. Defaults to the hotel&#39;s current month (Asia/Bangkok). (optional)
      * @return Availability for every day of the month. (status code 200)
      *         or Room not found. (status code 404)
      */
@@ -146,7 +146,7 @@ public interface PublicApi {
      * Unauthenticated. Same shape as the staff endpoint - &#x60;isOverride&#x60; isn&#39;t sensitive, it just means the day has an explicit rate.
      *
      * @param id  (required)
-     * @param month Month key &#x60;YYYY-MM&#x60;. Defaults to the current UTC month. (optional)
+     * @param month Month key &#x60;YYYY-MM&#x60;. Defaults to the hotel&#39;s current month (Asia/Bangkok). (optional)
      * @return Base price and the resolved price for every day of the month. (status code 200)
      *         or Room not found. (status code 404)
      */
