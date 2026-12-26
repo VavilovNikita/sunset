@@ -1631,7 +1631,14 @@ public class BookingService {
      * optional, and one that would overpay is refused like any other.
      */
     private void settleForPaid(BookingEntity booking, FolioPaymentInput payment) {
-        BigDecimal owed = folioCalculator.breakdown(booking).asUnsettled().balanceDue();
+        FolioBreakdown folio = folioCalculator.breakdown(booking).asUnsettled();
+        // A no-show, or a stay whose dates went by with nobody arriving, owes nothing for its room - so "paid" would need no
+        // money, post the whole room as cash, and settle the stay for free if the guest turns up after all.
+        if (folio.roomOwed().signum() == 0 && booking.roomAmount().signum() > 0) {
+            throw new ConflictException("This guest has not arrived, so nothing is owed for the room and it can't be marked paid."
+                    + " If they come after all, check them in first.");
+        }
+        BigDecimal owed = folio.balanceDue();
         if (payment == null) {
             if (owed.signum() > 0) {
                 throw new ConflictException(PriceFormat.baht(owed)

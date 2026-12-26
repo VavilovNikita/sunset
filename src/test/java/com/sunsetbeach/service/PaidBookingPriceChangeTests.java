@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.entity.UserEntity;
+import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingChannel;
@@ -16,6 +17,7 @@ import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
+import com.sunsetbeach.model.CheckOutInput;
 import com.sunsetbeach.model.FolioPaymentInput;
 import com.sunsetbeach.model.FolioPaymentMethod;
 import com.sunsetbeach.model.HousekeepingStatus;
@@ -383,6 +385,26 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(status(b)).isEqualTo(BookingStatus.PAID);
         assertMoney(folio(b).getBalanceDue(), "0");
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000"); // the room only - the bar posts under its own order
+    }
+
+    // --- A guest who never came -----------------------------------------------------------------
+
+    /**
+     * A no-show owes nothing for the room, so marking them paid needed no payment - and posted the whole room as cash. If they
+     * then came after all, the stay was "paid" with nothing taken.
+     */
+    @Test
+    void aNoShow_isNotMarkedPaid_andOwesTheRoomIfTheyComeAfterAll() {
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY, 3);
+        occupancyService.markNoShow(b.getId());
+
+        assertThatThrownBy(() -> bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)))
+                .isInstanceOf(ConflictException.class).hasMessageStartingWith("This guest has not arrived, so nothing is owed for the room");
+        assertThat(ledger(b)).isEmpty();
+
+        occupancyService.checkIn(b.getId());
+        assertMoney(folio(b).getBalanceDue(), "3000");
     }
 
     /** A POS order closed as "charge to room", as it stands in the tables. */
