@@ -1641,7 +1641,7 @@ public interface BookingsApi {
      *         or Body failed &#x60;bookingStatusSchema&#x60; validation. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Booking not found (Prisma &#x60;P2025&#x60;). (status code 404)
-     *         or A change into &#x60;PAID&#x60; while money is still owed and the request carries no payment (or one for a different amount) - &#x60;BookingStatusInput.payment&#x60;. &#x60;PAID&#x60; never writes money off on its own. Also: a change into &#x60;CANCELLED&#x60; for a booking that is &#x60;CHECKED_IN&#x60; or &#x60;CHECKED_OUT&#x60;, and any change out of &#x60;CANCELLED&#x60; (a cancelled booking is never reinstated).  (status code 409)
+     *         or A change into &#x60;PAID&#x60; while money is still owed and the request carries no payment (or one for a different amount) - &#x60;BookingStatusInput.payment&#x60;. &#x60;PAID&#x60; never writes money off on its own. Also: a change into &#x60;CANCELLED&#x60; for a booking that is &#x60;CHECKED_IN&#x60; or &#x60;CHECKED_OUT&#x60;, and any change out of &#x60;CANCELLED&#x60; (a cancelled booking is never reinstated). Also a change into &#x60;PAID&#x60; for a guest who never arrived (a no-show, or the dates are over): nothing is owed for that room.  (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,
