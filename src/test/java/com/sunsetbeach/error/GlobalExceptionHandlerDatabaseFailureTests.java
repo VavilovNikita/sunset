@@ -6,6 +6,7 @@ import com.sunsetbeach.model.ErrorMessage;
 import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.TransactionSystemException;
@@ -46,6 +47,17 @@ class GlobalExceptionHandlerDatabaseFailureTests {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         assertThat(response.getBody().getError()).doesNotContain("commit failed");
+    }
+
+    /** A NUL in the request is the caller's mistake: a 400, and still nothing of the database's own message. */
+    @Test
+    void handleUnrecognizedDatabaseFailure_nulCharacter_isABadRequest() {
+        SQLException nul = new SQLException("ERROR: invalid byte sequence for encoding \"UTF8\": 0x00", "22021");
+
+        ResponseEntity<ErrorMessage> response = handler.handleUnrecognizedDatabaseFailure(new DataIntegrityViolationException("wrapper", nul));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().getError()).doesNotContain("UTF8").doesNotContain("0x00");
     }
 
     /**

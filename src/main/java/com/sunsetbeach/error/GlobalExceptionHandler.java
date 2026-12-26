@@ -149,9 +149,16 @@ public class GlobalExceptionHandler {
      * can carry table/column/constraint names or query fragments, in front of whoever is standing
      * at the desk. The real exception is logged here, in full, so a developer can still diagnose
      * it later; the response carries neither the message nor the exception type.
+     *
+     * <p>One failure here is the caller's, not ours: a NUL character in a text value or a query
+     * parameter, which PostgreSQL text can't hold. It is a 400 and not logged as an error - some of
+     * the routes it can reach are open to anyone, and each request would write a stack trace.
      */
     @ExceptionHandler({DataAccessException.class, TransactionSystemException.class})
     public ResponseEntity<ErrorMessage> handleUnrecognizedDatabaseFailure(Exception ex) {
+        if (SqlStates.is(ex, SqlStates.CHARACTER_NOT_IN_REPERTOIRE)) {
+            return ResponseEntity.badRequest().body(new ErrorMessage("The request contains a character that can't be saved"));
+        }
         log.error("Unrecognized database failure", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ErrorMessage("Something went wrong saving that. Please try again, or tell an administrator if it keeps happening."));

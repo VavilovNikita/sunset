@@ -23,6 +23,8 @@ public final class SqlStates {
     public static final String EXCLUSION_VIOLATION = "23P01";
     /** {@code 23505}: a unique constraint or index rejected a duplicate. */
     public static final String UNIQUE_VIOLATION = "23505";
+    /** {@code 22021}: a text value holds a byte the database can't store - in practice a NUL (0x00) sent in a request. */
+    public static final String CHARACTER_NOT_IN_REPERTOIRE = "22021";
 
     private SqlStates() {
     }
