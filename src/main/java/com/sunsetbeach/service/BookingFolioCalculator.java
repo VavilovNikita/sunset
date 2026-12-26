@@ -252,6 +252,16 @@ public class BookingFolioCalculator {
             return paid.subtract(folioTotal()).max(BigDecimal.ZERO);
         }
 
+        /** Everything that is there for the room, whatever it costs: what is on it now, any credit, and what was settled outside. */
+        public BigDecimal availableForTheRoom() {
+            return paid.subtract(paidToChargesFirst).add(settledOutside());
+        }
+
+        /** The guest's credit if the stay were priced at {@code price}, what was settled outside counted as paid. */
+        public BigDecimal creditAtStayPrice(BigDecimal price) {
+            return paid.add(settledOutside()).subtract(withStayPrice(price).folioTotal()).max(BigDecimal.ZERO);
+        }
+
         /** True once folio payments alone cover the whole room - what auto-PAID waits for. */
         public boolean roomCoveredByPayments() {
             return roomOwed().signum() > 0 && paidToRoom().compareTo(roomOwed()) >= 0;

@@ -1276,7 +1276,11 @@ public class BookingService {
         return bookingRepository.findById(written.getId()).orElse(written);
     }
 
-    /** Fills a quote's {@code reopensPaid}/{@code paidWarning} for a booking marked {@code PAID} whose total would become {@code newBookingTotal}. */
+    /**
+     * Fills a quote's {@code reopensPaid}/{@code paidWarning} for a booking marked {@code PAID} whose total would become {@code
+     * newBookingTotal} - by the rule {@link #reopenPaidIfPriceChanged} then applies: the room stays paid while the money that
+     * is there for it covers the new price, a credit from an earlier, higher price included.
+     */
     private void applyPaidImpact(String bookingId, BigDecimal newBookingTotal,
             java.util.function.Consumer<Boolean> reopens, java.util.function.Consumer<String> warning) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElse(null);
@@ -1284,14 +1288,19 @@ public class BookingService {
             return;
         }
         FolioBreakdown folio = folioCalculator.breakdown(booking).asIfTheGuestComes();
-        BigDecimal covered = folio.paidToRoom().max(folio.roomOwed());
-        BigDecimal delta = newBookingTotal.add(booking.getEarlyDepartureFee()).subtract(covered);
-        if (delta.signum() > 0) {
+        BigDecimal missing = newBookingTotal.add(booking.getEarlyDepartureFee()).subtract(folio.availableForTheRoom());
+        if (missing.signum() > 0) {
             reopens.accept(true);
-            warning.accept("Room paid will be reopened: the guest will owe " + PriceFormat.baht(delta) + ".");
-        } else if (delta.signum() < 0) {
-            reopens.accept(false);
-            warning.accept("The room stays paid; the price is lower, so the guest will have a credit of " + PriceFormat.baht(delta.negate()) + ".");
+            warning.accept("Room paid will be reopened: the guest will owe " + PriceFormat.baht(missing) + ".");
+            return;
+        }
+        reopens.accept(false);
+        BigDecimal credit = folio.creditAtStayPrice(newBookingTotal);
+        String left = credit.signum() > 0 ? PriceFormat.baht(credit) : null;
+        if (newBookingTotal.compareTo(booking.getTotalPrice()) > 0) {
+            warning.accept("The room stays paid: the guest's credit covers the difference" + (left != null ? ", and " + left + " of it is left." : "."));
+        } else {
+            warning.accept("The room stays paid; the price is lower" + (left != null ? ", so the guest will have a credit of " + left + "." : "."));
         }
     }
 

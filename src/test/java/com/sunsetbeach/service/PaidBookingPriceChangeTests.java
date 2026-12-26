@@ -337,6 +337,35 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("2000"); // not the old 3 000
     }
 
+    /** Shortened after paying, then made longer again: the money is still there, so nothing is reopened - and the warning says so. */
+    @Test
+    void extendingAPaidStayWithinItsCredit_staysPaid_andTheQuoteSaysWhatIsLeft() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity u = unit(standard, 0);
+        Booking b = booking(standard, u, TODAY.plusDays(5), 4); // 4 000
+        markPaid(b);
+        bookingService.updateSchedule(b.getId(), stay(5, 7, u)); // 2 000, credit 2 000
+
+        BookingScheduleQuote quote = bookingService.quoteSchedule(b.getId(), stay(5, 8, u));
+        assertThat(quote.getReopensPaid()).isFalse();
+        assertThat(quote.getPaidWarning()).isEqualTo("The room stays paid: the guest's credit covers the difference, and ฿1,000 of it is left.");
+        bookingService.updateSchedule(b.getId(), stay(5, 8, u));
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "1000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
+
+        // Two nights more than the credit has: only the night it does not cover is owed.
+        BookingScheduleQuote beyond = bookingService.quoteSchedule(b.getId(), stay(5, 10, u));
+        assertThat(beyond.getPaidWarning()).isEqualTo("Room paid will be reopened: the guest will owe ฿1,000.");
+        bookingService.updateSchedule(b.getId(), stay(5, 10, u));
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+        assertMoney(folio(b).getBalanceDue(), "1000");
+    }
+
+    private static BookingScheduleInput stay(int from, int to, RoomUnitEntity unit) {
+        return new BookingScheduleInput(TODAY.plusDays(from).toString(), TODAY.plusDays(to).toString()).roomUnitId(unit.getId());
+    }
+
     // --- Reprice ------------------------------------------------------------------------------
 
     @Test
