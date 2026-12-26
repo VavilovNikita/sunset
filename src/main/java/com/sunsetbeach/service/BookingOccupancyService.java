@@ -268,7 +268,9 @@ public class BookingOccupancyService {
             roomUnitRepository.saveAndFlush(unit);
             roomLabel = unit.getLabel();
         }
-        bookingService.settleAgainAfterEarlyDeparture(bookingId, paid);
+        if (released.signum() > 0) {
+            bookingService.settleAgainAfterEarlyDeparture(bookingId, paid);
+        }
         BigDecimal outstanding = bookingService.computeOutstandingBalance(bookingId);
 
         String shortened = "";

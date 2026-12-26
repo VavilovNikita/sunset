@@ -1004,7 +1004,7 @@ public class BookingService {
         // A stay extended over nights already charged as overstay turns them into ordinary nights of the booking (priced
         // by the extension): the overstay charge for those dates is voided here, so nothing is counted twice.
         overstayChargeService.reconcile(bookingId);
-        BookingEntity saved = reopenPaidIfPriceChanged(result.booking(), paid, "the stay was changed");
+        BookingEntity saved = earlyDeparture ? result.booking() : reopenPaidIfPriceChanged(result.booking(), paid, "the stay was changed");
 
         RoomEntity room = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity newUnit = findRoomUnit(saved.getRoomUnitId());
@@ -1202,7 +1202,7 @@ public class BookingService {
      */
     private BookingEntity reopenPaidIfPriceChanged(BookingEntity written, PaidSnapshot before, String why) {
         if (before == null) {
-            return written;
+            return paidIfPaymentsNowCoverTheRoom(written, why);
         }
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
             BookingEntity booking = bookingRepository.findByIdForUpdate(written.getId()).orElseThrow(() -> new NotFoundException("Booking not found"));
@@ -1240,6 +1240,38 @@ public class BookingService {
                             + (before.settledOutside().signum() > 0
                                     ? "; " + PriceFormat.baht(before.settledOutside()) + " settled outside before the price change, recorded as a payment by method OTHER"
                                     : ""));
+        });
+        return bookingRepository.findById(written.getId()).orElse(written);
+    }
+
+    /**
+     * The other direction: the room was not paid in full, and its price has now fallen to what the payments already cover.
+     * {@code PAID} follows the balance ({@link #recordFolioPayment} sets it on the payment that covers the room), and here
+     * there is no further payment to set it - the booking stayed Confirmed with nothing owed and its room revenue never
+     * reached the books. No guest email, as for a reopening: a figure was corrected, no money came in. Not for a change with
+     * no staff member behind it (SiteMinder).
+     */
+    private BookingEntity paidIfPaymentsNowCoverTheRoom(BookingEntity written, String why) {
+        if (!isStaffCaller() || !(written.getStatus() == BookingStatus.NEW || written.getStatus() == BookingStatus.CONFIRMED)) {
+            return written;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            BookingEntity booking = bookingRepository.findByIdForUpdate(written.getId()).orElseThrow(() -> new NotFoundException("Booking not found"));
+            BookingStatus was = booking.getStatus();
+            FolioBreakdown folio = folioCalculator.breakdown(booking);
+            if (!(was == BookingStatus.NEW || was == BookingStatus.CONFIRMED) || !folio.roomCoveredByPayments()) {
+                return;
+            }
+            booking.setStatus(BookingStatus.PAID);
+            BookingEntity paid = bookingRepository.saveAndFlush(booking);
+            ledgerService.postBookingSettlement(paid, folio.paidToRoom());
+            auditLogService.record(
+                    AuditAction.BOOKING_STATUS_CHANGED,
+                    AuditEntityType.BOOKING,
+                    paid.getId(),
+                    "Room paid for " + paid.getGuestName() + " (" + why + "): the payments already taken cover the room at its new price of "
+                            + PriceFormat.baht(folio.roomOwed())
+                            + (folio.creditBalance().signum() > 0 ? "; the guest has a credit of " + PriceFormat.baht(folio.creditBalance()) : ""));
         });
         return bookingRepository.findById(written.getId()).orElse(written);
     }

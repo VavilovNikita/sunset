@@ -424,6 +424,49 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM \"JournalEntry\" WHERE \"sourceId\" = ?", Integer.class, b.getId())).isEqualTo(1);
     }
 
+    // --- The price falls to what was already paid -----------------------------------------------
+
+    @Test
+    void shorteningAPartlyPaidStay_toWhatIsAlreadyPaid_marksTheRoomPaid_andPostsItsRevenue() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY.plusDays(5), 4); // 4 000
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "2500.00"));
+        assertThat(ledger(b)).doesNotContainKey("4000");
+
+        // Three nights: still 500 to pay.
+        bookingService.updateSchedule(b.getId(), new BookingScheduleInput(TODAY.plusDays(5).toString(), TODAY.plusDays(8).toString()).roomUnitId(unit.getId()));
+        assertThat(status(b)).isNotEqualTo(BookingStatus.PAID);
+
+        // Two nights: covered, with 500 over.
+        bookingService.updateSchedule(b.getId(), new BookingScheduleInput(TODAY.plusDays(5).toString(), TODAY.plusDays(7).toString()).roomUnitId(unit.getId()));
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "500");
+        assertMoney(folio(b).getSettledOutside(), "0");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("2000");
+    }
+
+    /** Leaving early: judged once, with the early-departure fee known - not on the lower price it has for a moment before that. */
+    @Test
+    void leavingAPartlyPaidStayEarly_isPaidOnlyIfTheUnusedNightsAreNotCharged() {
+        RoomEntity standard = room("1000.00");
+        Booking free = booking(standard, unit(standard, 0), TODAY, 3);
+        Booking charged = booking(standard, unit(standard, 1), TODAY, 3);
+        for (Booking b : List.of(free, charged)) {
+            bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1200.00"));
+            occupancyService.checkIn(b.getId());
+        }
+
+        occupancyService.checkOut(free.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(false));
+        assertThat(status(free)).isEqualTo(BookingStatus.PAID);
+        assertThat(revenueGross(ledger(free))).isEqualByComparingTo("1000");
+
+        occupancyService.checkOut(charged.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(true));
+        assertThat(status(charged)).isNotEqualTo(BookingStatus.PAID);
+        assertMoney(folio(charged).getBalanceDue(), "1800");
+        assertThat(ledger(charged)).doesNotContainKey("4000");
+    }
+
     // --- A guest who never came -----------------------------------------------------------------
 
     /**
