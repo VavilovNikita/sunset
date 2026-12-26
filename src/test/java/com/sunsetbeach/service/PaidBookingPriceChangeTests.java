@@ -24,6 +24,7 @@ import com.sunsetbeach.model.HousekeepingStatus;
 import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationQuote;
 import com.sunsetbeach.model.RelocationRateMode;
+import com.sunsetbeach.model.RelocationUndoInput;
 import com.sunsetbeach.model.RepriceInput;
 import com.sunsetbeach.model.RepriceQuote;
 import com.sunsetbeach.model.Role;
@@ -422,6 +423,42 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertMoney(folio(b).getCreditBalance(), "0");
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM \"JournalEntry\" WHERE \"sourceId\" = ?", Integer.class, b.getId())).isEqualTo(1);
+    }
+
+    // --- Undoing a move -------------------------------------------------------------------------
+
+    /** Undoing a move to a cheaper room brings the old price back: that growth was the one still written off as "settled outside". */
+    @Test
+    void undoingAMoveThatHadLoweredThePrice_reopensThePaidBooking() {
+        RoomEntity suite = room("3000.00");
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(suite, unit(suite, 0), TODAY.plusDays(5), 3); // 9 000
+        bookingService.relocate(b.getId(), move(TODAY.plusDays(6), standard, unit(standard, 0), RelocationRateMode.NEW_RATE), false, false);
+        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "5000.00"))); // 3 000 + 2 x 1 000
+
+        bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+        assertMoney(folio(b).getSettledOutside(), "0");
+        assertMoney(folio(b).getBalanceDue(), "4000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void undoingAMoveThatHadRaisedThePrice_keepsItPaid_withACredit_andTheBooksFollow() {
+        RoomEntity standard = room("1000.00");
+        RoomEntity suite = room("3000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY.plusDays(5), 3); // 3 000
+        bookingService.relocate(b.getId(), move(TODAY.plusDays(6), suite, unit(suite, 0), RelocationRateMode.NEW_RATE), false, false);
+        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"))); // 1 000 + 2 x 3 000
+
+        bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "4000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
     }
 
     // --- The price falls to what was already paid -----------------------------------------------

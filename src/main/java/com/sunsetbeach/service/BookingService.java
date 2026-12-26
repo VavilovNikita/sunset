@@ -1424,6 +1424,7 @@ public class BookingService {
         if (!mayBackdate && splitDate.isBefore(LocalDate.now(clock))) {
             throw new ForbiddenException("Only a manager can undo a move from a date in the past");
         }
+        PaidSnapshot paid = paidSnapshot(bookingId);
         String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingWriter.RelocationResult result;
@@ -1436,7 +1437,7 @@ public class BookingService {
             throw e;
         }
 
-        BookingEntity saved = result.booking();
+        BookingEntity saved = reopenPaidIfPriceChanged(result.booking(), paid, "the move to another room was undone");
         RoomEntity currentRoom = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock));
         auditLogService.record(
