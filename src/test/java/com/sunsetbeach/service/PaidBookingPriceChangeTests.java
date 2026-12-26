@@ -387,6 +387,43 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000"); // the room only - the bar posts under its own order
     }
 
+    // --- Leaving early --------------------------------------------------------------------------
+
+    /** The nights not stayed leave the price, so they leave the books as well: Z120 used to keep the whole stay as revenue. */
+    @Test
+    void leavingAPaidStayEarly_theUnusedNightsNotCharged_theBooksFollowTheNewPrice() {
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY, 3); // 3 000
+        markPaid(b);
+        occupancyService.checkIn(b.getId());
+
+        occupancyService.checkOut(b.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(false));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        BookingFolio f = folio(b);
+        assertMoney(f.getFolioTotal(), "1000");
+        assertMoney(f.getPaidTotal(), "3000");
+        assertMoney(f.getCreditBalance(), "2000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("1000");
+        assertThat(ledgerService.trialBalance(TODAY.toString()).getBalanced()).isTrue();
+    }
+
+    /** Charged as the early-departure fee the room costs what it did - nothing is reversed and posted again. */
+    @Test
+    void leavingAPaidStayEarly_theUnusedNightsCharged_changesNothingInTheBooks() {
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY, 3);
+        markPaid(b);
+        occupancyService.checkIn(b.getId());
+
+        occupancyService.checkOut(b.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(true));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "0");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM \"JournalEntry\" WHERE \"sourceId\" = ?", Integer.class, b.getId())).isEqualTo(1);
+    }
+
     // --- A guest who never came -----------------------------------------------------------------
 
     /**

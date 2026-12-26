@@ -986,7 +986,8 @@ public class BookingService {
         LocalDate oldCheckIn = before.getCheckIn();
         LocalDate oldCheckOut = before.getCheckOut();
         String oldRoomUnitId = before.getRoomUnitId();
-        // An early departure has its own settlement (the early-departure fee); every other schedule change reprices the stay.
+        // An early departure is settled again by the check-out itself, once it is known whether the unused nights are charged
+        // (settleAgainAfterEarlyDeparture); every other schedule change reprices the stay here.
         PaidSnapshot paid = earlyDeparture ? null : paidSnapshot(before);
         String livedIn = roomTheGuestIsIn(bookingId);
 
@@ -1155,14 +1156,24 @@ public class BookingService {
     // --- A price change on a booking marked PAID -----------------------------------------------
 
     /** What a {@code PAID} booking had covered before a price-changing write: see {@link #reopenPaidIfPriceChanged}. */
-    private record PaidSnapshot(BigDecimal roomOwed, BigDecimal settledOutside) {}
+    record PaidSnapshot(BigDecimal roomOwed, BigDecimal settledOutside) {}
 
     /**
      * Taken before a staff write that can change the stay's price. Null unless the booking is {@code PAID} and the caller is
      * a staff member (a SiteMinder date change has no person to record a payment under - its price is the OTA's total).
      */
-    private PaidSnapshot paidSnapshot(String bookingId) {
+    PaidSnapshot paidSnapshot(String bookingId) {
         return paidSnapshot(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")));
+    }
+
+    /**
+     * The same after an early check-out ({@link BookingOccupancyService#checkOut}): the nights not charged leave the price of a
+     * {@code PAID} room, and the books have to follow. With the unused nights charged the room costs what it did (price plus
+     * fee), and nothing happens.
+     */
+    void settleAgainAfterEarlyDeparture(String bookingId, PaidSnapshot before) {
+        reopenPaidIfPriceChanged(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), before,
+                "the guest left early");
     }
 
     private PaidSnapshot paidSnapshot(BookingEntity booking) {
