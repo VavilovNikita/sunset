@@ -425,6 +425,25 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM \"JournalEntry\" WHERE \"sourceId\" = ?", Integer.class, b.getId())).isEqualTo(1);
     }
 
+    /** Paid, did not come, then the dates were made longer: the room "is not owed", but its price did change. */
+    @Test
+    void extendingAPaidNoShow_reopensIt_soTheNewNightIsOwedIfTheyCome() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY, 2); // 2 000
+        markPaid(b);
+        occupancyService.markNoShow(b.getId());
+
+        BookingScheduleInput longer = new BookingScheduleInput(TODAY.toString(), TODAY.plusDays(3).toString()).roomUnitId(unit.getId());
+        assertThat(bookingService.quoteSchedule(b.getId(), longer).getPaidWarning()).contains("the guest will owe ฿1,000");
+        bookingService.updateSchedule(b.getId(), longer);
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+
+        occupancyService.checkIn(b.getId());
+        assertMoney(folio(b).getBalanceDue(), "1000");
+        assertMoney(folio(b).getSettledOutside(), "0");
+    }
+
     // --- Undoing a move -------------------------------------------------------------------------
 
     /** Undoing a move to a cheaper room brings the old price back: that growth was the one still written off as "settled outside". */

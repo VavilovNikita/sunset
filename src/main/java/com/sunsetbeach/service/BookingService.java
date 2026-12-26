@@ -1180,7 +1180,7 @@ public class BookingService {
         if (booking.getStatus() != BookingStatus.PAID || !isStaffCaller()) {
             return null;
         }
-        FolioBreakdown folio = folioCalculator.breakdown(booking);
+        FolioBreakdown folio = folioCalculator.breakdown(booking).asIfTheGuestComes();
         return new PaidSnapshot(folio.roomOwed(), folio.settledOutside().max(BigDecimal.ZERO));
     }
 
@@ -1209,7 +1209,7 @@ public class BookingService {
             if (booking.getStatus() != BookingStatus.PAID) {
                 return;
             }
-            FolioBreakdown now = folioCalculator.breakdown(booking);
+            FolioBreakdown now = folioCalculator.breakdown(booking).asIfTheGuestComes();
             if (now.roomOwed().compareTo(before.roomOwed()) == 0) {
                 return;
             }
@@ -1220,7 +1220,7 @@ public class BookingService {
             booking.setStatus(BookingStatus.CONFIRMED);
             BookingEntity reopened = bookingRepository.saveAndFlush(booking);
             ledgerService.reverseBookingSettlement(reopened);
-            FolioBreakdown after = folioCalculator.breakdown(reopened);
+            FolioBreakdown after = folioCalculator.breakdown(reopened).asIfTheGuestComes();
             String outcome;
             if (after.roomCoveredByPayments()) {
                 reopened.setStatus(BookingStatus.PAID);
@@ -1283,7 +1283,7 @@ public class BookingService {
         if (booking == null || booking.getStatus() != BookingStatus.PAID || newBookingTotal.compareTo(booking.getTotalPrice()) == 0) {
             return;
         }
-        FolioBreakdown folio = folioCalculator.breakdown(booking);
+        FolioBreakdown folio = folioCalculator.breakdown(booking).asIfTheGuestComes();
         BigDecimal covered = folio.paidToRoom().max(folio.roomOwed());
         BigDecimal delta = newBookingTotal.add(booking.getEarlyDepartureFee()).subtract(covered);
         if (delta.signum() > 0) {

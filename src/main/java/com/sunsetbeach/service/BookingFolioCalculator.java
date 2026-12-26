@@ -258,6 +258,17 @@ public class BookingFolioCalculator {
         }
 
         /**
+         * The same folio with the room owed even though nobody has come (a no-show, dates over with no arrival). What was paid
+         * for that room, and whether a new price is covered by it, are questions about the stay as it would be if the guest
+         * turned up - asked of a room that "is not owed" the answer is always "nothing", and a dearer stay stayed PAID.
+         */
+        public FolioBreakdown asIfTheGuestComes() {
+            return new FolioBreakdown(stayPrice, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, status,
+                    occupancy == OccupancyStatus.NO_SHOW ? OccupancyStatus.EXPECTED : occupancy, false, overstayNights, overstayAmount,
+                    overstayIncludesTonight, paidToChargesFirst);
+        }
+
+        /**
          * The same folio as if the booking were not yet {@code PAID} and not {@code CANCELLED}: what
          * is really outstanding before anyone writes the rest of the room off as settled outside
          * the system. This is the figure a change into {@code PAID} has to be paid against - read
