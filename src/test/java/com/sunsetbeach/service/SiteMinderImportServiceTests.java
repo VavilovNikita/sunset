@@ -542,6 +542,27 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
         assertThat(bookingFor(reference).getStatus()).isNotEqualTo(BookingStatus.CANCELLED);
     }
 
+    /** New dates for a guest who has gone can't be applied (409 on every path of ours): said once as a skip, not retried by every poll. */
+    @Test
+    void newDates_forAGuestWhoHasCheckedOut_areSkipped_andChangeNothing() {
+        RoomEntity room = room(2);
+        String roomType = mapped(room);
+        String reference = newReference();
+        importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, roomType));
+        BookingEntity gone = bookingFor(reference);
+        gone.setOccupancyStatus(com.sunsetbeach.model.OccupancyStatus.CHECKED_OUT);
+        bookingRepository.saveAndFlush(gone);
+        LocalDate leftOn = gone.getCheckOut();
+
+        actAs(siteMinderAuthentication());
+        SiteMinderImportResult result = importService.importReservation(reservation(reference, SiteMinderReservationStatus.MODIFIED, roomType)
+                .checkOut(leftOn.plusDays(1).toString()).modifiedAt(BOOKED_AT.plusDays(3)));
+
+        assertThat(result.getAction()).isEqualTo(SiteMinderImportAction.SKIPPED);
+        assertThat(result.getMessage().get()).contains("already checked out");
+        assertThat(bookingFor(reference).getCheckOut()).isEqualTo(leftOn);
+    }
+
     @Test
     void cancelled_hasTheSameEffectsAsAStaffCancellation() {
         RoomEntity room = room(1);

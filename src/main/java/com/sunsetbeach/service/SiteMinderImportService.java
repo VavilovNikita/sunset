@@ -232,10 +232,17 @@ public class SiteMinderImportService {
                     + "Nothing was changed - a person needs to look at it.");
         }
 
+        boolean datesChange = !r.checkIn().equals(booking.getCheckIn()) || !r.checkOut().equals(booking.getCheckOut());
+        // The same for a guest who has left: the dates of a stay that is over are not changed by anyone.
+        if (datesChange && booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT) {
+            log.warn("SiteMinder reservation {} has new dates but the guest of booking {} has checked out - not applied", r.reference(), bookingId);
+            return skipped(bookingId, "SiteMinder now shows reservation " + r.reference() + " from " + DateText.date(r.checkIn()) + " to "
+                    + DateText.date(r.checkOut()) + ", but the guest has already checked out here. Nothing was changed - a person needs to look at it.");
+        }
+
         List<String> changes = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
 
-        boolean datesChange = !r.checkIn().equals(booking.getCheckIn()) || !r.checkOut().equals(booking.getCheckOut());
         if (datesChange) {
             changeDates(booking, segments, r, warnings);
             changes.add("dates " + DateText.date(booking.getCheckIn()) + " – " + DateText.date(booking.getCheckOut()) + " → " + DateText.date(r.checkIn()) + " – " + DateText.date(r.checkOut()));
