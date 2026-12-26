@@ -201,7 +201,7 @@ public class ShiftService {
             (thisShifts ? blocking : belongingToOthers).add(unsettled);
         }
         if (!blocking.isEmpty()) {
-            throw new ConflictException("This shift still has " + blocking.size() + " OPEN/SENT order(s) that need to be closed or cancelled first: "
+            throw new ConflictException("This shift still has " + blocking.size() + " open order(s) that need to be closed or cancelled first: "
                     + describeOrders(blocking));
         }
 
