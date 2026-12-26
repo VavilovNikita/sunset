@@ -19648,7 +19648,9 @@ components:
         nights a checked-in guest stayed past check-out, `overstayNights` of them, each at the room
         type's price for that date, frozen when it accrued) + `roomChargesGross` (POS orders
         charged to the room) = `folioTotal`. Collected: `paidTotal` (every `FolioPayment`), applied
-        to the POS charges first, then to the room, then to the overstay, plus
+        to the POS charges that were on the folio when the payment was taken, then to the room,
+        then to the overstay (a charge made after the room was paid is owed - it never takes back
+        money that already went to the room), plus
         `settledOutside` - the room amount not covered by folio payments on a booking marked
         `PAID` by hand (prepaid on an OTA, bank transfer: collected, just not through this
         system). `balanceDue` = `folioTotal` - `paidTotal` - `settledOutside`, never below zero;
@@ -19673,7 +19675,7 @@ components:
           type: string
           description: >
             The POS room charges still uncollected: `roomChargesGross` minus the folio payments
-            applied to them (payments go to POS charges first) - decimal(10,2) rendered as a
+            applied to them (see the schema description) - decimal(10,2) rendered as a
             string. What the "owes for POS charges" hints on a `PAID` booking read.
         folioTotal:
           type: string
