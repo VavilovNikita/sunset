@@ -168,7 +168,7 @@ public class TableService {
         // Closed/cancelled orders may still reference this table; that FK is ON DELETE SET NULL. A spa
         // appointment's is not (its table is part of the record), and used to come back as a bare 500.
         if (spaAppointmentRepository.existsByTableId(id)) {
-            throw new ConflictException("This table has treatments on record and can't be deleted. Switch it off instead.");
+            throw new ConflictException("This table has treatments on record and can't be deleted. Deactivate it instead.");
         }
         tableRepository.deleteById(id);
         tableRepository.flush();
