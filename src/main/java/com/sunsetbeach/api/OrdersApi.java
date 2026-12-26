@@ -505,7 +505,7 @@ public interface OrdersApi {
 
     /**
      * PATCH /orders/{id} : Update an order&#39;s note/table, or send it (OPEN -&gt; SENT)
-     * Requires role &#x60;WAITER&#x60; or above.
+     * Requires role &#x60;WAITER&#x60; or above. Only while the order is &#x60;OPEN&#x60; or &#x60;SENT&#x60; - a paid or cancelled one is a record (409).
      *
      * @param id  (required)
      * @param orderUpdateInput  (required)
@@ -513,6 +513,7 @@ public interface OrdersApi {
      *         or Body failed validation, or &#x60;status&#x60; requested a transition other than &#x60;OPEN&#x60; -&gt; &#x60;SENT&#x60;. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Order not found. (status code 404)
+     *         or The order is already &#x60;PAID&#x60; or &#x60;CANCELLED&#x60;. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,
@@ -534,6 +535,11 @@ public interface OrdersApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

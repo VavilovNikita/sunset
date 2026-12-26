@@ -9,12 +9,17 @@ import com.sunsetbeach.mapper.TableMapper;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.OrderStatus;
+import com.sunsetbeach.model.SpaAppointmentStatus;
 import com.sunsetbeach.model.Table;
 import com.sunsetbeach.model.TableInput;
 import com.sunsetbeach.model.TablePositionInput;
+import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.repository.OrderRepository;
+import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.TableRepository;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +36,18 @@ public class TableService {
     private final OrderRepository orderRepository;
     private final TableMapper tableMapper;
     private final AuditLogService auditLogService;
+    private final SpaAppointmentRepository spaAppointmentRepository;
+    private final Clock clock;
 
-    public TableService(TableRepository tableRepository, OrderRepository orderRepository, TableMapper tableMapper, AuditLogService auditLogService) {
+    public TableService(
+            TableRepository tableRepository,
+            OrderRepository orderRepository,
+            TableMapper tableMapper,
+            AuditLogService auditLogService,
+            SpaAppointmentRepository spaAppointmentRepository,
+            Clock clock) {
+        this.spaAppointmentRepository = spaAppointmentRepository;
+        this.clock = clock;
         this.tableRepository = tableRepository;
         this.orderRepository = orderRepository;
         this.tableMapper = tableMapper;
@@ -54,8 +69,29 @@ public class TableService {
     @Transactional
     public Table update(String id, TableInput input) {
         TableEntity entity = tableRepository.findById(id).orElseThrow(() -> new NotFoundException("Table not found"));
+        requireNothingWouldBeLost(entity, input);
         tableMapper.applyInput(entity, input);
         return tableMapper.toDto(tableRepository.save(entity));
+    }
+
+    /**
+     * What stands on a table is shown by the table: the spa schedule draws a row per active table of the spa zone, the
+     * restaurant boards leave the spa zone out. A table that leaves its zone, or a spa table switched off, therefore
+     * took its booked treatments or its open order off every screen - the guest came and nobody was expecting them.
+     * Same rule as a room with an upcoming booking ({@link RoomUnitService#update}).
+     */
+    private void requireNothingWouldBeLost(TableEntity table, TableInput input) {
+        boolean leavesZone = (table.getZone() == Zone.SPA) != (input.getZone() == Zone.SPA);
+        boolean switchedOff = table.isActive() && Boolean.FALSE.equals(input.getIsActive());
+        if (leavesZone && orderRepository.existsByTableIdAndStatusIn(table.getId(), OPEN_STATUSES)) {
+            throw new ConflictException("Table " + table.getLabel() + " has an open order. Close it first, then change the zone.");
+        }
+        if (table.getZone() == Zone.SPA
+                && (leavesZone || switchedOff)
+                && spaAppointmentRepository.existsByTableIdAndStatusAndDateGreaterThanEqual(
+                        table.getId(), SpaAppointmentStatus.BOOKED, LocalDate.now(clock))) {
+            throw new ConflictException("Table " + table.getLabel() + " has booked treatments. Move them to another table or cancel them first.");
+        }
     }
 
     /**
@@ -129,8 +165,11 @@ public class TableService {
         if (orderRepository.existsByTableIdAndStatusIn(id, OPEN_STATUSES)) {
             throw new ConflictException("This table has open orders and can't be deleted.");
         }
-        // Closed/cancelled orders may still reference this table; the FK is ON DELETE SET
-        // NULL for exactly that reason, so this can't hit a DataIntegrityViolationException.
+        // Closed/cancelled orders may still reference this table; that FK is ON DELETE SET NULL. A spa
+        // appointment's is not (its table is part of the record), and used to come back as a bare 500.
+        if (spaAppointmentRepository.existsByTableId(id)) {
+            throw new ConflictException("This table has treatments on record and can't be deleted. Switch it off instead.");
+        }
         tableRepository.deleteById(id);
         tableRepository.flush();
     }

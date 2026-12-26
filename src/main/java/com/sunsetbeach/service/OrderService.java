@@ -388,6 +388,13 @@ public class OrderService {
     @Transactional
     public Order update(String id, OrderUpdateInput input) {
         OrderEntity order = lockOrThrow(id);
+        // A closed order is the record of a payment, a cancelled one of a void: its table and note are what the
+        // receipt copy and the reports print, and no screen offers to change them afterwards.
+        if (CLOSED_STATUSES.contains(order.getStatus())) {
+            throw new ConflictException(order.getStatus() == OrderStatus.PAID
+                    ? "This order is already paid and can't be changed."
+                    : "This order was cancelled and can't be changed.");
+        }
 
         if (input.getTableId().isPresent()) {
             String tableId = input.getTableId().get();
