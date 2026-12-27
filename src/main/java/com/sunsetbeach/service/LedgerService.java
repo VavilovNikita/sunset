@@ -182,13 +182,48 @@ public class LedgerService {
                 JournalSourceType.OVERSTAY, chargeId, null, currentUserId(), lines);
     }
 
-    /** The night stopped being an overstay night (the stay was extended over it, or the guest left before it): the exact mirror, dated today. */
+    /**
+     * The night stopped being an overstay night (the stay was extended over it, or the guest left before it): the exact
+     * mirror, dated today. An entry already reversed by hand ({@link #reverse}) is not reversed again: that reversal is the answer.
+     */
     @Transactional
     public JournalEntryEntity reverseOverstayCharge(BookingEntity booking, OverstayChargeEntity charge) {
         JournalEntryEntity original = entryRepository.findById(charge.getEntryId())
                 .orElseThrow(() -> new IllegalStateException("Overstay charge " + charge.getId() + " has no ledger entry"));
+        List<JournalEntryEntity> reversedByHand = entryRepository.findByReversesEntryIdIn(List.of(original.getId()));
+        if (!reversedByHand.isEmpty()) {
+            return reversedByHand.get(0);
+        }
         return post(today(), "Overstay night " + DateText.date(charge.getDate()) + " no longer charged: " + booking.getGuestName(),
                 JournalSourceType.OVERSTAY, charge.getId(), original.getId(), currentUserId(), mirrorOf(original));
+    }
+
+    /** The room as the books have it settled for this booking: its settlement entries that nothing has reversed. */
+    @Transactional(readOnly = true)
+    public BigDecimal settledRoom(String bookingId) {
+        List<JournalEntryEntity> settlements = standingSettlements(bookingId);
+        if (settlements.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        return settlements.stream()
+                .flatMap(e -> mirrorOf(e).stream())
+                .map(Line::credit) // mirrored: the debits of the entry, which are the whole gross amount
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private List<JournalEntryEntity> standingSettlements(String bookingId) {
+        List<JournalEntryEntity> settlements = entryRepository
+                .findBySourceTypeAndSourceIdOrderByCreatedAtAsc(JournalSourceType.BOOKING, bookingId).stream()
+                .filter(e -> e.getReversesEntryId() == null)
+                .toList();
+        if (settlements.isEmpty()) {
+            return settlements;
+        }
+        List<String> alreadyReversed = entryRepository
+                .findByReversesEntryIdIn(settlements.stream().map(JournalEntryEntity::getId).toList()).stream()
+                .map(JournalEntryEntity::getReversesEntryId)
+                .toList();
+        return settlements.stream().filter(e -> !alreadyReversed.contains(e.getId())).toList();
     }
 
     /**
@@ -198,21 +233,7 @@ public class LedgerService {
      */
     @Transactional
     public void reverseBookingSettlement(BookingEntity booking) {
-        List<JournalEntryEntity> settlements = entryRepository
-                .findBySourceTypeAndSourceIdOrderByCreatedAtAsc(JournalSourceType.BOOKING, booking.getId()).stream()
-                .filter(e -> e.getReversesEntryId() == null)
-                .toList();
-        if (settlements.isEmpty()) {
-            return;
-        }
-        List<String> alreadyReversed = entryRepository
-                .findByReversesEntryIdIn(settlements.stream().map(JournalEntryEntity::getId).toList()).stream()
-                .map(JournalEntryEntity::getReversesEntryId)
-                .toList();
-        for (JournalEntryEntity settlement : settlements) {
-            if (alreadyReversed.contains(settlement.getId())) {
-                continue;
-            }
+        for (JournalEntryEntity settlement : standingSettlements(booking.getId())) {
             post(today(), "Room settlement reversed (booking now " + booking.getStatus().getValue() + "): " + booking.getGuestName(),
                     JournalSourceType.BOOKING, booking.getId(), settlement.getId(), currentUserId(), mirrorOf(settlement));
         }

@@ -15429,6 +15429,16 @@ components:
         blockId:
           type: string
           nullable: true
+        blockFromDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: First day of the linked block. Absent when there is none.
+        blockToDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: >
+            Last day (inclusive) of the linked block - in the past when the block has run out and the room is back on
+            sale while the task is still open. Absent when there is none.
         reportedByUserId:
           type: string
         reportedByEmail:
@@ -19241,6 +19251,19 @@ components:
           allOf:
             - $ref: "#/components/schemas/PaymentMethod"
           nullable: true
+        roomLabel:
+          type: string
+          description: >
+            The physical room this order is for, e.g. `"204"`: an order with a booking and no table (room
+            service, a spa bill). The room the guest is in today while the order is open, the one they were in
+            when it was opened once it is closed. Absent for an order at a table, a takeaway, or a guest with no
+            room. Deliberately not in `required` (see `RoomUnitBlock.responsibleFunction`).
+        printWarning:
+          type: string
+          description: >
+            Only on the answer to a request that had to print (send, add to a sent order, void, cancel, close):
+            a sentence for the screen when a station has no active printer, so nothing was printed there and no
+            print job exists to notice it by. Absent when every ticket was queued, and on every read.
         guestAccessToken:
           type: string
           nullable: true

@@ -43,6 +43,10 @@ public class MaintenanceTask {
 
   private JsonNullable<String> blockId = JsonNullable.<String>undefined();
 
+  private String blockFromDate;
+
+  private String blockToDate;
+
   private String reportedByUserId;
 
   private String reportedByEmail;
@@ -231,6 +235,44 @@ public class MaintenanceTask {
     this.blockId = blockId;
   }
 
+  public MaintenanceTask blockFromDate(String blockFromDate) {
+    this.blockFromDate = blockFromDate;
+    return this;
+  }
+
+  /**
+   * First day of the linked block. Absent when there is none.
+   * @return blockFromDate
+   */
+  @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$") 
+  @JsonProperty("blockFromDate")
+  public String getBlockFromDate() {
+    return blockFromDate;
+  }
+
+  public void setBlockFromDate(String blockFromDate) {
+    this.blockFromDate = blockFromDate;
+  }
+
+  public MaintenanceTask blockToDate(String blockToDate) {
+    this.blockToDate = blockToDate;
+    return this;
+  }
+
+  /**
+   * Last day (inclusive) of the linked block - in the past when the block has run out and the room is back on sale while the task is still open. Absent when there is none. 
+   * @return blockToDate
+   */
+  @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$") 
+  @JsonProperty("blockToDate")
+  public String getBlockToDate() {
+    return blockToDate;
+  }
+
+  public void setBlockToDate(String blockToDate) {
+    this.blockToDate = blockToDate;
+  }
+
   public MaintenanceTask reportedByUserId(String reportedByUserId) {
     this.reportedByUserId = reportedByUserId;
     return this;
@@ -351,6 +393,8 @@ public class MaintenanceTask {
         Objects.equals(this.description, maintenanceTask.description) &&
         Objects.equals(this.status, maintenanceTask.status) &&
         Objects.equals(this.blockId, maintenanceTask.blockId) &&
+        Objects.equals(this.blockFromDate, maintenanceTask.blockFromDate) &&
+        Objects.equals(this.blockToDate, maintenanceTask.blockToDate) &&
         Objects.equals(this.reportedByUserId, maintenanceTask.reportedByUserId) &&
         Objects.equals(this.reportedByEmail, maintenanceTask.reportedByEmail) &&
         Objects.equals(this.photos, maintenanceTask.photos) &&
@@ -360,7 +404,7 @@ public class MaintenanceTask {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomUnitId, roomId, roomName, unitLabel, description, status, blockId, reportedByUserId, reportedByEmail, photos, createdAt, closedAt);
+    return Objects.hash(id, roomUnitId, roomId, roomName, unitLabel, description, status, blockId, blockFromDate, blockToDate, reportedByUserId, reportedByEmail, photos, createdAt, closedAt);
   }
 
   @Override
@@ -375,6 +419,8 @@ public class MaintenanceTask {
     sb.append("    description: ").append(toIndentedString(description)).append("\n");
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
     sb.append("    blockId: ").append(toIndentedString(blockId)).append("\n");
+    sb.append("    blockFromDate: ").append(toIndentedString(blockFromDate)).append("\n");
+    sb.append("    blockToDate: ").append(toIndentedString(blockToDate)).append("\n");
     sb.append("    reportedByUserId: ").append(toIndentedString(reportedByUserId)).append("\n");
     sb.append("    reportedByEmail: ").append(toIndentedString(reportedByEmail)).append("\n");
     sb.append("    photos: ").append(toIndentedString(photos)).append("\n");

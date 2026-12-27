@@ -69,6 +69,10 @@ public class Order {
 
   private JsonNullable<PaymentMethod> paymentMethod = JsonNullable.<PaymentMethod>undefined();
 
+  private String roomLabel;
+
+  private String printWarning;
+
   private JsonNullable<String> guestAccessToken = JsonNullable.<String>undefined();
 
   public Order() {
@@ -438,6 +442,44 @@ public class Order {
     this.paymentMethod = paymentMethod;
   }
 
+  public Order roomLabel(String roomLabel) {
+    this.roomLabel = roomLabel;
+    return this;
+  }
+
+  /**
+   * The physical room this order is for, e.g. `\"204\"`: an order with a booking and no table (room service, a spa bill). The room the guest is in today while the order is open, the one they were in when it was opened once it is closed. Absent for an order at a table, a takeaway, or a guest with no room. Deliberately not in `required` (see `RoomUnitBlock.responsibleFunction`). 
+   * @return roomLabel
+   */
+  
+  @JsonProperty("roomLabel")
+  public String getRoomLabel() {
+    return roomLabel;
+  }
+
+  public void setRoomLabel(String roomLabel) {
+    this.roomLabel = roomLabel;
+  }
+
+  public Order printWarning(String printWarning) {
+    this.printWarning = printWarning;
+    return this;
+  }
+
+  /**
+   * Only on the answer to a request that had to print (send, add to a sent order, void, cancel, close): a sentence for the screen when a station has no active printer, so nothing was printed there and no print job exists to notice it by. Absent when every ticket was queued, and on every read. 
+   * @return printWarning
+   */
+  
+  @JsonProperty("printWarning")
+  public String getPrintWarning() {
+    return printWarning;
+  }
+
+  public void setPrintWarning(String printWarning) {
+    this.printWarning = printWarning;
+  }
+
   public Order guestAccessToken(String guestAccessToken) {
     this.guestAccessToken = JsonNullable.of(guestAccessToken);
     return this;
@@ -483,12 +525,14 @@ public class Order {
         Objects.equals(this.createdAt, order.createdAt) &&
         Objects.equals(this.updatedAt, order.updatedAt) &&
         Objects.equals(this.paymentMethod, order.paymentMethod) &&
+        Objects.equals(this.roomLabel, order.roomLabel) &&
+        Objects.equals(this.printWarning, order.printWarning) &&
         Objects.equals(this.guestAccessToken, order.guestAccessToken);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, number, closedAt, spaAppointmentId, voids, tableId, bookingId, guestName, status, openedByUserId, openedByEmail, total, note, items, createdAt, updatedAt, paymentMethod, guestAccessToken);
+    return Objects.hash(id, number, closedAt, spaAppointmentId, voids, tableId, bookingId, guestName, status, openedByUserId, openedByEmail, total, note, items, createdAt, updatedAt, paymentMethod, roomLabel, printWarning, guestAccessToken);
   }
 
   @Override
@@ -512,6 +556,8 @@ public class Order {
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");
     sb.append("    paymentMethod: ").append(toIndentedString(paymentMethod)).append("\n");
+    sb.append("    roomLabel: ").append(toIndentedString(roomLabel)).append("\n");
+    sb.append("    printWarning: ").append(toIndentedString(printWarning)).append("\n");
     sb.append("    guestAccessToken: ").append("[REDACTED]").append("\n");
     sb.append("}");
     return sb.toString();

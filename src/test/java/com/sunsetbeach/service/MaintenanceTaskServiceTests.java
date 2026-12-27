@@ -199,6 +199,8 @@ class MaintenanceTaskServiceTests extends AbstractIntegrationTest {
         MaintenanceTask reloaded =
                 maintenanceTaskService.list().stream().filter(t -> t.getId().equals(task.getId())).findFirst().orElseThrow();
         assertThat(reloaded.getBlockId().get()).isEqualTo(result.getBlockResult().getBlock().getId());
+        assertThat(reloaded.getBlockFromDate()).isEqualTo(checkIn.toString());
+        assertThat(reloaded.getBlockToDate()).isEqualTo(checkOut.toString());
     }
 
     @Test

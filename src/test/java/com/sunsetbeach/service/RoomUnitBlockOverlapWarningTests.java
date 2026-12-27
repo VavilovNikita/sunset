@@ -33,6 +33,15 @@ import org.springframework.transaction.annotation.Transactional;
 class RoomUnitBlockOverlapWarningTests extends AbstractIntegrationTest {
 
     @Autowired
+    private java.time.Clock clock;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
+
+    @Autowired
     private RoomUnitService roomUnitService;
 
     @Autowired
@@ -247,5 +256,24 @@ class RoomUnitBlockOverlapWarningTests extends AbstractIntegrationTest {
         roomUnitService.createBlock(unit.getId(), new RoomUnitBlockInput(from.toString(), from.plusDays(1).toString(), "Maintenance"), null);
 
         assertThat(roomUnitService.listBlocks(unit.getId()).get(0).getMaintenanceTask()).isNull();
+    }
+
+    /** Their agreed dates are over, so no booking overlaps the block - but they are asleep in that room. */
+    @Test
+    void blockFromToday_warnsAboutAGuestStillInTheRoomPastCheckOut() {
+        RoomUnitEntity unit = createUnit();
+        LocalDate today = LocalDate.now(clock);
+        Booking stay = bookUnit(unit, today.plusDays(1), today.plusDays(3));
+        jdbc.update("UPDATE \"Booking\" SET \"checkIn\" = ?, \"checkOut\" = ?, \"occupancyStatus\" = 'CHECKED_IN' WHERE id = ?",
+                today.minusDays(4), today.minusDays(1), stay.getId());
+        jdbc.update("UPDATE \"BookingSegment\" SET \"checkIn\" = ?, \"checkOut\" = ? WHERE \"bookingId\" = ?",
+                today.minusDays(4), today.minusDays(1), stay.getId());
+        entityManager.clear();
+
+        RoomUnitBlockResult result =
+                roomUnitService.createBlock(unit.getId(), new RoomUnitBlockInput(today.toString(), today.plusDays(1).toString(), "Leak"), null);
+
+        assertThat(result.getAffectedBookings()).extracting("bookingId").containsExactly(stay.getId());
+        assertThat(result.getWarning().get()).startsWith("This room has 1 booking during the blocked range");
     }
 }

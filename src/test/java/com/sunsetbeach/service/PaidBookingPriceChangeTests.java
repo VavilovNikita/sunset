@@ -1,8 +1,21 @@
 package com.sunsetbeach.service;
 
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Future;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import com.sunsetbeach.AbstractIntegrationTest;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.RoomEntity;
@@ -69,6 +82,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
     private static final LocalDate TODAY = LocalDate.parse("2034-03-10");
 
     @Autowired private BookingService bookingService;
+    @MockitoSpyBean private BookingWriter bookingWriter;
     @Autowired private BookingOccupancyService occupancyService;
     @Autowired private RoomRepository roomRepository;
     @Autowired private RoomUnitRepository roomUnitRepository;
@@ -678,5 +692,81 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
 
     private SettlementStatus folioSettlement(Booking b) {
         return bookingService.getById(b.getId()).getSettlement();
+    }
+
+    // --- Two requests at once -----------------------------------------------------------------
+
+    /** Runs both at once, the second {@code delayMs} later, as the signed-in user; what either throws is its own answer (a 409). */
+    private void together(Runnable first, Runnable second, int delayMs) throws Exception {
+        var context = SecurityContextHolder.getContext();
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<?>> done = new ArrayList<>();
+            for (Runnable work : List.of(first, second)) {
+                done.add(pool.submit(() -> {
+                    SecurityContextHolder.setContext(context);
+                    start.await(10, TimeUnit.SECONDS);
+                    Thread.sleep(work == second ? delayMs : 0);
+                    work.run();
+                    return null;
+                }));
+            }
+            for (Future<?> f : done) {
+                try {
+                    f.get(30, TimeUnit.SECONDS);
+                } catch (ExecutionException e) {
+                    assertThat(e.getCause()).isInstanceOf(ConflictException.class);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * The guest pays the whole room after a colleague's extension has looked at the booking and before it writes the new
+     * price. The new night must be owed, not written off as "settled outside".
+     */
+    @Test
+    void aPaymentThatLandsInTheMiddleOfAPriceChange_leavesTheNewNightOwed() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY.plusDays(5), 3);
+        var context = SecurityContextHolder.getContext();
+        doAnswer(write -> {
+            CompletableFuture.runAsync(() -> {
+                SecurityContextHolder.setContext(context);
+                bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "3000"));
+            }).get(30, TimeUnit.SECONDS);
+            assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+            return write.callRealMethod();
+        }).when(bookingWriter).updateSchedule(eq(b.getId()), any(), any(), any(), anyBoolean(), anyBoolean());
+
+        bookingService.updateSchedule(b.getId(), stay(5, 9, unit));
+
+        BookingFolio f = folio(b);
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+        assertMoney(f.getSettledOutside(), "0");
+        assertMoney(f.getBalanceDue(), "1000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("0");
+        assertThat(ledgerService.trialBalance(TODAY.toString()).getBalanced()).isTrue();
+    }
+
+    /** Two presses of Check out with the unused nights charged: the guest leaves once and the nights stay charged. */
+    @Test
+    void checkingOutEarlyTwiceAtOnce_keepsTheChargeForTheUnusedNights() throws Exception {
+        for (int round = 0; round < 8; round++) {
+            RoomEntity standard = room("1000.00");
+            Booking b = booking(standard, unit(standard, 0), TODAY, 4);
+            occupancyService.checkIn(b.getId());
+            Runnable leave = () -> occupancyService.checkOut(b.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(true));
+
+            together(leave, () -> leave.run(), round * 8);
+
+            BookingFolio f = folio(b);
+            assertMoney(f.getEarlyDepartureFee(), "3000");
+            assertMoney(f.getBalanceDue(), "4000");
+        }
     }
 }
