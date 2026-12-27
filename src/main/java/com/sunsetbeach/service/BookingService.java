@@ -986,7 +986,8 @@ public class BookingService {
         LocalDate oldCheckIn = before.getCheckIn();
         LocalDate oldCheckOut = before.getCheckOut();
         String oldRoomUnitId = before.getRoomUnitId();
-        // An early departure has its own settlement (the early-departure fee); every other schedule change reprices the stay.
+        // An early departure is settled again by the check-out itself, once it is known whether the unused nights are charged
+        // (settleAgainAfterEarlyDeparture); every other schedule change reprices the stay here.
         PaidSnapshot paid = earlyDeparture ? null : paidSnapshot(before);
         String livedIn = roomTheGuestIsIn(bookingId);
 
@@ -1003,7 +1004,7 @@ public class BookingService {
         // A stay extended over nights already charged as overstay turns them into ordinary nights of the booking (priced
         // by the extension): the overstay charge for those dates is voided here, so nothing is counted twice.
         overstayChargeService.reconcile(bookingId);
-        BookingEntity saved = reopenPaidIfPriceChanged(result.booking(), paid, "the stay was changed");
+        BookingEntity saved = earlyDeparture ? result.booking() : reopenPaidIfPriceChanged(result.booking(), paid, "the stay was changed");
 
         RoomEntity room = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity newUnit = findRoomUnit(saved.getRoomUnitId());
@@ -1159,21 +1160,31 @@ public class BookingService {
     // --- A price change on a booking marked PAID -----------------------------------------------
 
     /** What a {@code PAID} booking had covered before a price-changing write: see {@link #reopenPaidIfPriceChanged}. */
-    private record PaidSnapshot(BigDecimal roomOwed, BigDecimal settledOutside) {}
+    record PaidSnapshot(BigDecimal roomOwed, BigDecimal settledOutside) {}
 
     /**
      * Taken before a staff write that can change the stay's price. Null unless the booking is {@code PAID} and the caller is
      * a staff member (a SiteMinder date change has no person to record a payment under - its price is the OTA's total).
      */
-    private PaidSnapshot paidSnapshot(String bookingId) {
+    PaidSnapshot paidSnapshot(String bookingId) {
         return paidSnapshot(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")));
+    }
+
+    /**
+     * The same after an early check-out ({@link BookingOccupancyService#checkOut}): the nights not charged leave the price of a
+     * {@code PAID} room, and the books have to follow. With the unused nights charged the room costs what it did (price plus
+     * fee), and nothing happens.
+     */
+    void settleAgainAfterEarlyDeparture(String bookingId, PaidSnapshot before) {
+        reopenPaidIfPriceChanged(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), before,
+                "the guest left early");
     }
 
     private PaidSnapshot paidSnapshot(BookingEntity booking) {
         if (booking.getStatus() != BookingStatus.PAID || !isStaffCaller()) {
             return null;
         }
-        FolioBreakdown folio = folioCalculator.breakdown(booking);
+        FolioBreakdown folio = folioCalculator.breakdown(booking).asIfTheGuestComes();
         return new PaidSnapshot(folio.roomOwed(), folio.settledOutside().max(BigDecimal.ZERO));
     }
 
@@ -1195,14 +1206,14 @@ public class BookingService {
      */
     private BookingEntity reopenPaidIfPriceChanged(BookingEntity written, PaidSnapshot before, String why) {
         if (before == null) {
-            return written;
+            return paidIfPaymentsNowCoverTheRoom(written, why);
         }
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
             BookingEntity booking = bookingRepository.findByIdForUpdate(written.getId()).orElseThrow(() -> new NotFoundException("Booking not found"));
             if (booking.getStatus() != BookingStatus.PAID) {
                 return;
             }
-            FolioBreakdown now = folioCalculator.breakdown(booking);
+            FolioBreakdown now = folioCalculator.breakdown(booking).asIfTheGuestComes();
             if (now.roomOwed().compareTo(before.roomOwed()) == 0) {
                 return;
             }
@@ -1213,7 +1224,7 @@ public class BookingService {
             booking.setStatus(BookingStatus.CONFIRMED);
             BookingEntity reopened = bookingRepository.saveAndFlush(booking);
             ledgerService.reverseBookingSettlement(reopened);
-            FolioBreakdown after = folioCalculator.breakdown(reopened);
+            FolioBreakdown after = folioCalculator.breakdown(reopened).asIfTheGuestComes();
             String outcome;
             if (after.roomCoveredByPayments()) {
                 reopened.setStatus(BookingStatus.PAID);
@@ -1237,22 +1248,63 @@ public class BookingService {
         return bookingRepository.findById(written.getId()).orElse(written);
     }
 
-    /** Fills a quote's {@code reopensPaid}/{@code paidWarning} for a booking marked {@code PAID} whose total would become {@code newBookingTotal}. */
+    /**
+     * The other direction: the room was not paid in full, and its price has now fallen to what the payments already cover.
+     * {@code PAID} follows the balance ({@link #recordFolioPayment} sets it on the payment that covers the room), and here
+     * there is no further payment to set it - the booking stayed Confirmed with nothing owed and its room revenue never
+     * reached the books. No guest email, as for a reopening: a figure was corrected, no money came in. Not for a change with
+     * no staff member behind it (SiteMinder).
+     */
+    private BookingEntity paidIfPaymentsNowCoverTheRoom(BookingEntity written, String why) {
+        if (!isStaffCaller() || !(written.getStatus() == BookingStatus.NEW || written.getStatus() == BookingStatus.CONFIRMED)) {
+            return written;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            BookingEntity booking = bookingRepository.findByIdForUpdate(written.getId()).orElseThrow(() -> new NotFoundException("Booking not found"));
+            BookingStatus was = booking.getStatus();
+            FolioBreakdown folio = folioCalculator.breakdown(booking);
+            if (!(was == BookingStatus.NEW || was == BookingStatus.CONFIRMED) || !folio.roomCoveredByPayments()) {
+                return;
+            }
+            booking.setStatus(BookingStatus.PAID);
+            BookingEntity paid = bookingRepository.saveAndFlush(booking);
+            ledgerService.postBookingSettlement(paid, folio.paidToRoom());
+            auditLogService.record(
+                    AuditAction.BOOKING_STATUS_CHANGED,
+                    AuditEntityType.BOOKING,
+                    paid.getId(),
+                    "Room paid for " + paid.getGuestName() + " (" + why + "): the payments already taken cover the room at its new price of "
+                            + PriceFormat.baht(folio.roomOwed())
+                            + (folio.creditBalance().signum() > 0 ? "; the guest has a credit of " + PriceFormat.baht(folio.creditBalance()) : ""));
+        });
+        return bookingRepository.findById(written.getId()).orElse(written);
+    }
+
+    /**
+     * Fills a quote's {@code reopensPaid}/{@code paidWarning} for a booking marked {@code PAID} whose total would become {@code
+     * newBookingTotal} - by the rule {@link #reopenPaidIfPriceChanged} then applies: the room stays paid while the money that
+     * is there for it covers the new price, a credit from an earlier, higher price included.
+     */
     private void applyPaidImpact(String bookingId, BigDecimal newBookingTotal,
             java.util.function.Consumer<Boolean> reopens, java.util.function.Consumer<String> warning) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElse(null);
         if (booking == null || booking.getStatus() != BookingStatus.PAID || newBookingTotal.compareTo(booking.getTotalPrice()) == 0) {
             return;
         }
-        FolioBreakdown folio = folioCalculator.breakdown(booking);
-        BigDecimal covered = folio.paidToRoom().max(folio.roomOwed());
-        BigDecimal delta = newBookingTotal.add(booking.getEarlyDepartureFee()).subtract(covered);
-        if (delta.signum() > 0) {
+        FolioBreakdown folio = folioCalculator.breakdown(booking).asIfTheGuestComes();
+        BigDecimal missing = newBookingTotal.add(booking.getEarlyDepartureFee()).subtract(folio.availableForTheRoom());
+        if (missing.signum() > 0) {
             reopens.accept(true);
-            warning.accept("Room paid will be reopened: the guest will owe " + PriceFormat.baht(delta) + ".");
-        } else if (delta.signum() < 0) {
-            reopens.accept(false);
-            warning.accept("The room stays paid; the price is lower, so the guest will have a credit of " + PriceFormat.baht(delta.negate()) + ".");
+            warning.accept("Room paid will be reopened: the guest will owe " + PriceFormat.baht(missing) + ".");
+            return;
+        }
+        reopens.accept(false);
+        BigDecimal credit = folio.creditAtStayPrice(newBookingTotal);
+        String left = credit.signum() > 0 ? PriceFormat.baht(credit) : null;
+        if (newBookingTotal.compareTo(booking.getTotalPrice()) > 0) {
+            warning.accept("The room stays paid: the guest's credit covers the difference" + (left != null ? ", and " + left + " of it is left." : "."));
+        } else {
+            warning.accept("The room stays paid; the price is lower" + (left != null ? ", so the guest will have a credit of " + left + "." : "."));
         }
     }
 
@@ -1389,6 +1441,7 @@ public class BookingService {
         if (!mayBackdate && splitDate.isBefore(LocalDate.now(clock))) {
             throw new ForbiddenException("Only a manager can undo a move from a date in the past");
         }
+        PaidSnapshot paid = paidSnapshot(bookingId);
         String livedIn = roomTheGuestIsIn(bookingId);
 
         BookingWriter.RelocationResult result;
@@ -1401,7 +1454,7 @@ public class BookingService {
             throw e;
         }
 
-        BookingEntity saved = result.booking();
+        BookingEntity saved = reopenPaidIfPriceChanged(result.booking(), paid, "the move to another room was undone");
         RoomEntity currentRoom = roomRepository.findById(saved.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomUnitEntity markedDirty = markVacatedRoomDirty(saved, livedIn, LocalDate.now(clock));
         auditLogService.record(
@@ -1648,7 +1701,14 @@ public class BookingService {
      * optional, and one that would overpay is refused like any other.
      */
     private void settleForPaid(BookingEntity booking, FolioPaymentInput payment) {
-        BigDecimal owed = folioCalculator.breakdown(booking).asUnsettled().balanceDue();
+        FolioBreakdown folio = folioCalculator.breakdown(booking).asUnsettled();
+        // A no-show, or a stay whose dates went by with nobody arriving, owes nothing for its room - so "paid" would need no
+        // money, post the whole room as cash, and settle the stay for free if the guest turns up after all.
+        if (folio.roomOwed().signum() == 0 && booking.roomAmount().signum() > 0) {
+            throw new ConflictException("This guest has not arrived, so nothing is owed for the room and it can't be marked paid."
+                    + " If they come after all, check them in first.");
+        }
+        BigDecimal owed = folio.balanceDue();
         if (payment == null) {
             if (owed.signum() > 0) {
                 throw new ConflictException(PriceFormat.baht(owed)

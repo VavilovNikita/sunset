@@ -2450,6 +2450,8 @@ paths:
             one for a different amount) - `BookingStatusInput.payment`. `PAID` never writes money
             off on its own. Also: a change into `CANCELLED` for a booking that is `CHECKED_IN` or
             `CHECKED_OUT`, and any change out of `CANCELLED` (a cancelled booking is never reinstated).
+            Also a change into `PAID` for a guest who never arrived (a no-show, or the dates are over):
+            nothing is owed for that room.
           content:
             application/json:
               schema:
