@@ -285,6 +285,7 @@ abstract class NotificationTestBase extends AbstractIntegrationTest {
         s.setSummaryRooms(true);
         s.setSummaryStaff(true);
         s.setSummaryRequests(true);
+        s.setSummaryRoomConflicts(true);
         botSettingsRepository.saveAndFlush(s);
     }
 
