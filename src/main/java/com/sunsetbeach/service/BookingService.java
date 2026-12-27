@@ -250,9 +250,9 @@ public class BookingService {
             throw e;
         }
 
-        GuestEntity guest = linkGuestQuietly(saved);
+        linkGuestQuietly(saved);
         emailService.sendNewBookingEmail(saved, room);
-        return bookingMapper.toDto(saved, room, null, guest, loadSegments(saved.getId()));
+        return toPublicAnswer(saved, room);
     }
 
     private Booking bookingMadeEarlier(String requestKey, String fingerprint) {
@@ -262,8 +262,12 @@ public class BookingService {
         }
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         RoomEntity room = roomRepository.findById(booking.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
-        // What staff wrote about the stay since is not the guest's to read.
-        return bookingMapper.toDto(booking, room, null, null, loadSegments(bookingId)).notes(null).paymentNote(null);
+        return toPublicAnswer(booking, room);
+    }
+
+    /** The caller of the public form is not signed in: the answer carries the booking itself, never the guest's card or what staff wrote. */
+    private Booking toPublicAnswer(BookingEntity booking, RoomEntity room) {
+        return bookingMapper.toDto(booking, room, null, null, loadSegments(booking.getId())).guestId(null).notes(null).paymentNote(null);
     }
 
     /**
