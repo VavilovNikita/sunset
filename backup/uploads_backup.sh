@@ -5,7 +5,7 @@
 # and photo as a 404 until someone uploads it again.
 #
 # Same shape as pg_backup.sh and configured by the same env file (/etc/sunsetbeach-backup.env, see
-# pg_backup.env.example): one verified archive per run, optional mirrors, daily/weekly/monthly
+# pg_backup.env.example): one verified archive per run, optional encrypted copies outside, daily/weekly/monthly
 # rotation, a healthcheck ping. Runs through `docker run` against the named volume, so the host
 # needs nothing but Docker (the backend image already has `tar`, so nothing has to be pulled).
 #
@@ -95,27 +95,9 @@ mv "$PARTIAL" "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}"
 ( cd "$UPLOADS_BACKUP_DIR" && sha256sum "$ARCHIVE_NAME" > "$SUM_NAME" )
 log "wrote ${ARCHIVE_NAME}: ${files} file(s), $(du -h "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}" | cut -f1)"
 
-# ---- 4. mirror to offsite destinations (same variables as the database backup) ----
-if [ -n "$OFFSITE_DIR" ]; then
-  log "mirroring to OFFSITE_DIR=${OFFSITE_DIR}..."
-  mkdir -p "$OFFSITE_DIR"
-  cp -a "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}" "${UPLOADS_BACKUP_DIR}/${SUM_NAME}" "$OFFSITE_DIR/"
-fi
-if [ -n "$RCLONE_REMOTE" ]; then
-  log "mirroring to RCLONE_REMOTE=${RCLONE_REMOTE}..."
-  if [ -n "$GPG_RECIPIENT" ]; then
-    gpg --batch --yes --trust-model always -r "$GPG_RECIPIENT" \
-      --output "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}.gpg" --encrypt "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}"
-    rclone copy "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}.gpg" "${UPLOADS_BACKUP_DIR}/${SUM_NAME}" "$RCLONE_REMOTE"
-    rm -f "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}.gpg"
-  else
-    rclone copy "${UPLOADS_BACKUP_DIR}/${ARCHIVE_NAME}" "${UPLOADS_BACKUP_DIR}/${SUM_NAME}" "$RCLONE_REMOTE"
-  fi
-fi
-
-# ---- 5. prune old generations - the same daily/weekly/monthly rule as pg_backup.sh ----
+# ---- 4. prune old generations - the same daily/weekly/monthly rule as pg_backup.sh ----
 prune_dir() {
-  local dir="$1"
+  local dir="$1" ext="$2"  # ext: tgz here, tgz.gpg for the encrypted copies
   [ -d "$dir" ] || return 0
   local now_epoch; now_epoch="$(date +%s)"
   local daily_cutoff=$((now_epoch - KEEP_DAILY * 86400))
@@ -127,15 +109,15 @@ prune_dir() {
 
   # Newest first, so the first file seen in a week/month bucket is the one kept.
   local f base stamp file_epoch week_key month_key keep
-  for f in $(find "$dir" -maxdepth 1 -name 'uploads_*.tgz' | sort -r); do
+  for f in $(find "$dir" -maxdepth 1 -name "uploads_*.${ext}" | sort -r); do
     # Not verified (no .sha256, or empty): never let it stand for a week or a month in place of a
     # good one. It is not deleted either - somebody looks at it and removes it by hand.
-    if [ ! -s "$f" ] || [ ! -f "${f%.tgz}.sha256" ]; then
+    if [ ! -s "$f" ] || [ ! -f "${f%".$ext"}.sha256" ]; then
       log "leaving ${f} alone: it has no .sha256 or is empty, so it is not counted as a backup"
       continue
     fi
     base="$(basename "$f")"
-    stamp="${base#uploads_}"; stamp="${stamp%.tgz}"   # YYYYMMDD_HHMMSS
+    stamp="${base#uploads_}"; stamp="${stamp%".$ext"}"   # YYYYMMDD_HHMMSS
     file_epoch="$(date -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s 2>/dev/null || echo "$now_epoch")"
 
     keep=0
@@ -156,11 +138,16 @@ prune_dir() {
   done
 }
 
-prune_dir "$UPLOADS_BACKUP_DIR"
-[ -n "$OFFSITE_DIR" ] && prune_dir "$OFFSITE_DIR"
-# RCLONE_REMOTE is not pruned by script, for the same reason as in pg_backup.sh.
-
+prune_dir "$UPLOADS_BACKUP_DIR" tgz
 echo "$(ts) OK ${ARCHIVE_NAME}" > "$LAST_SUCCESS_FILE"
+
+# ---- 5. encrypted copies for outside - last, for the same reason as in pg_backup.sh ----
+if [ -n "$OFFSITE_DIR$RCLONE_REMOTE" ]; then
+  log "making encrypted copies for outside..."
+  OFFSITE_DIR="$OFFSITE_DIR" RCLONE_REMOTE="$RCLONE_REMOTE" GPG_RECIPIENT="$GPG_RECIPIENT" OFFSITE_GROUP="${OFFSITE_GROUP:-}" \
+    "$(dirname "$0")/offsite_mirror.sh" "$UPLOADS_BACKUP_DIR" "${ARCHIVE_NAME%.tgz}" "$ARCHIVE_NAME" 2> >(tee -a "$UPLOADS_LOG_FILE" >&2)
+  if [ -n "$OFFSITE_DIR" ]; then prune_dir "$OFFSITE_DIR" tgz.gpg; fi
+fi
 
 if [ -n "$UPLOADS_HEALTHCHECK_URL" ]; then
   curl -fsS --retry 3 -m 15 "$UPLOADS_HEALTHCHECK_URL" >/dev/null 2>&1 || log "WARNING: backup succeeded but the healthcheck ping itself failed - check network/URL."

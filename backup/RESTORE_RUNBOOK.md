@@ -24,14 +24,12 @@ Three possible places, in order of how likely you are to need them:
    `/mnt/backup-drive/sunsetbeach`. If the server's main disk died but the
    server box itself (and that external drive) survived, this is where you
    look first.
-2. **`<OFFSITE_DIR — fill in during setup, e.g. a NAS path>`** — a second
-   local copy, if one was configured.
-3. **Cloud storage: `<RCLONE_REMOTE — fill in during setup, e.g. b2:sunsetbeach-backups>`**
-   — use this if the server itself is gone (theft, fire, flood) and the
-   external drive isn't recoverable either. Files here are named the same
-   way as tier 1. If they're `.gpg` files, see step 3.5 below — you need the
-   decryption key, which is deliberately **not** on the server (ask
-   `<owner/manager name>`).
+2. **A computer in the hotel** (`/var/backups/sunset-offsite`) -
+   encrypted copies of the last 60 days, database and uploaded files. Use this if
+   the server itself is gone. They end in `.gpg` and open only with the owner's
+   private key, which is on neither machine - step 3.1.
+3. **`/var/backups/sunsetbeach-offsite` on the server** - the same encrypted
+   files, waiting for the hotel to fetch them.
 
 In every location, files are named:
 
@@ -64,17 +62,22 @@ to (the repaired server, or a brand new one), and you have the dump file
 locally on that machine (copy it there first — `scp`, a USB stick, whatever
 works).
 
-### 3.1 (Cloud copy only) Decrypt first
+### 3.1 (Encrypted copy only) Check, then decrypt
 
-If you had to pull the dump from cloud storage and it's a `.gpg` file:
+A copy ending in `.gpg` comes with a `.sha256` over the encrypted files, so check
+it first, before decrypting (step 3.2 is then done):
 
 ```bash
+sha256sum -c sunsetbeach_<timestamp>.sha256
 gpg --output sunsetbeach_<timestamp>.dump --decrypt sunsetbeach_<timestamp>.dump.gpg
 ```
 
+The uploaded files are `uploads_<timestamp>.tgz.gpg`, decrypted the same way;
+putting them back is in `DEPLOY.md`, "Uploads backup: restore".
+
 This needs the private key that matches `GPG_RECIPIENT` from the backup
-config — that key is **not** on the server on purpose. Whoever holds it
-(`<owner/manager name>`) needs to either do this step or hand you the key.
+config - it is **not** on the server on purpose. The owner holds it and either
+does this step or hands you the key.
 
 ### 3.2 Verify the file isn't corrupted
 

@@ -2,6 +2,7 @@
 Description=Sunset Beach uploads volume backup (room photos, floor plans, maintenance photos)
 Wants=network-online.target
 After=network-online.target docker.service
+OnFailure=backup-alert@%n.service
 
 [Service]
 Type=oneshot

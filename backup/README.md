@@ -61,9 +61,47 @@ one is already owned or wanted for other reasons, but it's extra hardware
 to maintain for not much more protection than the external drive alone
 provides, unless it's kept in a separate room.
 
-`pg_backup.sh` supports all three at once (`BACKUP_DIR`, `OFFSITE_DIR`,
-`RCLONE_REMOTE`) — set as many as make sense; each is independent and
-optional beyond the first.
+`pg_backup.sh` always writes `BACKUP_DIR`; copies outside it go through
+[`offsite_mirror.sh`](./offsite_mirror.sh) into `OFFSITE_DIR` and/or
+`RCLONE_REMOTE`, encrypted. Production uses `OFFSITE_DIR` and the hotel (owner's
+decision, 27 December 2026) - next section.
+
+### The copy in the hotel
+
+The production server is a rented one, so the second place is a computer in the
+hotel, reached through the wg-hotel tunnel:
+
+1. After each backup the server encrypts it into `OFFSITE_DIR`
+   (`<name>.gpg` plus one `.sha256` over the encrypted files).
+2. **The hotel computer fetches it** ([`hotel/pull_backups.sh`](./hotel/pull_backups.sh),
+   04:30, 07:30 and 10:30), checks the checksums and keeps 60 days. The server has
+   no way into the hotel computer, so whoever takes over the server cannot delete
+   the hotel's copies. Its SSH key may run [`offsite_serve.sh`](./offsite_serve.sh)
+   only: list, get, confirm.
+3. When the newest copies are there and whole it *confirms* that to the server;
+   [`check_offsite_pull.sh`](./check_offsite_pull.sh) fails at 12:10 if it has not
+   that morning. A hotel computer that is off, a tunnel that is down and a full disk
+   all end in the same alert, and no bot token has to be kept in the hotel.
+
+**The GPG private key is on neither machine.** The owner keeps it in two places;
+without it no copy can be opened by anybody. The same person should decrypt one
+copy now and then (`RESTORE_RUNBOOK.md`, 3.1) - an untested key is a guess.
+
+Setting it up on the server (production values; `<...>` differ per install):
+
+```bash
+useradd -r -m -d /var/lib/sunset-pull -s /bin/sh sunset-pull && usermod -p '*' sunset-pull
+install -d -o root -g sunset-pull -m 750 /var/backups/sunsetbeach-offsite
+install -d -o sunset-pull -m 755 /var/lib/sunsetbeach-offsite
+gpg --import <public key>          # as root; put its fingerprint into GPG_RECIPIENT
+# /var/lib/sunset-pull/.ssh/authorized_keys (owned by sunset-pull, 600, directory 700), one line:
+# restrict,from="<hotel tunnel address>",command="/opt/sunsetbeach/backup/offsite_serve.sh" <the hotel's public key>
+```
+
+On the hotel computer: `hotel/pull_backups.sh` to `/opt/sunset-backup/`,
+`hotel/pull.env.example` to `/etc/sunset-backup/pull.env`, an SSH key beside it,
+the server's host key in `/etc/sunset-backup/known_hosts` (compared with the
+server's own `ssh-keygen -lf`), and the two `sunset-backup-pull` units.
 
 ### If cloud storage is used: this is a personal-data export, not just a technical decision
 
@@ -75,11 +113,9 @@ transfer with real obligations, not just an IT implementation detail. In
 practice, this means:
 
 1. **The dump must be encrypted before it ever leaves the server**, not
-   relying on the provider's own encryption-at-rest. `pg_backup.sh` does
-   this with GPG when `GPG_RECIPIENT` is configured — if it's not
-   configured but `RCLONE_REMOTE` is, the script uploads in **plaintext**
-   and says so loudly in its log, on purpose, so this doesn't happen
-   silently.
+   relying on the provider's own encryption-at-rest. `offsite_mirror.sh` does
+   this with GPG and copies nothing at all while `GPG_RECIPIENT` is empty: the
+   run fails and alerts, the local backup stays.
 2. **The decryption private key must not live on the server.** If it did,
    anyone who compromised the server could decrypt the offsite backups too
    — the whole point of the offsite copy is to survive the server being
@@ -123,21 +159,16 @@ A backup job that silently stops running is worse than no backup job, because
 it creates false confidence right up until the day it's needed. Two
 independent layers, so this doesn't depend on any one thing working:
 
-1. **Active notification (primary):** `pg_backup.sh` pings a
-   [healthchecks.io](https://healthchecks.io)-style URL (`HEALTHCHECK_URL`)
-   on every successful run. Configure the check there with a ~27 hour
-   expected period; if a day goes by with no ping — because the job didn't
-   run, or because Docker was down, or because pg_dump errored, or because
-   the verification step below rejected a bad dump — the service emails (or
-   texts) automatically. This is the one that matters: it tells you without
-   anyone having to go look.
-2. **Local fallback (secondary):** [`check_backup_freshness.sh`](./check_backup_freshness.sh)
-   checks the newest file in `BACKUP_DIR` and fails loudly if it's missing
-   or older than `MAX_AGE_HOURS` (default 30). Doesn't depend on any
-   third-party service being reachable or correctly configured — wire it
-   into a second systemd timer (`systemd/pg-backup-check.timer`) with its
-   own alert (mail, or whatever's already used for other server alerts), or
-   just run it by hand periodically.
+1. **A Telegram message when something fails:** every backup unit and every
+   check has `OnFailure=backup-alert@%n.service`, which runs
+   [`notify_failure.sh`](./notify_failure.sh) (`ALERT_TELEGRAM_*` in the env
+   file; empty = system log only). [`check_backup_freshness.sh`](./check_backup_freshness.sh)
+   runs at noon and fails if the newest verified backup is missing or older than
+   `MAX_AGE_HOURS` (30), so a backup that never started is reported too.
+   Try it with `systemctl start backup-alert@test.service`.
+2. **A healthcheck URL (optional):** `HEALTHCHECK_URL`, a
+   [healthchecks.io](https://healthchecks.io)-style check with a ~27 hour period.
+   The only one of the two that also notices the whole server being down.
 
 Beyond "did it run at all": **the backup script also verifies each dump is
 real before it's trusted**, not just that `pg_dump` exited 0. It runs
@@ -195,5 +226,5 @@ commands should work in theory."
 This dump holds the *paths* of uploaded files (room photos, floor plans, maintenance photos, medical
 certificates), not the files. Medical certificates are health data, and the archive of the volume
 holds them. [`uploads_backup.sh`](./uploads_backup.sh) archives the Docker volume daily to
-`/var/backups/sunsetbeach` with the same rotation and mirrors as the dump (`systemd/uploads-backup.*`,
+`/var/backups/sunsetbeach` with the same rotation and encrypted copies as the dump (`systemd/uploads-backup.*`,
 freshness check `check_uploads_backup_freshness.sh`). Install and restore steps: `DEPLOY.md`, "Uploads".

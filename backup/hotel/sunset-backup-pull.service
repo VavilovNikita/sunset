@@ -1,0 +1,9 @@
+[Unit]
+Description=Fetch the encrypted Sunset backups from the server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sunset-backup/pull.env
+ExecStart=/opt/sunset-backup/pull_backups.sh
