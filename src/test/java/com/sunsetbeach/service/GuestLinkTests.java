@@ -110,13 +110,26 @@ class GuestLinkTests extends AbstractIntegrationTest {
 
         Booking booking = publicBooking("Typed Name", email.toUpperCase() + "  ", "+66 999");
 
-        assertThat(booking.getGuestId().get()).isEqualTo(existing.getId());
+        assertThat(guestIdOf("Booking", booking.getId())).isEqualTo(existing.getId());
         assertThat(bookingRepository.findById(booking.getId()).orElseThrow().getGuestId()).isEqualTo(existing.getId());
         GuestEntity reloaded = guestRepository.findById(existing.getId()).orElseThrow();
         assertThat(reloaded.getName()).isEqualTo("Card Name");
         assertThat(reloaded.getPhone()).isEqualTo("+66 111");
         assertThat(reloaded.getNotes()).isEqualTo("VIP - allergic to shellfish");
         assertThat(guestRepository.findByNormalizedEmail(email)).hasSize(1);
+    }
+
+    @Test
+    void publicBooking_answerCarriesNothingOfTheGuestCard() {
+        String email = newEmail();
+        GuestEntity existing = persistGuest("Card Name", email, "+66 111", "VIP - allergic to shellfish");
+
+        Booking answer = publicBooking("Typed Name", email, "+66 999");
+
+        assertThat(guestIdOf("Booking", answer.getId())).isEqualTo(existing.getId());
+        assertThat(answer.getGuest()).isNull();
+        assertThat(answer.getGuestId().orElse(null)).isNull();
+        assertThat(answer.toString()).doesNotContain(existing.getId());
     }
 
     @Test
@@ -130,7 +143,7 @@ class GuestLinkTests extends AbstractIntegrationTest {
         GuestEntity created = cards.get(0);
         assertThat(created.getName()).isEqualTo("New Person");
         assertThat(created.getPhone()).isEqualTo("+66 222");
-        assertThat(booking.getGuestId().get()).isEqualTo(created.getId());
+        assertThat(guestIdOf("Booking", booking.getId())).isEqualTo(created.getId());
 
         List<AuditLogEntity> entries = entriesFor(AuditEntityType.GUEST, created.getId());
         assertThat(entries).extracting(AuditLogEntity::getAction).containsExactly(AuditAction.GUEST_CREATED);
@@ -145,7 +158,7 @@ class GuestLinkTests extends AbstractIntegrationTest {
         Booking second = publicBooking("Repeat Guest", email, "+66 333");
 
         assertThat(guestRepository.findByNormalizedEmail(email)).hasSize(1);
-        assertThat(second.getGuestId().get()).isEqualTo(first.getGuestId().get());
+        assertThat(guestIdOf("Booking", second.getId())).isEqualTo(guestIdOf("Booking", first.getId()));
     }
 
     @Test
@@ -156,7 +169,7 @@ class GuestLinkTests extends AbstractIntegrationTest {
 
         Booking booking = publicBooking("Someone", email, "+66 444");
 
-        assertThat(booking.getGuestId().get()).isNull();
+        assertThat(guestIdOf("Booking", booking.getId())).isNull();
         assertThat(guestRepository.findByNormalizedEmail(email)).hasSize(2);
     }
 
