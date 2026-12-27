@@ -25,8 +25,8 @@ jobs:
         # Testcontainers starts PostgreSQL on the runner's Docker. The secrets are throwaway
         # values for this run only, never the production ones.
         run: |
-          # Testcontainers 1.21 asks for Docker API 1.32 by default, which the runner's Docker refuses
-          # (its minimum is 1.40), so every database test failed before it started.
+          # Testcontainers 1.21 asks for Docker API 1.32 by default, which the runner's Docker 29 refuses
+          # (it takes 1.44 and up), so every database test failed before it started.
           echo "api.version=1.44" > ~/.docker-java.properties
           export JWT_SECRET="$(openssl rand -base64 48)"
           export GUEST_JWT_SECRET="$(openssl rand -base64 48)"
