@@ -15,9 +15,11 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link ScheduleWorkbookParser} against the hotel's own real file (four real months, not a
- * fixture built to be easy) - src/test/resources/rosterimport/sample-schedule.xlsx, the same file
- * this importer was commissioned to read. The expected counts below were independently computed
+ * {@link ScheduleWorkbookParser} against a file with the layout and codes of the hotel's own
+ * schedule (four months, not a fixture built to be easy) -
+ * src/test/resources/rosterimport/sample-schedule.xlsx. The names, notes, comments and pay columns
+ * in it are made up: this repository is public, so never commit the hotel's own file. The expected
+ * counts below were independently computed
  * with openpyxl (not this parser) reading the same file, specifically so this test can't pass by
  * sharing a bug with the code it's checking.
  */
@@ -108,17 +110,17 @@ class ScheduleWorkbookParserTests {
     }
 
     /**
-     * One specific, hand-verified cell: Namtan sits under "Front Office." in September, and D9
+     * One specific, hand-verified cell: Staff 03 sits under "Front Office." in September, and D9
      * (day 1) is a yellow 9 - the single 09:00-18:00 shift, not the split one Kitchen/Restaurant
      * use the same digit for two rows below.
      */
     @Test
-    void sep26_specificCell_namtanDay1_isYellowNineUnderFrontOffice() throws IOException {
+    void sep26_specificCell_frontOfficeDay1_isYellowNineUnderFrontOffice() throws IOException {
         try (InputStream in = sample()) {
             ParsedSchedule result = parser.parse(in, 2026, 9);
 
             ParsedCell cell = result.cells().stream()
-                    .filter(c -> c.rawName().equals("Namtan") && c.date().equals(LocalDate.of(2026, 9, 1)))
+                    .filter(c -> c.rawName().equals("Staff 03") && c.date().equals(LocalDate.of(2026, 9, 1)))
                     .findFirst()
                     .orElseThrow();
             assertThat(cell.staffArea()).isEqualTo(StaffArea.FRONT_OFFICE);
@@ -128,14 +130,14 @@ class ScheduleWorkbookParserTests {
         }
     }
 
-    /** Kitchen's Tong uses the split "9" (light blue) under the very same digit Front Office reads as single - the reason colour, not department, has to decide. */
+    /** Kitchen's Staff 12 uses the split "9" (light blue) under the very same digit Front Office reads as single - the reason colour, not department, has to decide. */
     @Test
     void jun26_specificCell_kitchenNineIsBlueNotYellow() throws IOException {
         try (InputStream in = sample()) {
             ParsedSchedule result = parser.parse(in, 2026, 6);
 
             ParsedCell cell = result.cells().stream()
-                    .filter(c -> c.rawName().equals("Tong") && c.cellRef().equals("I21"))
+                    .filter(c -> c.rawName().equals("Staff 12") && c.cellRef().equals("I21"))
                     .findFirst()
                     .orElseThrow();
             assertThat(cell.staffArea()).isEqualTo(StaffArea.KITCHEN);

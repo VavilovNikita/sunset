@@ -123,11 +123,17 @@ public class GuestAccountService {
     }
 
     @Transactional
-    public GuestAccountEntity verify(String token) {
+    public GuestAccountEntity verify(String token, String password) {
         GuestAccountEntity account = guestAccountRepository.findByEmailVerificationToken(token)
                 .filter(a -> a.getEmailVerificationExpiresAt() != null && a.getEmailVerificationExpiresAt().isAfter(TimestampFormat.nowUtc(clock)))
                 .orElseThrow(() -> new BadRequestException("Invalid or expired verification token"));
 
+        // Anybody can register somebody else's address with a password of their own; the emailed
+        // link is the only proof of who owns the mailbox, so its holder chooses the password.
+        if (password != null) {
+            account.setPasswordHash(passwordEncoder.encode(password));
+            account.setTokenVersion(account.getTokenVersion() + 1);
+        }
         account.setEmailVerifiedAt(TimestampFormat.nowUtc(clock));
         account.setEmailVerificationToken(null);
         account.setEmailVerificationExpiresAt(null);

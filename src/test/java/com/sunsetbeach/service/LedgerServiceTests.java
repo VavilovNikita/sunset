@@ -262,7 +262,7 @@ class LedgerServiceTests extends AbstractIntegrationTest {
     @Test
     void bookingStatusChangeNotInvolvingPaid_postsNothing() {
         BookingEntity booking = persistBooking("1070.00");
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
         assertThat(entriesFor(JournalSourceType.BOOKING, booking.getId())).isEmpty();
     }
 
@@ -271,7 +271,7 @@ class LedgerServiceTests extends AbstractIntegrationTest {
         BookingEntity booking = persistBooking("1070.00");
         bookingService.updateStatus(booking.getId(), PaidBookings.paidInput(bookingService, booking.getId()));
 
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         List<JournalEntryEntity> entries = entriesFor(JournalSourceType.BOOKING, booking.getId());
         assertThat(entries).hasSize(2);
@@ -284,7 +284,7 @@ class LedgerServiceTests extends AbstractIntegrationTest {
     void bookingPaidAgainAfterLeavingPaid_postsANewSettlement() {
         BookingEntity booking = persistBooking("1070.00");
         bookingService.updateStatus(booking.getId(), PaidBookings.paidInput(bookingService, booking.getId()));
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CONFIRMED));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED));
         bookingService.updateStatus(booking.getId(), PaidBookings.paidInput(bookingService, booking.getId()));
 
         List<JournalEntryEntity> entries = entriesFor(JournalSourceType.BOOKING, booking.getId());
@@ -299,7 +299,7 @@ class LedgerServiceTests extends AbstractIntegrationTest {
         String settlementId = entriesFor(JournalSourceType.BOOKING, booking.getId()).get(0).getId();
         ledgerService.reverse(settlementId, new JournalEntryReverseInput("Posted in error"));
 
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CONFIRMED));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED));
 
         assertThat(entriesFor(JournalSourceType.BOOKING, booking.getId())).hasSize(1); // only the original
     }

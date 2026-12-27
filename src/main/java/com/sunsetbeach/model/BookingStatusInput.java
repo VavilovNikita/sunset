@@ -23,7 +23,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * Body of &#x60;bookingStatusSchema&#x60;.
+ * Body of &#x60;PATCH /bookings/{id}&#x60;. Every field is optional and an omitted one is left as it is. A form sends only what was changed in it: one opened before a payment and saved after it must not carry the old status back. 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -51,27 +51,16 @@ public class BookingStatusInput {
 
   private FolioPaymentInput payment;
 
-  public BookingStatusInput() {
-    super();
-  }
-
-  /**
-   * Constructor with only required parameters
-   */
-  public BookingStatusInput(BookingStatus status) {
-    this.status = status;
-  }
-
   public BookingStatusInput status(BookingStatus status) {
     this.status = status;
     return this;
   }
 
   /**
-   * Get status
+   * Optional. Omitted leaves the status as it is.
    * @return status
    */
-  @NotNull @Valid 
+  @Valid 
   @JsonProperty("status")
   public BookingStatus getStatus() {
     return status;

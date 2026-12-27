@@ -24,6 +24,16 @@ record ReportDateRange(LocalDate from, LocalDate to) {
         return new ReportDateRange(fromDate, toDate);
     }
 
+    /** For the reports that work day by day: a period of centuries would run the server out of memory. */
+    static final int MAX_DAYS = 366;
+
+    ReportDateRange requireAtMostAYear() {
+        if (days() > MAX_DAYS) {
+            throw ValidationException.field("to", "The period can be at most " + MAX_DAYS + " days.");
+        }
+        return this;
+    }
+
     /**
      * The single-night reports' optional {@code date} parameter: that date, or today hotel-local
      * when omitted - same default and same 400 as {@code GET /night-audit}.

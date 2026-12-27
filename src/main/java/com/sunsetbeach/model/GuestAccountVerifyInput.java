@@ -22,6 +22,8 @@ public class GuestAccountVerifyInput {
 
   private String token;
 
+  private String password;
+
   public GuestAccountVerifyInput() {
     super();
   }
@@ -52,6 +54,25 @@ public class GuestAccountVerifyInput {
     this.token = token;
   }
 
+  public GuestAccountVerifyInput password(String password) {
+    this.password = password;
+    return this;
+  }
+
+  /**
+   * The password of the account from now on, chosen by whoever opened the emailed link. It replaces the one typed at registration, because anybody can register somebody else's address: only the link proves who owns the mailbox. The site always sends it. Omitted keeps the registration password. 
+   * @return password
+   */
+  @Size(min = 8, max = 200) 
+  @JsonProperty("password")
+  public String getPassword() {
+    return password;
+  }
+
+  public void setPassword(String password) {
+    this.password = password;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -61,12 +82,13 @@ public class GuestAccountVerifyInput {
       return false;
     }
     GuestAccountVerifyInput guestAccountVerifyInput = (GuestAccountVerifyInput) o;
-    return Objects.equals(this.token, guestAccountVerifyInput.token);
+    return Objects.equals(this.token, guestAccountVerifyInput.token) &&
+        Objects.equals(this.password, guestAccountVerifyInput.password);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(token);
+    return Objects.hash(token, password);
   }
 
   @Override
@@ -74,6 +96,7 @@ public class GuestAccountVerifyInput {
     StringBuilder sb = new StringBuilder();
     sb.append("class GuestAccountVerifyInput {\n");
     sb.append("    token: ").append(toIndentedString(token)).append("\n");
+    sb.append("    password: ").append("[REDACTED]").append("\n");
     sb.append("}");
     return sb.toString();
   }

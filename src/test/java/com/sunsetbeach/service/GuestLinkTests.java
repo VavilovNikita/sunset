@@ -213,7 +213,7 @@ class GuestLinkTests extends AbstractIntegrationTest {
         assertThat(pending.getGuestId()).isNull();
         assertThat(guestRepository.findByNormalizedEmail(email)).isEmpty();
 
-        guestAccountService.verify(pending.getEmailVerificationToken());
+        guestAccountService.verify(pending.getEmailVerificationToken(), null);
 
         List<GuestEntity> cards = guestRepository.findByNormalizedEmail(email);
         assertThat(cards).hasSize(1);
@@ -228,7 +228,7 @@ class GuestLinkTests extends AbstractIntegrationTest {
         persistGuest("Duplicate Two", email, null, null);
 
         guestAccountService.register(registerInput(email, "Signup Name"));
-        guestAccountService.verify(guestAccountRepository.findByEmail(email).orElseThrow().getEmailVerificationToken());
+        guestAccountService.verify(guestAccountRepository.findByEmail(email).orElseThrow().getEmailVerificationToken(), null);
 
         assertThat(guestAccountRepository.findByEmail(email).orElseThrow().getGuestId()).isNull();
         assertThat(guestRepository.findByNormalizedEmail(email)).hasSize(2);

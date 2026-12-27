@@ -144,13 +144,13 @@ class BookingCreationLimitsTests extends AbstractIntegrationTest {
         bookingIds.add(booking.getId());
 
         Booking changed = bookingService.updateStatus(booking.getId(),
-                new com.sunsetbeach.model.BookingStatusInput(booking.getStatus()).adults(99));
+                new com.sunsetbeach.model.BookingStatusInput().status(booking.getStatus()).adults(99));
 
         assertThat(changed.getAdults()).isEqualTo(99);
         assertThat(changed.getWarning()).isEqualTo("99 guests in a room that sleeps 2 - check an extra bed is arranged");
         // A change that does not touch the party carries no warning of its own.
         Booking later = bookingService.updateStatus(booking.getId(),
-                new com.sunsetbeach.model.BookingStatusInput(booking.getStatus()).notes("Late arrival"));
+                new com.sunsetbeach.model.BookingStatusInput().status(booking.getStatus()).notes("Late arrival"));
         assertThat(later.getWarning()).isNull();
     }
 

@@ -177,7 +177,7 @@ class BookingAuditLogTests extends AbstractIntegrationTest {
         createdBookingIds.add(booking.getId());
 
         bookingService.updateStatus(
-                booking.getId(), new BookingStatusInput(BookingStatus.NEW).paymentNote("Cash deposit ref 4471"));
+                booking.getId(), new BookingStatusInput().status(BookingStatus.NEW).paymentNote("Cash deposit ref 4471"));
 
         List<AuditLogEntity> entries = findEntriesForBooking(booking.getId()).stream()
                 .filter(e -> e.getAction() == AuditAction.BOOKING_PAYMENT_NOTE_CHANGED)

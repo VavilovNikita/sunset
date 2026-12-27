@@ -29,5 +29,9 @@ public interface OrderRepository extends JpaRepository<OrderEntity, String>, Jpa
     @Query("select o from OrderEntity o where o.id = :id")
     Optional<OrderEntity> findByIdForUpdate(@Param("id") String id);
 
+    List<OrderEntity> findByBookingIdAndStatusInOrderByNumberAsc(String bookingId, Collection<OrderStatus> statuses);
+
+    List<OrderEntity> findByBookingIdIsNotNullAndStatusInOrderByNumberAsc(Collection<OrderStatus> statuses);
+
     java.util.List<com.sunsetbeach.entity.OrderEntity> findByStatus(com.sunsetbeach.model.OrderStatus status);
 }

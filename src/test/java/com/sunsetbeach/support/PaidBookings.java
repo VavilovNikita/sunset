@@ -20,7 +20,7 @@ public final class PaidBookings {
 
     public static BookingStatusInput paidInput(BookingService bookingService, String bookingId) {
         BookingFolio folio = bookingService.getFolio(bookingId);
-        BookingStatusInput input = new BookingStatusInput(BookingStatus.PAID);
+        BookingStatusInput input = new BookingStatusInput().status(BookingStatus.PAID);
         if (new BigDecimal(folio.getAmountToMarkPaid()).signum() > 0) {
             input.payment(new FolioPaymentInput(FolioPaymentMethod.CASH, folio.getAmountToMarkPaid()));
         }

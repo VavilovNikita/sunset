@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.sunsetbeach.model.NightAuditBooking;
 import com.sunsetbeach.model.NightAuditClosure;
 import com.sunsetbeach.model.OccupancyReportRow;
+import com.sunsetbeach.model.OpenBookingOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -39,6 +40,9 @@ public class NightAudit {
 
   @Valid
   private List<@Valid NightAuditBooking> unpaidBalances = new ArrayList<>();
+
+  @Valid
+  private List<@Valid OpenBookingOrder> unpaidOrders = new ArrayList<>();
 
   private OccupancyReportRow snapshot;
 
@@ -188,6 +192,33 @@ public class NightAudit {
     this.unpaidBalances = unpaidBalances;
   }
 
+  public NightAudit unpaidOrders(List<@Valid OpenBookingOrder> unpaidOrders) {
+    this.unpaidOrders = unpaidOrders;
+    return this;
+  }
+
+  public NightAudit addUnpaidOrdersItem(OpenBookingOrder unpaidOrdersItem) {
+    if (this.unpaidOrders == null) {
+      this.unpaidOrders = new ArrayList<>();
+    }
+    this.unpaidOrders.add(unpaidOrdersItem);
+    return this;
+  }
+
+  /**
+   * Orders of a booking (room service) still open although the guest is no longer checked in: they are on no folio and can't be charged to the room any more, so somebody has to collect or cancel them. As of now, whatever the reviewed date. Oldest first. 
+   * @return unpaidOrders
+   */
+  @Valid 
+  @JsonProperty("unpaidOrders")
+  public List<@Valid OpenBookingOrder> getUnpaidOrders() {
+    return unpaidOrders;
+  }
+
+  public void setUnpaidOrders(List<@Valid OpenBookingOrder> unpaidOrders) {
+    this.unpaidOrders = unpaidOrders;
+  }
+
   public NightAudit snapshot(OccupancyReportRow snapshot) {
     this.snapshot = snapshot;
     return this;
@@ -240,13 +271,14 @@ public class NightAudit {
         Objects.equals(this.notArrived, nightAudit.notArrived) &&
         Objects.equals(this.missedDepartures, nightAudit.missedDepartures) &&
         Objects.equals(this.unpaidBalances, nightAudit.unpaidBalances) &&
+        Objects.equals(this.unpaidOrders, nightAudit.unpaidOrders) &&
         Objects.equals(this.snapshot, nightAudit.snapshot) &&
         Objects.equals(this.closure, nightAudit.closure);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(date, missedArrivals, notArrived, missedDepartures, unpaidBalances, snapshot, closure);
+    return Objects.hash(date, missedArrivals, notArrived, missedDepartures, unpaidBalances, unpaidOrders, snapshot, closure);
   }
 
   @Override
@@ -258,6 +290,7 @@ public class NightAudit {
     sb.append("    notArrived: ").append(toIndentedString(notArrived)).append("\n");
     sb.append("    missedDepartures: ").append(toIndentedString(missedDepartures)).append("\n");
     sb.append("    unpaidBalances: ").append(toIndentedString(unpaidBalances)).append("\n");
+    sb.append("    unpaidOrders: ").append(toIndentedString(unpaidOrders)).append("\n");
     sb.append("    snapshot: ").append(toIndentedString(snapshot)).append("\n");
     sb.append("    closure: ").append(toIndentedString(closure)).append("\n");
     sb.append("}");

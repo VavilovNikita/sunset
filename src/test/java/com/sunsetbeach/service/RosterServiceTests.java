@@ -382,9 +382,9 @@ class RosterServiceTests extends AbstractIntegrationTest {
     }
 
     /**
-     * Admin, one day - Mai has no entry at all, Pueng has the shared working code 7: 1/1, and with a
+     * Admin, one day - one person has no entry at all, the other has the shared working code 7: 1/1, and with a
      * minimum of 2 it's 1/2, not 0/2 - coverage is "N of the area's active people on a
-     * countsAsWorked code", not tied to any particular person. Front office, Joy's row: OP covers;
+     * countsAsWorked code", not tied to any particular person. Front office: OP covers;
      * PH and any other countsAsWorked=false code (like an unpaid-leave one) doesn't, and neither
      * does a blank cell.
      */
@@ -405,11 +405,11 @@ class RosterServiceTests extends AbstractIntegrationTest {
         staffAreaCoverageRuleService.set(StaffArea.ADMIN, new StaffAreaCoverageRuleInput(1), mgr.getId());
         staffAreaCoverageRuleService.set(StaffArea.FRONT_OFFICE, new StaffAreaCoverageRuleInput(1), mgr.getId());
 
-        UserEntity mai = createUserInArea(StaffArea.ADMIN);
-        UserEntity pueng = createUserInArea(StaffArea.ADMIN);
+        UserEntity first = createUserInArea(StaffArea.ADMIN);
+        UserEntity second = createUserInArea(StaffArea.ADMIN);
         UserEntity joy = createUserInArea(StaffArea.FRONT_OFFICE);
-        rosterService.createEntry(new RosterEntryCreateInput(mai.getId(), "2031-03-09", seven.getId()), mgr.getId());
-        rosterService.createEntry(new RosterEntryCreateInput(pueng.getId(), "2031-03-10", seven.getId()), mgr.getId());
+        rosterService.createEntry(new RosterEntryCreateInput(first.getId(), "2031-03-09", seven.getId()), mgr.getId());
+        rosterService.createEntry(new RosterEntryCreateInput(second.getId(), "2031-03-10", seven.getId()), mgr.getId());
         rosterService.createEntry(new RosterEntryCreateInput(joy.getId(), "2031-03-10", op.getId()), mgr.getId());
         rosterService.createEntry(new RosterEntryCreateInput(joy.getId(), "2031-03-11", ph.getId()), mgr.getId());
         rosterService.createEntry(new RosterEntryCreateInput(joy.getId(), "2031-03-12", unpaid.getId()), mgr.getId());

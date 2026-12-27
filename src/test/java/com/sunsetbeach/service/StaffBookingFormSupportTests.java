@@ -160,8 +160,8 @@ class StaffBookingFormSupportTests extends AbstractIntegrationTest {
         RoomUnitEntity unit = roomWithUnit("1000.00");
         Booking booking = staffBooking(unit, "Changing Plans", null, null);
 
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).cancellationReason("not a cancel"));
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED).cancellationReason("  Flight cancelled  "));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).cancellationReason("not a cancel"));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED).cancellationReason("  Flight cancelled  "));
 
         List<String> summaries = entriesFor(AuditEntityType.BOOKING, booking.getId()).stream()
                 .filter(e -> e.getAction() == AuditAction.BOOKING_STATUS_CHANGED)
@@ -176,15 +176,15 @@ class StaffBookingFormSupportTests extends AbstractIntegrationTest {
         RoomUnitEntity unit = roomWithUnit("1000.00");
         Booking booking = staffBooking(unit, "Back And Forth", null, null);
 
-        Booking notCancelled = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).cancellationReason("not a cancel"));
+        Booking notCancelled = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).cancellationReason("not a cancel"));
         assertThat(notCancelled.getCancellationReason().orElse(null)).isNull();
 
-        Booking cancelled = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED).cancellationReason("  Flight cancelled  "));
+        Booking cancelled = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED).cancellationReason("  Flight cancelled  "));
         assertThat(cancelled.getCancellationReason().orElse(null)).isEqualTo("Flight cancelled");
         assertThat(bookingService.getById(booking.getId()).getCancellationReason().orElse(null)).isEqualTo("Flight cancelled");
 
         // Re-sending CANCELLED isn't a status change: the recorded reason stays.
-        Booking resent = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED).cancellationReason("something else"));
+        Booking resent = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED).cancellationReason("something else"));
         assertThat(resent.getCancellationReason().orElse(null)).isEqualTo("Flight cancelled");
 
     }

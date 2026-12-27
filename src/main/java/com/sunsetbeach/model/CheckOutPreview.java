@@ -4,7 +4,11 @@ import java.net.URI;
 import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.sunsetbeach.model.OpenBookingOrder;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.openapitools.jackson.nullable.JsonNullable;
 import java.time.OffsetDateTime;
@@ -46,6 +50,9 @@ public class CheckOutPreview {
   private Boolean tonightNotCharged;
 
   private String shortenedOutstandingBalance;
+
+  @Valid
+  private List<@Valid OpenBookingOrder> openOrders = new ArrayList<>();
 
   public CheckOutPreview() {
     super();
@@ -297,6 +304,33 @@ public class CheckOutPreview {
     this.shortenedOutstandingBalance = shortenedOutstandingBalance;
   }
 
+  public CheckOutPreview openOrders(List<@Valid OpenBookingOrder> openOrders) {
+    this.openOrders = openOrders;
+    return this;
+  }
+
+  public CheckOutPreview addOpenOrdersItem(OpenBookingOrder openOrdersItem) {
+    if (this.openOrders == null) {
+      this.openOrders = new ArrayList<>();
+    }
+    this.openOrders.add(openOrdersItem);
+    return this;
+  }
+
+  /**
+   * Orders of this booking (room service) that are not closed yet, so they are in none of the balances above. Once the guest is checked out they can no longer be charged to the room. A warning, never a block. Empty when there are none. 
+   * @return openOrders
+   */
+  @Valid 
+  @JsonProperty("openOrders")
+  public List<@Valid OpenBookingOrder> getOpenOrders() {
+    return openOrders;
+  }
+
+  public void setOpenOrders(List<@Valid OpenBookingOrder> openOrders) {
+    this.openOrders = openOrders;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -317,12 +351,13 @@ public class CheckOutPreview {
         Objects.equals(this.outstandingBalance, checkOutPreview.outstandingBalance) &&
         Objects.equals(this.balanceDueNow, checkOutPreview.balanceDueNow) &&
         Objects.equals(this.tonightNotCharged, checkOutPreview.tonightNotCharged) &&
-        Objects.equals(this.shortenedOutstandingBalance, checkOutPreview.shortenedOutstandingBalance);
+        Objects.equals(this.shortenedOutstandingBalance, checkOutPreview.shortenedOutstandingBalance) &&
+        Objects.equals(this.openOrders, checkOutPreview.openOrders);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(early, shortenable, reason, shortenedCheckOut, nightsReleased, unusedNightsAmount, currentRoomTotal, shortenedRoomTotal, outstandingBalance, balanceDueNow, tonightNotCharged, shortenedOutstandingBalance);
+    return Objects.hash(early, shortenable, reason, shortenedCheckOut, nightsReleased, unusedNightsAmount, currentRoomTotal, shortenedRoomTotal, outstandingBalance, balanceDueNow, tonightNotCharged, shortenedOutstandingBalance, openOrders);
   }
 
   @Override
@@ -341,6 +376,7 @@ public class CheckOutPreview {
     sb.append("    balanceDueNow: ").append(toIndentedString(balanceDueNow)).append("\n");
     sb.append("    tonightNotCharged: ").append(toIndentedString(tonightNotCharged)).append("\n");
     sb.append("    shortenedOutstandingBalance: ").append(toIndentedString(shortenedOutstandingBalance)).append("\n");
+    sb.append("    openOrders: ").append(toIndentedString(openOrders)).append("\n");
     sb.append("}");
     return sb.toString();
   }

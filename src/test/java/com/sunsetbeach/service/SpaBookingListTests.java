@@ -68,7 +68,7 @@ class SpaBookingListTests extends AbstractIntegrationTest {
         Booking inside = stay("Inside", "2034-03-10", "2034-03-12", true);
         Booking later = stay("Later", "2034-03-15", "2034-03-17", false);
         Booking cancelled = stay("Cancelled", "2034-03-11", "2034-03-12", false);
-        bookingService.updateStatus(cancelled.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(cancelled.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         entityManager.flush();
         entityManager.clear(); // read back as a request would, not from this transaction's own entities

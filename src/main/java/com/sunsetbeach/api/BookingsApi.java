@@ -882,7 +882,7 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"shortenedRoomTotal\" : \"shortenedRoomTotal\", \"shortenedOutstandingBalance\" : \"shortenedOutstandingBalance\", \"reason\" : \"reason\", \"shortenedCheckOut\" : \"2000-01-23\", \"shortenable\" : true, \"currentRoomTotal\" : \"currentRoomTotal\", \"unusedNightsAmount\" : \"unusedNightsAmount\", \"nightsReleased\" : 0, \"balanceDueNow\" : \"balanceDueNow\", \"early\" : true, \"outstandingBalance\" : \"outstandingBalance\", \"tonightNotCharged\" : true }";
+                    String exampleString = "{ \"shortenedRoomTotal\" : \"shortenedRoomTotal\", \"reason\" : \"reason\", \"unusedNightsAmount\" : \"unusedNightsAmount\", \"tonightNotCharged\" : true, \"shortenedOutstandingBalance\" : \"shortenedOutstandingBalance\", \"shortenedCheckOut\" : \"2000-01-23\", \"shortenable\" : true, \"currentRoomTotal\" : \"currentRoomTotal\", \"nightsReleased\" : 0, \"balanceDueNow\" : \"balanceDueNow\", \"early\" : true, \"openOrders\" : [ { \"number\" : 6, \"total\" : \"total\", \"id\" : \"id\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\" }, { \"number\" : 6, \"total\" : \"total\", \"id\" : \"id\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\" } ], \"outstandingBalance\" : \"outstandingBalance\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

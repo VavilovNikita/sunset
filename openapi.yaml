@@ -6436,7 +6436,7 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -7258,7 +7258,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ForecastReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -9085,6 +9085,52 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Too many price requests from this address. Please try again later.
+
+  /public/contact:
+    post:
+      operationId: sendContactMessage
+      tags: [Public]
+      summary: Send a message from the site's Contact page to the hotel (public)
+      description: >
+        Unauthenticated. Emails the message to the active `ADMIN` and `MANAGER` accounts that have
+        an email - the audience of the new-booking email - with the guest's address as the reply-to.
+        Nothing is stored. A 200 means the mail provider accepted the message; when it could not be
+        sent the answer is a 503, so the page never tells a guest that a lost message was sent.
+        Rate limited per caller address (`ContactRateLimiter`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactMessageInput"
+      responses:
+        "200":
+          description: Handed to the mail provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContactMessageResult"
+        "400":
+          description: A field is missing, too long, or the email is not an address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "429":
+          description: Too many messages from this address recently.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "503":
+          description: The message could not be sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Your message could not be sent. Please email or call us instead.
 
   /public/rooms/{id}/availability:
     parameters:
@@ -12070,7 +12116,8 @@ paths:
         creates a second booking.
 
 
-        - `BOOKED`, reference not seen before: creates a `CONFIRMED` booking (channel mapped from
+        - `BOOKED` or `MODIFIED`, reference not seen before (a guest can change a reservation
+          before the first import sees it): creates a `CONFIRMED` booking (channel mapped from
           `channel`, see `SiteMinderReservationInput.channel`) through the same availability
           check as every other booking. `totalPrice` is SiteMinder's agreed total and becomes the
           booking's price, frozen per night (spread evenly, any rounding remainder on the last
@@ -12093,8 +12140,8 @@ paths:
         - `CANCELLED`, reference seen before: cancels the booking through the same path as a
           staff cancellation (`PATCH /bookings/{id}/status`), with the same effects - the room is
           released, and a `PAID` booking's settlement is reversed in the ledger.
-        - `MODIFIED` or `CANCELLED` for a reference never imported: nothing is created; the result
-          is `SKIPPED` with a message, and the server logs a warning.
+        - `CANCELLED` for a reference never imported: nothing is created; the result is `SKIPPED`
+          with a message, and the server logs a warning.
 
 
         An import whose SiteMinder timestamp (the latest of `bookedAt`/`modifiedAt`/`cancelledAt`)
@@ -14647,6 +14694,34 @@ components:
             without charging the unused nights (folio payments, POS charges and `PAID` applied
             the same way). Charging them keeps the room total, so that choice's balance is
             `outstandingBalance`. Equals `outstandingBalance` unless `shortenable`.
+        openOrders:
+          type: array
+          description: >
+            Orders of this booking (room service) that are not closed yet, so they are in none of the
+            balances above. Once the guest is checked out they can no longer be charged to the room.
+            A warning, never a block. Empty when there are none.
+          items:
+            $ref: "#/components/schemas/OpenBookingOrder"
+
+    OpenBookingOrder:
+      type: object
+      description: An `OPEN` or `SENT` POS order that belongs to a booking (`Order.bookingId`) and has not been paid.
+      required: [id, number, total, bookingId, guestName]
+      properties:
+        id:
+          type: string
+        number:
+          type: integer
+          format: int64
+          description: '`Order.number`.'
+        total:
+          type: string
+          description: Decimal(10,2) as a string - `Order.total` now.
+        bookingId:
+          type: string
+        guestName:
+          type: string
+          x-sensitive: true
 
     CheckOutResult:
       type: object
@@ -17068,11 +17143,15 @@ components:
 
     BookingStatusInput:
       type: object
-      description: Body of `bookingStatusSchema`.
-      required: [status]
+      description: >
+        Body of `PATCH /bookings/{id}`. Every field is optional and an omitted one is left as it is.
+        A form sends only what was changed in it: one opened before a payment and saved after it
+        must not carry the old status back.
       properties:
         status:
-          $ref: "#/components/schemas/BookingStatus"
+          allOf:
+            - $ref: "#/components/schemas/BookingStatus"
+          description: Optional. Omitted leaves the status as it is.
         paymentNote:
           type: string
           maxLength: 500
@@ -18318,6 +18397,16 @@ components:
       properties:
         token:
           type: string
+        password:
+          type: string
+          minLength: 8
+          maxLength: 200
+          x-sensitive: true
+          description: >
+            The password of the account from now on, chosen by whoever opened the emailed link. It
+            replaces the one typed at registration, because anybody can register somebody else's
+            address: only the link proves who owns the mailbox. The site always sends it. Omitted
+            keeps the registration password.
 
     GuestAccountResendVerificationInput:
       type: object
@@ -19348,6 +19437,38 @@ components:
           nullable: true
           maxLength: 500
 
+    ContactMessageInput:
+      type: object
+      description: Body of `POST /public/contact`.
+      required: [name, email, message]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          x-trim: true
+          x-sensitive: true
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          x-sensitive: true
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          x-trim: true
+          x-sensitive: true
+
+    ContactMessageResult:
+      type: object
+      description: Response of `POST /public/contact`.
+      required: [sent]
+      properties:
+        sent:
+          type: boolean
+          description: Always true - a message that could not be sent is a 503.
+
     CloseOrderInput:
       type: object
       description: >
@@ -19374,6 +19495,14 @@ components:
             close dialog. Never what is charged - the payment is still exactly `Order.total`. The
             server rejects it (400) when it's less than the total, or sent with any other method,
             and records it with the change due in the audit entry.
+        expectedTotal:
+          type: string
+          pattern: '^\d{1,8}(\.\d+)?$'
+          description: >
+            Optional: the `Order.total` the cashier was looking at when they confirmed. Never what is
+            charged. When the order's total is something else by now (a waiter added or voided a
+            line meanwhile) nothing is charged and the answer is a 409 naming both sums, so the
+            guest is never charged an amount nobody saw. Omitted = no check.
 
     GuestOrderItem:
       type: object
@@ -22427,6 +22556,14 @@ components:
             Each row carries `balanceDue`.
           items:
             $ref: "#/components/schemas/NightAuditBooking"
+        unpaidOrders:
+          type: array
+          description: >
+            Orders of a booking (room service) still open although the guest is no longer checked in:
+            they are on no folio and can't be charged to the room any more, so somebody has to
+            collect or cancel them. As of now, whatever the reviewed date. Oldest first.
+          items:
+            $ref: "#/components/schemas/OpenBookingOrder"
         snapshot:
           $ref: "#/components/schemas/OccupancyReportRow"
         closure:

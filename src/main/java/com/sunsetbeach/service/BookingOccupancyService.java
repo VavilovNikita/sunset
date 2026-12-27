@@ -86,6 +86,7 @@ public class BookingOccupancyService {
     private final OverstayChargeService overstayChargeService;
     private final OverstayRule overstayRule;
     private final BookingFolioCalculator folioCalculator;
+    private final OpenBookingOrders openBookingOrders;
     private final TransactionTemplate checkOutTransaction;
     private final Clock clock;
 
@@ -103,12 +104,14 @@ public class BookingOccupancyService {
             OverstayChargeService overstayChargeService,
             OverstayRule overstayRule,
             BookingFolioCalculator folioCalculator,
+            OpenBookingOrders openBookingOrders,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.gymReservations = gymReservations;
         this.overstayChargeService = overstayChargeService;
         this.overstayRule = overstayRule;
         this.folioCalculator = folioCalculator;
+        this.openBookingOrders = openBookingOrders;
         this.bookingWriter = bookingWriter;
         this.checkOutTransaction = new TransactionTemplate(transactionManager);
         this.bookingRepository = bookingRepository;
@@ -291,7 +294,10 @@ public class BookingOccupancyService {
                         + (gymCancelled > 0 ? "; " + gymCancelled + " gym reservation(s) cancelled" : "")
                         + (outstanding.signum() > 0
                                 ? "; checkout confirmed with " + PriceFormat.baht(outstanding) + " unpaid"
-                                : ""));
+                                : "")
+                        + openBookingOrders.of(saved).stream()
+                                .map(o -> "; order #" + o.getNumber() + " (" + PriceFormat.baht(new BigDecimal(o.getTotal())) + ") left open")
+                                .collect(java.util.stream.Collectors.joining()));
 
         return new CheckOutResult(toDto(saved), PriceFormat.asDecimalString(outstanding));
     }
@@ -303,6 +309,13 @@ public class BookingOccupancyService {
      */
     @Transactional
     public CheckOutPreview previewCheckOut(String bookingId) {
+        CheckOutPreview preview = previewAmounts(bookingId);
+        // In no balance above, and not chargeable to the room once the guest is out: said before the press.
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        return preview.openOrders(openBookingOrders.of(booking));
+    }
+
+    private CheckOutPreview previewAmounts(String bookingId) {
         // As the folio does: nights the sweep has not charged yet are what the check-out is about to charge.
         overstayChargeService.reconcile(bookingId);
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));

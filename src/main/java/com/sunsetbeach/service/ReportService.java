@@ -704,7 +704,7 @@ public class ReportService {
      */
     @Transactional(readOnly = true)
     public ForecastReport forecast(String from, String to) {
-        ReportDateRange range = ReportDateRange.parse(from, to);
+        ReportDateRange range = ReportDateRange.parse(from, to).requireAtMostAYear();
         Map<String, String> roomOfUnit = activeUnitsByRoom();
         Map<String, Long> unitsByRoom = roomOfUnit.values().stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
         Map<String, String> roomNames = roomRepository.findAll().stream().collect(Collectors.toMap(RoomEntity::getId, RoomEntity::getName));

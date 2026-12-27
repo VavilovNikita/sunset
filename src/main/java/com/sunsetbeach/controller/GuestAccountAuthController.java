@@ -66,7 +66,7 @@ public class GuestAccountAuthController {
     public GuestAccountAuthResponse verify(@Valid @RequestBody GuestAccountVerifyInput input, HttpServletRequest httpRequest) {
         String ip = ClientIpResolver.resolve(httpRequest);
         authRateLimiter.checkAllowedAndRecordForToken(ip);
-        GuestAccountEntity account = guestAccountService.verify(input.getToken());
+        GuestAccountEntity account = guestAccountService.verify(input.getToken(), input.getPassword());
         return issueResponse(account);
     }
 

@@ -194,7 +194,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
     }
 
     private void cancel(Booking b) {
-        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
     }
 
     // --- 1. Who can be booked -----------------------------------------------------------------------
@@ -351,7 +351,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
     void cancellingTheBooking_cancelsAnAppointmentThatHasNoOrder() {
         SpaAppointment appointment = book("10:00");
 
-        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         assertThat(reload(appointment).getStatus()).isEqualTo(SpaAppointmentStatus.CANCELLED);
         assertThat(result.getWarning()).isNull();
@@ -365,7 +365,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         SpaAppointment unpaid = book("12:00");
         OrderEntity openOrder = orderFor(unpaid, new OrderItemInput(facial.getId(), 1));
 
-        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         // The paid one: appointment still booked, order and its lines exactly as they were.
         assertThat(reload(paid).getStatus()).isEqualTo(SpaAppointmentStatus.BOOKED);
@@ -389,7 +389,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         OrderEntity order = orderFor(done, new OrderItemInput(massage.getId(), 1));
         spaAppointmentService.updateStatus(done.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
 
-        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         assertThat(reload(done).getStatus()).isEqualTo(SpaAppointmentStatus.COMPLETED);
         assertThat(orderItemRepository.findByOrderId(order.getId())).hasSize(1);
@@ -572,7 +572,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         orderService.addItems(topUp.getId(), List.of(new OrderItemInput(facial.getId(), 1)));
         markPaid(orderRepository.findById(topUp.getId()).orElseThrow());
 
-        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         assertThat(reload(appointment).getStatus()).isEqualTo(SpaAppointmentStatus.BOOKED);
         assertThat(result.getWarning()).contains("already paid");

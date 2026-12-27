@@ -162,7 +162,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
 
     /** Marks the room paid the way the desk does now: the payment travels with the status change. */
     private void markPaid(Booking b) {
-        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+        bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)
                 .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, b.getTotalPrice())));
         assertThat(status(b)).isEqualTo(BookingStatus.PAID);
     }
@@ -208,6 +208,25 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
     /** Room revenue as the books hold it: revenue and VAT payable are both credits for the gross collected. */
     private BigDecimal revenueGross(Map<String, BigDecimal> ledger) {
         return net(ledger, "4000").add(net(ledger, "2100")).negate();
+    }
+
+    // --- A form that did not touch the status -------------------------------------------------
+
+    /** The booking form opened before the payment and saved after it: only what was changed is sent, so the room stays paid. */
+    @Test
+    void anUpdateWithoutAStatus_leavesAPaidBookingPaid_andItsRevenueInTheBooks() {
+        RoomEntity room = room("1000.00");
+        Booking b = booking(room, unit(room, 0), TODAY, 2);
+        markPaid(b);
+        BigDecimal revenue = revenueGross(ledger(b));
+
+        BookingStatusInput notesOnly = new BookingStatusInput();
+        notesOnly.setNotes(org.openapitools.jackson.nullable.JsonNullable.of("Late arrival"));
+        Booking saved = bookingService.updateStatus(b.getId(), notesOnly);
+
+        assertThat(saved.getStatus()).isEqualTo(BookingStatus.PAID);
+        assertThat(saved.getNotes().get()).isEqualTo("Late arrival");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo(revenue).isPositive();
     }
 
     // --- Relocation ---------------------------------------------------------------------------
@@ -482,7 +501,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         RoomEntity standard = room("1000.00");
         Booking b = booking(suite, unit(suite, 0), TODAY.plusDays(5), 3); // 9 000
         bookingService.relocate(b.getId(), move(TODAY.plusDays(6), standard, unit(standard, 0), RelocationRateMode.NEW_RATE), false, false);
-        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+        bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)
                 .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "5000.00"))); // 3 000 + 2 x 1 000
 
         bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
@@ -499,7 +518,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         RoomEntity suite = room("3000.00");
         Booking b = booking(standard, unit(standard, 0), TODAY.plusDays(5), 3); // 3 000
         bookingService.relocate(b.getId(), move(TODAY.plusDays(6), suite, unit(suite, 0), RelocationRateMode.NEW_RATE), false, false);
-        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+        bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)
                 .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"))); // 1 000 + 2 x 3 000
 
         bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
@@ -564,7 +583,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         Booking b = booking(standard, unit(standard, 0), TODAY, 3);
         occupancyService.markNoShow(b.getId());
 
-        assertThatThrownBy(() -> bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)))
+        assertThatThrownBy(() -> bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)))
                 .isInstanceOf(ConflictException.class).hasMessageStartingWith("This guest has not arrived, so nothing is owed for the room");
         assertThat(ledger(b)).isEmpty();
 

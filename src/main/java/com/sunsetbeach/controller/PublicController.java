@@ -5,10 +5,15 @@ import com.sunsetbeach.model.BookingScheduleQuote;
 import com.sunsetbeach.model.PricingResponse;
 import com.sunsetbeach.model.PublicAvailabilityResponse;
 import com.sunsetbeach.model.Room;
+import com.sunsetbeach.error.ServiceUnavailableException;
+import com.sunsetbeach.model.ContactMessageInput;
+import com.sunsetbeach.model.ContactMessageResult;
 import com.sunsetbeach.security.ClientIpResolver;
+import com.sunsetbeach.security.ContactRateLimiter;
 import com.sunsetbeach.security.PublicQuoteRateLimiter;
 import com.sunsetbeach.service.AvailabilityService;
 import com.sunsetbeach.service.BookingService;
+import com.sunsetbeach.service.EmailService;
 import com.sunsetbeach.service.PricingService;
 import com.sunsetbeach.service.RoomImageService;
 import com.sunsetbeach.service.RoomService;
@@ -31,6 +36,8 @@ public class PublicController implements PublicApi {
     private final RoomImageService roomImageService;
     private final BookingService bookingService;
     private final PublicQuoteRateLimiter quoteRateLimiter;
+    private final EmailService emailService;
+    private final ContactRateLimiter contactRateLimiter;
     private final HttpServletRequest request;
 
     public PublicController(
@@ -40,6 +47,8 @@ public class PublicController implements PublicApi {
             RoomImageService roomImageService,
             BookingService bookingService,
             PublicQuoteRateLimiter quoteRateLimiter,
+            EmailService emailService,
+            ContactRateLimiter contactRateLimiter,
             HttpServletRequest request) {
         this.roomService = roomService;
         this.pricingService = pricingService;
@@ -47,6 +56,8 @@ public class PublicController implements PublicApi {
         this.roomImageService = roomImageService;
         this.bookingService = bookingService;
         this.quoteRateLimiter = quoteRateLimiter;
+        this.emailService = emailService;
+        this.contactRateLimiter = contactRateLimiter;
         this.request = request;
     }
 
@@ -74,6 +85,15 @@ public class PublicController implements PublicApi {
     public ResponseEntity<BookingScheduleQuote> getPublicRoomQuote(String id, String checkIn, String checkOut) {
         quoteRateLimiter.checkAllowedAndRecord(ClientIpResolver.resolve(request));
         return ResponseEntity.ok(bookingService.quotePublicBooking(id, checkIn, checkOut));
+    }
+
+    @Override
+    public ResponseEntity<ContactMessageResult> sendContactMessage(ContactMessageInput input) {
+        contactRateLimiter.checkAllowedAndRecord(ClientIpResolver.resolve(request));
+        if (!emailService.sendContactMessage(input.getName(), input.getEmail(), input.getMessage())) {
+            throw new ServiceUnavailableException("Your message could not be sent. Please email or call us instead.");
+        }
+        return ResponseEntity.ok(new ContactMessageResult(true));
     }
 
     @Override
