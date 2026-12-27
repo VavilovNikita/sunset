@@ -24,14 +24,16 @@ public class OrderMapper {
     /**
      * Everything an {@link Order} carries besides the order row and its lines. {@code payment} is
      * the order's one {@code Payment} or {@code null} (it decides {@code paymentMethod} and, for a
-     * {@code PAID} order, {@code closedAt}); {@code emailsByUserId} resolves {@code voidedByEmail}.
+     * {@code PAID} order, {@code closedAt}); {@code emailsByUserId} resolves {@code voidedByEmail};
+     * {@code roomLabel} is {@code OrderRooms}' answer, null for an order at a table.
      */
     public record Extras(
             String openedByEmail,
             PaymentEntity payment,
             List<OrderItemVoidEntity> voids,
             Map<String, String> emailsByUserId,
-            String spaAppointmentId) {}
+            String spaAppointmentId,
+            String roomLabel) {}
 
     public Order toDto(OrderEntity entity, List<OrderItemEntity> items, Extras extras) {
         PaymentEntity payment = extras.payment();
@@ -53,7 +55,8 @@ public class OrderMapper {
                 TimestampFormat.toUtc(entity.getCreatedAt()),
                 TimestampFormat.toUtc(entity.getUpdatedAt()),
                 payment != null ? payment.getMethod() : null,
-                entity.getGuestAccessToken());
+                entity.getGuestAccessToken())
+                .roomLabel(extras.roomLabel());
     }
 
     /** See {@code Order.closedAt}: the payment's time for PAID, the cancellation (last update) for CANCELLED. */

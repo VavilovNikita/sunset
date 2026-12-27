@@ -35,6 +35,7 @@ import com.sunsetbeach.model.OrderStatus;
 import com.sunsetbeach.model.OrderUpdateInput;
 import com.sunsetbeach.model.PaymentMethod;
 import com.sunsetbeach.model.PrintAttemptResult;
+import com.sunsetbeach.model.PrinterDepartment;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.ShiftStatus;
 import com.sunsetbeach.model.SpaAppointmentStatus;
@@ -58,8 +59,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -105,6 +109,7 @@ public class OrderService {
     private final OrderMapper orderMapper;
     private final GuestOrderMapper guestOrderMapper;
     private final OrderPrintingService orderPrintingService;
+    private final OrderRooms orderRooms;
     private final GuestRequestService guestRequests;
     private final AuditLogService auditLogService;
     private final LedgerService ledgerService;
@@ -128,6 +133,7 @@ public class OrderService {
             OrderMapper orderMapper,
             GuestOrderMapper guestOrderMapper,
             OrderPrintingService orderPrintingService,
+            OrderRooms orderRooms,
             AuditLogService auditLogService,
             LedgerService ledgerService,
             @Value("${app.spa.order-link-grace-minutes}") long spaOrderLinkGraceMinutes,
@@ -153,6 +159,7 @@ public class OrderService {
         this.orderMapper = orderMapper;
         this.guestOrderMapper = guestOrderMapper;
         this.orderPrintingService = orderPrintingService;
+        this.orderRooms = orderRooms;
         this.auditLogService = auditLogService;
         this.ledgerService = ledgerService;
     }
@@ -421,11 +428,12 @@ public class OrderService {
 
         OrderEntity saved = orderRepository.saveAndFlush(order);
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
+        String printWarning = null;
         if (transitionedToSent) {
-            dispatchUnsentTickets(saved);
+            printWarning = dispatchUnsentTickets(saved);
             items = orderItemRepository.findByOrderId(id);
         }
-        return toDto(saved, items);
+        return toDto(saved, items).printWarning(printWarning);
     }
 
     @Transactional
@@ -484,12 +492,13 @@ public class OrderService {
         // The order was already dispatched at least once - there's no "send" button left for
         // staff to press for this round, so the ticket for whatever just became unsent goes out
         // now, not never. See openapi.yaml's addOrderItems description.
+        String printWarning = null;
         if (saved.getStatus() == OrderStatus.SENT) {
-            dispatchUnsentTickets(saved);
+            printWarning = dispatchUnsentTickets(saved);
             items = orderItemRepository.findByOrderId(id);
         }
 
-        return toDto(saved, items);
+        return toDto(saved, items).printWarning(printWarning);
     }
 
     @Transactional
@@ -569,7 +578,8 @@ public class OrderService {
         order.setTotal(OrderInputRules.sumTotal(items));
         OrderEntity saved = orderRepository.saveAndFlush(order);
 
-        String itemName = printVoidTicket(saved, voided);
+        String itemName = menuItemName(voided.getMenuItemId());
+        String printWarning = printVoidTickets(saved, List.of(voided));
         auditLogService.record(
                 AuditAction.ORDER_ITEM_VOIDED,
                 AuditEntityType.ORDER,
@@ -577,7 +587,7 @@ public class OrderService {
                 "Voided " + quantity + "x " + itemName + " ("
                         + voided.getUnitPrice().multiply(BigDecimal.valueOf(quantity)) + ") from order #" + saved.getNumber()
                         + " after it was sent. Reason: " + reason);
-        return toDto(saved, items);
+        return toDto(saved, items).printWarning(printWarning);
     }
 
     /** Writes the {@link OrderItemVoidEntity} for {@code quantity} units of a sent line; the caller takes them off the line. */
@@ -594,11 +604,23 @@ public class OrderService {
         return orderItemVoidRepository.save(voided);
     }
 
-    /** Sends the VOID ticket to the line's station (best effort, like every print) and returns the item's name. */
-    private String printVoidTicket(OrderEntity order, OrderItemVoidEntity voided) {
-        MenuItemEntity menuItem = menuItemRepository.findById(voided.getMenuItemId()).orElse(null);
-        orderPrintingService.printVoidTicket(order, voided, menuItem);
-        return menuItem != null ? menuItem.getName() : voided.getMenuItemId();
+    /** Sends a VOID ticket per line to its station (best effort, like every print); the {@link #printWarning}, if a station has no printer. */
+    private String printVoidTickets(OrderEntity order, List<OrderItemVoidEntity> voids) {
+        Set<PrinterDepartment> withoutPrinter = EnumSet.noneOf(PrinterDepartment.class);
+        for (OrderItemVoidEntity voided : voids) {
+            MenuItemEntity menuItem = menuItemRepository.findById(voided.getMenuItemId()).orElse(null);
+            orderPrintingService.printVoidTicket(order, voided, menuItem).ifPresent(withoutPrinter::add);
+        }
+        return printWarning(withoutPrinter);
+    }
+
+    /** What the screen says when a station got no paper because it has no active printer; null when every station did. */
+    private static String printWarning(Set<PrinterDepartment> withoutPrinter) {
+        if (withoutPrinter.isEmpty()) {
+            return null;
+        }
+        String stations = withoutPrinter.stream().map(d -> d.getValue().toLowerCase(Locale.ROOT)).sorted(Comparator.reverseOrder()).collect(Collectors.joining(" or "));
+        return "No active " + stations + " printer, so no ticket was printed there. Tell the " + stations.replace(" or ", " and ") + " in person.";
     }
 
     @Transactional
@@ -669,7 +691,7 @@ public class OrderService {
         // Paying is the last moment anything can reach the kitchen/bar: a line nobody pressed
         // "Send" for would otherwise be charged and never made. Same helper as the Send button,
         // so only still-unsent lines go out and lines already on paper are never repeated.
-        dispatchUnsentTickets(order);
+        String printWarning = dispatchUnsentTickets(order);
 
         order.setStatus(OrderStatus.PAID);
         OrderEntity saved = orderRepository.saveAndFlush(order);
@@ -705,7 +727,7 @@ public class OrderService {
                     "Room charge of " + PriceFormat.baht(saved.getTotal()) + " posted to " + booking.getGuestName() + "'s folio from order #" + saved.getNumber());
         }
 
-        return toDto(saved, items);
+        return toDto(saved, items).printWarning(printWarning);
     }
 
     @Transactional
@@ -773,14 +795,14 @@ public class OrderService {
         }
         order.setStatus(OrderStatus.CANCELLED);
         OrderEntity saved = orderRepository.saveAndFlush(order);
-        voids.forEach(v -> printVoidTicket(saved, v));
+        String printWarning = printVoidTickets(saved, voids);
         auditLogService.record(
                 AuditAction.ORDER_CANCELLED,
                 AuditEntityType.ORDER,
                 saved.getId(),
                 "Order cancelled (total was " + PriceFormat.baht(totalBefore) + ")"
                         + (wasSent ? " after it was sent; voided " + String.join(", ", voidedLines) + ". Reason: " + reason : ""));
-        return toDto(saved, orderItemRepository.findByOrderId(id));
+        return toDto(saved, orderItemRepository.findByOrderId(id)).printWarning(printWarning);
     }
 
     private String menuItemName(String menuItemId) {
@@ -861,20 +883,22 @@ public class OrderService {
      * itself reached the printer - same fail-open contract as everywhere else in
      * {@link OrderPrintingService}. Called both by the original {@code OPEN -> SENT} transition
      * and by {@link #addItems} when items are added to an order that's already {@code SENT}, so a
-     * re-order ticket only ever carries the delta, never a repeat of lines already printed.
+     * re-order ticket only ever carries the delta, never a repeat of lines already printed. Returns the
+     * {@link #printWarning} for the response.
      */
-    private void dispatchUnsentTickets(OrderEntity order) {
+    private String dispatchUnsentTickets(OrderEntity order) {
         List<OrderItemEntity> unsent =
                 orderItemRepository.findByOrderId(order.getId()).stream().filter(i -> i.getSentAt() == null).toList();
         if (unsent.isEmpty()) {
-            return;
+            return null;
         }
-        orderPrintingService.printTickets(order, unsent);
+        Set<PrinterDepartment> withoutPrinter = orderPrintingService.printTickets(order, unsent);
         LocalDateTime now = TimestampFormat.nowUtc(clock);
         for (OrderItemEntity item : unsent) {
             item.setSentAt(now);
         }
         orderItemRepository.saveAll(unsent);
+        return printWarning(withoutPrinter);
     }
 
     /**
@@ -989,6 +1013,7 @@ public class OrderService {
         Map<String, List<OrderItemVoidEntity>> voidsByOrderId = IdBatches.load(orderIds, orderItemVoidRepository::findByOrderIdInOrderByVoidedAtAsc).stream()
                 .collect(Collectors.groupingBy(OrderItemVoidEntity::getOrderId));
         Map<String, String> spaAppointmentIdByOrderId = spaAppointmentIdsByOrderId(orderIds);
+        Map<String, String> roomLabelByOrderId = orderRooms.labelsByOrderId(orders);
         // Room-service orders (Order.openedByUserId == null - see that field's own openapi.yaml
         // description) are filtered out in emailsFor: JpaRepository#findAllById rejects a null id
         // in the list outright, and there's no row to look up for one anyway.
@@ -1006,7 +1031,8 @@ public class OrderService {
                                 paymentByOrderId.get(o.getId()),
                                 voidsByOrderId.getOrDefault(o.getId(), List.of()),
                                 emailsById,
-                                spaAppointmentIdByOrderId.get(o.getId()))))
+                                spaAppointmentIdByOrderId.get(o.getId()),
+                                roomLabelByOrderId.get(o.getId()))))
                 .toList();
     }
 
@@ -1022,7 +1048,8 @@ public class OrderService {
                         payment,
                         voids,
                         emailsFor(voids.stream().map(OrderItemVoidEntity::getVoidedByUserId)),
-                        spaAppointmentIdsByOrderId(List.of(order.getId())).get(order.getId())));
+                        spaAppointmentIdsByOrderId(List.of(order.getId())).get(order.getId()),
+                        orderRooms.labelOf(order).orElse(null)));
     }
 
     private Map<String, String> emailsFor(Stream<String> userIds) {

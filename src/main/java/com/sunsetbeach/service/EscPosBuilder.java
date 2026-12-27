@@ -61,8 +61,16 @@ public final class EscPosBuilder {
     }
 
     public EscPosBuilder text(String s) {
-        out.writeBytes(asciiPunctuation(s).getBytes(charset));
+        out.writeBytes(withoutControls(asciiPunctuation(s)).getBytes(charset));
         return this;
+    }
+
+    /**
+     * A note typed by a guest or staff is words, never printer commands: an ESC or GS byte in it would be carried out
+     * (cut the paper, open the cash drawer). Line breaks and tabs become a space, the other control characters go.
+     */
+    static String withoutControls(String s) {
+        return s.replaceAll("[\\t\\n\\r]", " ").replaceAll("\\p{Cntrl}|[\\x{80}-\\x{9F}]", "");
     }
 
     /**

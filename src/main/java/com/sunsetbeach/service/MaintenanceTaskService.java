@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
@@ -304,7 +305,17 @@ public class MaintenanceTaskService {
         Map<String, String> emailsByUserId =
                 userRepository.findAllById(userIds).stream().collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
 
-        return entities.stream().map(e -> toDto(e, unitsById, roomNamesById, emailsByUserId)).toList();
+        List<String> blockIds = entities.stream().map(MaintenanceTaskEntity::getBlockId).filter(Objects::nonNull).distinct().toList();
+        Map<String, RoomUnitBlockEntity> blocksById =
+                roomUnitBlockRepository.findAllById(blockIds).stream().collect(Collectors.toMap(RoomUnitBlockEntity::getId, b -> b));
+
+        return entities.stream()
+                .map(e -> {
+                    RoomUnitBlockEntity block = e.getBlockId() != null ? blocksById.get(e.getBlockId()) : null;
+                    MaintenanceTask dto = toDto(e, unitsById, roomNamesById, emailsByUserId);
+                    return block == null ? dto : dto.blockFromDate(block.getFromDate().toString()).blockToDate(block.getToDate().toString());
+                })
+                .toList();
     }
 
     private MaintenanceTask toDto(

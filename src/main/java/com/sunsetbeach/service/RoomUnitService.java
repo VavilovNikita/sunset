@@ -399,11 +399,11 @@ public class RoomUnitService {
                 .findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanEqualAndCheckOutGreaterThan(
                         roomUnitId, BookingStatus.CANCELLED, toDate, fromDate);
         List<RoomUnitBlockAffectedBooking> affected = new ArrayList<>(toAffectedBookings(overlapping));
-        // A guest who has not left this room because their new one is not picked: no segment says they are in it.
+        // A guest still in the room past check-out, or because their new one is not picked: no segment says they are in it.
         LocalDate today = LocalDate.now(clock);
         if (!fromDate.isAfter(today) && !toDate.isBefore(today)) {
             overstayRule.inHouseByRoomUnit().getOrDefault(roomUnitId, List.of()).stream()
-                    .filter(OverstayRule.InHouseGuest::awaitingRoom)
+                    .filter(g -> g.awaitingRoom() || g.overdue())
                     .map(OverstayRule.InHouseGuest::booking)
                     .filter(b -> affected.stream().noneMatch(a -> a.getBookingId().equals(b.getId())))
                     .forEach(b -> affected.add(new RoomUnitBlockAffectedBooking(

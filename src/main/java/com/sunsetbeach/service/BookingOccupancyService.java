@@ -46,6 +46,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,6 +91,8 @@ public class BookingOccupancyService {
     private final OpenBookingOrders openBookingOrders;
     private final TransactionTemplate checkOutTransaction;
     private final Clock clock;
+    /** One check-out of a booking at a time (by booking id, striped): see {@link #checkOut}. One server, so a lock in memory is enough. */
+    private final ReentrantLock[] checkOutLocks = Stream.generate(ReentrantLock::new).limit(64).toArray(ReentrantLock[]::new);
 
     public BookingOccupancyService(
             BookingRepository bookingRepository,
@@ -204,9 +208,21 @@ public class BookingOccupancyService {
      * chargeUnusedNights} the released nights' agreed price (the drop in {@code totalPrice}) is
      * kept as {@code earlyDepartureFee}. Not one transaction: the schedule change runs
      * SERIALIZABLE in {@link BookingWriter}, which can't join an outer transaction, so the
-     * preconditions are checked before it and the checkout itself follows in its own.
+     * preconditions are checked before it and the checkout itself follows in its own. A second press meanwhile
+     * waits and is told the guest has left: running beside the first, it found the stay already shortened, checked
+     * the guest out with no unused nights to charge, and the first one's early-departure fee was lost.
      */
     public CheckOutResult checkOut(String bookingId, CheckOutInput input) {
+        ReentrantLock lock = checkOutLocks[Math.floorMod(bookingId.hashCode(), checkOutLocks.length)];
+        lock.lock();
+        try {
+            return checkOutAlone(bookingId, input);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private CheckOutResult checkOutAlone(String bookingId, CheckOutInput input) {
         boolean shorten = input != null && Boolean.TRUE.equals(input.getShortenStay());
         boolean chargeUnused = input != null && Boolean.TRUE.equals(input.getChargeUnusedNights());
         BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));

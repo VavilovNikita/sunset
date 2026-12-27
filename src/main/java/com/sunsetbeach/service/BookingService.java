@@ -450,6 +450,11 @@ public class BookingService {
 
     @Transactional
     public Booking updateStatus(String id, BookingStatusInput input) {
+        return updateStatus(id, input, false);
+    }
+
+    /** {@code roomCoveredByPayments}: {@link #recordFolioPayment} has just seen the payments cover the room, so nothing is asked for it again. */
+    private Booking updateStatus(String id, BookingStatusInput input, boolean roomCoveredByPayments) {
         // Row-locked: two concurrent "mark PAID" requests must not both see the old status and
         // both post a room settlement to the ledger below.
         BookingEntity booking = bookingRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Booking not found"));
@@ -462,7 +467,7 @@ public class BookingService {
         BookingStatusRules.requireNotReinstated(booking, newStatus);
         // PAID never writes money off on its own: what is still owed has to arrive with the request
         // as a payment, recorded here in the same transaction as the status change (see settleForPaid).
-        if (newStatus == BookingStatus.PAID && oldStatus != BookingStatus.PAID) {
+        if (newStatus == BookingStatus.PAID && oldStatus != BookingStatus.PAID && !roomCoveredByPayments) {
             settleForPaid(booking, input.getPayment());
         }
         booking.setStatus(newStatus);
@@ -1298,7 +1303,13 @@ public class BookingService {
      * no staff member behind it (SiteMinder).
      */
     private BookingEntity paidIfPaymentsNowCoverTheRoom(BookingEntity written, String why) {
-        if (!isStaffCaller() || !(written.getStatus() == BookingStatus.NEW || written.getStatus() == BookingStatus.CONFIRMED)) {
+        if (!isStaffCaller()) {
+            return written;
+        }
+        if (written.getStatus() == BookingStatus.PAID) {
+            return settledWhileThePriceChanged(written, why);
+        }
+        if (!(written.getStatus() == BookingStatus.NEW || written.getStatus() == BookingStatus.CONFIRMED)) {
             return written;
         }
         new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
@@ -1320,6 +1331,19 @@ public class BookingService {
                             + (folio.creditBalance().signum() > 0 ? "; the guest has a credit of " + PriceFormat.baht(folio.creditBalance()) : ""));
         });
         return bookingRepository.findById(written.getId()).orElse(written);
+    }
+
+    /**
+     * Not {@code PAID} when the price change began, {@code PAID} now: a payment came in between and settled the room at the
+     * price it still had. The books say which price that was, and a different one is reopened like any paid room's -
+     * otherwise the growth would read as settled outside, which nobody did.
+     */
+    private BookingEntity settledWhileThePriceChanged(BookingEntity written, String why) {
+        BigDecimal settled = ledgerService.settledRoom(written.getId());
+        if (settled.signum() == 0 || settled.compareTo(written.roomAmount()) == 0) {
+            return written;
+        }
+        return reopenPaidIfPriceChanged(written, new PaidSnapshot(settled, BigDecimal.ZERO), why);
     }
 
     /**
@@ -1702,7 +1726,8 @@ public class BookingService {
 
         FolioBreakdown after = computeFolioBreakdown(bookingId);
         if ((booking.getStatus() == BookingStatus.NEW || booking.getStatus() == BookingStatus.CONFIRMED) && after.roomCoveredByPayments()) {
-            updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.PAID));
+            // Covered by payments is all PAID says; an overstay or a later bar bill still owed must not refuse this payment.
+            updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.PAID), true);
         }
 
         return toFolioPaymentDto(saved);

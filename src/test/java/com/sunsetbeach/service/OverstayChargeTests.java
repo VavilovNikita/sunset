@@ -1,5 +1,14 @@
 package com.sunsetbeach.service;
 
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.junit.jupiter.api.AfterEach;
+import com.sunsetbeach.security.StaffPrincipal;
+import com.sunsetbeach.entity.UserEntity;
+import com.sunsetbeach.model.Role;
+import com.sunsetbeach.model.BookingStatus;
+import com.sunsetbeach.model.FolioPaymentMethod;
+import com.sunsetbeach.model.FolioPaymentInput;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sunsetbeach.AbstractIntegrationTest;
@@ -80,6 +89,8 @@ class OverstayChargeTests extends AbstractIntegrationTest {
     @Autowired private JournalEntryRepository entryRepository;
     @Autowired private com.sunsetbeach.repository.GuestRepository guestRepository;
     @Autowired private EntityManager entityManager;
+    @Autowired private com.sunsetbeach.repository.UserRepository userRepository;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private RoomEntity room;
     private RoomUnitEntity unit;
@@ -340,5 +351,53 @@ class OverstayChargeTests extends AbstractIntegrationTest {
                 .map(r -> new BigDecimal(r.getBalance()))
                 .findFirst()
                 .orElse(BigDecimal.ZERO);
+    }
+
+    /** The payment form offered "pay the room" and refused it: the room was covered, and the nights past check-out were still owed. */
+    @Test
+    void payingTheRoomOnly_isTaken_marksTheRoomPaid_andTheOverstayStaysOwed() {
+        signIn();
+        BookingEntity booking = checkedInStay("2033-03-15", "2033-03-18");
+
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "3000"));
+
+        BookingFolio folio = bookingService.getFolio(booking.getId());
+        assertThat(bookingRepository.findById(booking.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PAID);
+        assertThat(folio.getPaidTotal()).isEqualTo("3000.00");
+        assertThat(folio.getSettledOutside()).isEqualTo("0.00");
+        assertThat(folio.getBalanceDue()).isEqualTo("4500.00");
+    }
+
+    /** An accountant reversed the night in the ledger; extending the stay over it used to fail on the second reversal. */
+    @Test
+    void aNightReversedByHand_isNotReversedAgain_whenItStopsBeingOverstay() {
+        signIn();
+        BookingEntity booking = checkedInStay("2033-03-15", "2033-03-18");
+        chargeService.reconcile(booking.getId());
+        String entryId = activeCharges(booking).get(0).getEntryId();
+        String byHand = ledgerService.reverse(entryId, new com.sunsetbeach.model.JournalEntryReverseInput().description("posted by mistake")).getId();
+        entityManager.flush();
+
+        bookingService.updateSchedule(booking.getId(), new BookingScheduleInput("2033-03-15", "2033-03-21").roomUnitId(unit.getId()));
+
+        assertThat(activeCharges(booking)).isEmpty();
+        assertThat(entryRepository.findByReversesEntryIdIn(List.of(entryId))).extracting(e -> e.getId()).containsExactly(byHand);
+    }
+
+    private void signIn() {
+        UserEntity user = new UserEntity();
+        user.setEmail("overstay-" + UUID.randomUUID() + "@example.com");
+        user.setName("Overstay Desk");
+        user.setPasswordHash("irrelevant-for-this-test");
+        user.setRole(Role.MANAGER);
+        String id = userRepository.saveAndFlush(user).getId();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new StaffPrincipal(id, user.getEmail(), Role.MANAGER), null, List.of()));
+    }
+
+    @AfterEach
+    void signOut() {
+        SecurityContextHolder.clearContext();
+        jdbc.update("DELETE FROM \"AuditLog\" WHERE \"actorEmail\" LIKE 'overstay-%@example.com'");
     }
 }

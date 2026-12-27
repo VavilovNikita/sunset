@@ -137,6 +137,9 @@ class PrintingTests extends AbstractIntegrationTest {
     @Autowired
     private AuditLogRepository auditLogRepository;
 
+    @Autowired
+    private java.time.Clock clock;
+
     private UserEntity cashier;
     private MenuItemEntity kitchenItem;
     private MenuItemEntity barItem;
@@ -979,5 +982,90 @@ class PrintingTests extends AbstractIntegrationTest {
         public void close() throws IOException {
             server.close();
         }
+    }
+
+    @Test
+    void sendOrder_noActivePrinter_saysWhichStationGotNoPaper_andAReadSaysNothing() throws IOException {
+        try (FakePrinter fake = new FakePrinter()) {
+            persistPrinter(PrinterDepartment.KITCHEN, fake.port());
+            entityManager.createNativeQuery("UPDATE \"Printer\" SET \"isActive\" = false WHERE department = 'BAR'").executeUpdate();
+            entityManager.clear();
+            Order order = orderService.create(new OrderCreateInput(), cashier.getId());
+            orderService.addItems(order.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
+            assertThat(sendOrder(order.getId()).getPrintWarning()).isNull();
+
+            Order more = orderService.addItems(order.getId(), List.of(new OrderItemInput(barItem.getId(), 1)));
+
+            assertThat(more.getPrintWarning())
+                    .isEqualTo("No active bar printer, so no ticket was printed there. Tell the bar in person.");
+            assertThat(orderService.getById(order.getId()).getPrintWarning()).isNull();
+        }
+    }
+
+    /** Moved from room A to room B: the ticket, the order and the receipt say B, not the type and not the first room. */
+    @Test
+    void roomServiceOrder_namesTheRoomTheGuestIsInToday_onTheTicketTheOrderAndTheReceipt() throws IOException {
+        try (FakePrinter fake = new FakePrinter()) {
+            persistPrinter(PrinterDepartment.KITCHEN, fake.port());
+            persistPrinter(PrinterDepartment.CASHIER, fake.port());
+            BookingEntity booking = persistConfirmedBooking();
+            LocalDate today = LocalDate.now(clock);
+            String first = persistSegment(booking, today.minusDays(2), today);
+            String second = persistSegment(booking, today, today.plusDays(2));
+            entityManager.clear();
+
+            Order order = orderService.create(new OrderCreateInput().bookingId(booking.getId()), null);
+            orderService.addItems(order.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
+            Order sent = sendOrder(order.getId());
+
+            assertThat(sent.getRoomLabel()).isEqualTo(second);
+            assertThat(orderService.list(null, null, null, null, null, null)).filteredOn(o -> o.getId().equals(order.getId()))
+                    .extracting(Order::getRoomLabel).containsExactly(second);
+            assertThat(decode(jobsFor(order.getId()).get(0))).contains("Room " + second).doesNotContain(first);
+
+            shiftService.open(cashier.getId(), new ShiftOpenInput());
+            orderService.close(order.getId(), new CloseOrderInput(PaymentMethod.ROOM_CHARGE).bookingId(booking.getId()), cashier.getId());
+            PrintJobEntity receipt = jobsFor(order.getId()).stream().filter(j -> j.getSummary().startsWith("Guest receipt")).findFirst().orElseThrow();
+            assertThat(decode(receipt)).contains("Charged to room: " + second);
+        }
+    }
+
+    private String persistSegment(BookingEntity booking, LocalDate from, LocalDate to) {
+        String unitId = "unit-" + UUID.randomUUID();
+        String label = "R" + unitId.substring(5, 11);
+        entityManager.createNativeQuery("INSERT INTO \"RoomUnit\" (id, \"roomId\", label) VALUES (?1, ?2, ?3)")
+                .setParameter(1, unitId).setParameter(2, booking.getRoomId()).setParameter(3, label).executeUpdate();
+        com.sunsetbeach.entity.BookingSegmentEntity segment = new com.sunsetbeach.entity.BookingSegmentEntity();
+        segment.setBookingId(booking.getId());
+        segment.setRoomId(booking.getRoomId());
+        segment.setRoomUnitId(unitId);
+        segment.setCheckIn(from);
+        segment.setCheckOut(to);
+        segment.setTotalPrice(new BigDecimal("500.00"));
+        entityManager.persist(segment);
+        entityManager.flush();
+        return label;
+    }
+
+    /** ESC p opens the cash drawer, GS V cuts the paper: typed into a note they must reach the printer as nothing. */
+    @Test
+    void aNoteWithPrinterCommands_printsAsWords() {
+        String text = "no\u001Bp\u0000 ice\u001DV\u0001\nplease\u007F";
+        assertThat(EscPosBuilder.withoutControls(text)).isEqualTo("nop iceV please");
+        assertThat(EscPosBuilder.withoutControls("ไม่เผ็ด – 2x")).isEqualTo("ไม่เผ็ด – 2x");
+    }
+
+    /** Changing a line used to move it to the end of the ticket: the read had no order at all. */
+    @Test
+    void theLinesKeepTheOrderTheyWereAddedIn_whateverIsChangedLater() {
+        Order order = orderService.create(new OrderCreateInput(), cashier.getId());
+        orderService.addItems(order.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
+        Order two = orderService.addItems(order.getId(), List.of(new OrderItemInput(barItem.getId(), 1)));
+        orderService.updateItem(order.getId(), two.getItems().get(0).getId(), new OrderItemInput(kitchenItem.getId(), 5));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(orderService.getById(order.getId()).getItems()).extracting(i -> i.getMenuItemId())
+                .containsExactly(kitchenItem.getId(), barItem.getId());
     }
 }

@@ -25,8 +25,11 @@ import com.sunsetbeach.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +56,7 @@ public class OrderPrintingService {
     private final Clock clock;
     private final VatSettingsService vatSettingsService;
     private final PrintLayoutService printLayoutService;
+    private final OrderRooms orderRooms;
 
     public OrderPrintingService(
             PrintService printService,
@@ -62,7 +66,9 @@ public class OrderPrintingService {
             UserRepository userRepository,
             Clock clock,
             VatSettingsService vatSettingsService,
-            PrintLayoutService printLayoutService) {
+            PrintLayoutService printLayoutService,
+            OrderRooms orderRooms) {
+        this.orderRooms = orderRooms;
         this.clock = clock;
         this.printLayoutService = printLayoutService;
         this.vatSettingsService = vatSettingsService;
@@ -76,14 +82,15 @@ public class OrderPrintingService {
     /**
      * OPEN -&gt; SENT: splits line items by {@link MenuItemEntity#getDepartment()} and prints one
      * ticket per department that (a) has at least one item and (b) has an active printer - an
-     * order with only drinks never touches the kitchen printer, and a department with no active
-     * printer configured is silently skipped (same "best effort" contract as everything else
-     * here).
+     * order with only drinks never touches the kitchen printer. A department with no active
+     * printer gets no ticket and is returned, so the person who pressed Send is told: there is no
+     * job in the print queue to notice it by.
      */
-    public void printTickets(OrderEntity order, List<OrderItemEntity> items) {
+    public Set<PrinterDepartment> printTickets(OrderEntity order, List<OrderItemEntity> items) {
+        Set<PrinterDepartment> withoutPrinter = EnumSet.noneOf(PrinterDepartment.class);
         try {
             if (items.isEmpty()) {
-                return;
+                return withoutPrinter;
             }
             Map<String, MenuItemEntity> menuItemsById = resolveMenuItems(items);
             Map<MenuDepartment, List<OrderItemEntity>> byDepartment = items.stream()
@@ -101,35 +108,38 @@ public class OrderPrintingService {
                         entry.getKey() == MenuDepartment.BAR ? PrinterDepartment.BAR : PrinterDepartment.KITCHEN;
                 PrintDocumentType documentType =
                         printerDepartment == PrinterDepartment.BAR ? PrintDocumentType.BAR_TICKET : PrintDocumentType.KITCHEN_TICKET;
-                printService.findActivePrinter(printerDepartment).ifPresent(printer -> {
+                printService.findActivePrinter(printerDepartment).ifPresentOrElse(printer -> {
                     byte[] payload = buildTicketPayload(order, entry.getValue(), menuItemsById, printer.getCodepage(), printerDepartment);
                     printService.queue(
                             printer,
                             documentType,
                             (printerDepartment == PrinterDepartment.BAR ? "Bar ticket" : "Kitchen ticket") + " — " + orderLabel(order),
                             payload);
-                });
+                }, () -> withoutPrinter.add(printerDepartment));
             }
         } catch (Exception e) {
             log.error("printTickets failed for order {}", order.getId(), e);
         }
+        return withoutPrinter;
     }
 
     /**
      * {@code POST /orders/{id}/items/{itemId}/void} - tells the station that already has the line
      * on paper to stop making it. Same department routing and best-effort contract as
      * {@link #printTickets}; a SPA line never had a ticket, so it gets no void ticket either.
+     * Returns the department that has no active printer and so was not told, if any.
      */
-    public void printVoidTicket(OrderEntity order, OrderItemVoidEntity voided, MenuItemEntity menuItem) {
+    public Optional<PrinterDepartment> printVoidTicket(OrderEntity order, OrderItemVoidEntity voided, MenuItemEntity menuItem) {
         try {
             MenuDepartment department = menuItem != null ? menuItem.getDepartment() : MenuDepartment.KITCHEN;
             if (department == MenuDepartment.SPA) {
-                return;
+                return Optional.empty();
             }
             PrinterDepartment printerDepartment = department == MenuDepartment.BAR ? PrinterDepartment.BAR : PrinterDepartment.KITCHEN;
             PrintDocumentType documentType =
                     printerDepartment == PrinterDepartment.BAR ? PrintDocumentType.BAR_TICKET : PrintDocumentType.KITCHEN_TICKET;
-            printService.findActivePrinter(printerDepartment).ifPresent(printer -> {
+            Optional<PrinterEntity> active = printService.findActivePrinter(printerDepartment);
+            active.ifPresent(printer -> {
                 PrintRenderer.Rendered rendered = PrintRenderer.voided(
                         printLayoutService.style(layoutOf(printerDepartment)),
                         new PrintRenderer.VoidContent(
@@ -146,8 +156,10 @@ public class OrderPrintingService {
                         (printerDepartment == PrinterDepartment.BAR ? "Bar void" : "Kitchen void") + " — " + orderLabel(order),
                         PrintRenderer.toEscPos(rendered, printer.getCodepage()));
             });
+            return active.isEmpty() ? Optional.of(printerDepartment) : Optional.empty();
         } catch (Exception e) {
             log.error("printVoidTicket failed for order {}", order.getId(), e);
+            return Optional.empty();
         }
     }
 
@@ -299,7 +311,7 @@ public class OrderPrintingService {
         if (payment != null) {
             if (payment.getMethod() == PaymentMethod.ROOM_CHARGE && booking != null) {
                 paymentLines = List.of(
-                        "Charged to room: " + booking.getRoom().getName(),
+                        "Charged to room: " + orderRooms.labelAt(booking, payment.getCreatedAt()).orElseGet(() -> booking.getRoom().getName()),
                         "Guest: " + booking.getGuestName(),
                         "Booking #" + shortId(booking.getId()));
             } else {
@@ -334,7 +346,7 @@ public class OrderPrintingService {
         if (order.getGuestName() != null && !order.getGuestName().isBlank()) {
             return "Takeaway – " + order.getGuestName();
         }
-        return orderLabel(order);
+        return orderRooms.labelOf(order).map(room -> "Room " + room).orElseGet(() -> orderLabel(order));
     }
 
     /**
