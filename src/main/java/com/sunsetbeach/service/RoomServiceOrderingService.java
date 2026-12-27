@@ -45,6 +45,7 @@ public class RoomServiceOrderingService {
     private final BookingRepository bookingRepository;
     private final GuestOrderMapper guestOrderMapper;
     private final OrderPrintingService orderPrintingService;
+    private final GuestRequestService guestRequests;
 
     public RoomServiceOrderingService(
             OrderService orderService,
@@ -52,7 +53,9 @@ public class RoomServiceOrderingService {
             OrderItemRepository orderItemRepository,
             BookingRepository bookingRepository,
             GuestOrderMapper guestOrderMapper,
-            OrderPrintingService orderPrintingService) {
+            OrderPrintingService orderPrintingService,
+            GuestRequestService guestRequests) {
+        this.guestRequests = guestRequests;
         this.orderService = orderService;
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
@@ -67,14 +70,22 @@ public class RoomServiceOrderingService {
      * transition), so this doesn't stop at {@code OPEN}: create (guest-opened - {@code
      * openedByUserId} null, see {@link OrderService#create}), add the items, then transition
      * straight to {@code SENT} via {@link OrderService#update}, which already dispatches the
-     * kitchen/bar ticket - never a second implementation of that.
+     * kitchen/bar ticket - never a second implementation of that. A repeat of a request already carried
+     * out ({@code requestKey}, see {@link GuestRequestService}) answers with that order.
      */
     @Transactional
-    public GuestOrderView submit(String guestEmail, String bookingId, List<OrderItemInput> items) {
+    public GuestOrderView submit(String guestEmail, String bookingId, List<OrderItemInput> items, String requestKey) {
+        String fingerprint = GuestRequestService.orderFingerprint("room", bookingId, items);
+        boolean repeat = !guestRequests.claim(requestKey, fingerprint);
         requireCheckedInOwnBooking(guestEmail, bookingId);
+        if (repeat) {
+            return toGuestOrderView(guestRequests.earlier(requestKey, fingerprint)
+                    .orElseThrow(() -> new NotFoundException("Order not found")).getOrderId());
+        }
         orderService.requirePubliclyOrderable(items);
 
         Order created = orderService.create(new OrderCreateInput().bookingId(bookingId), null);
+        guestRequests.madeOrder(requestKey, created.getId());
         orderService.addItems(created.getId(), items);
         orderService.update(created.getId(), new OrderUpdateInput().status(OrderStatus.SENT));
         return toGuestOrderView(created.getId());
@@ -89,8 +100,16 @@ public class RoomServiceOrderingService {
      * staff and dine-in QR ordering get.
      */
     @Transactional
-    public GuestOrderView addItems(String guestEmail, String orderId, List<OrderItemInput> items) {
+    public GuestOrderView addItems(String guestEmail, String orderId, List<OrderItemInput> items, String requestKey) {
+        // Before the order is read: a second copy waits here for the first, and then reads the order with its lines.
+        String fingerprint = GuestRequestService.orderFingerprint("room", orderId, items);
+        boolean repeat = !guestRequests.claim(requestKey, fingerprint);
         requireOwnRoomServiceOrder(guestEmail, orderId, true);
+        if (repeat) {
+            guestRequests.earlier(requestKey, fingerprint);
+            return toGuestOrderView(orderId);
+        }
+        guestRequests.madeOrder(requestKey, orderId);
         orderService.requirePubliclyOrderable(items);
         orderService.addItems(orderId, items);
         return toGuestOrderView(orderId);

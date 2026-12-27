@@ -135,15 +135,14 @@ public class RoomService {
     public void delete(String id) {
         // Modern Spring Data JPA's deleteById() silently no-ops on a missing row instead of
         // throwing EmptyResultDataAccessException, so existence has to be checked explicitly.
-        if (!roomRepository.existsById(id)) {
-            throw new NotFoundException("Room not found");
-        }
+        String name = roomRepository.findById(id).orElseThrow(() -> new NotFoundException("Room not found")).getName();
         try {
             roomRepository.deleteById(id);
             roomRepository.flush();
         } catch (DataIntegrityViolationException e) {
             throw new ConflictException("This room has existing bookings or room units and can't be deleted.");
         }
+        auditLogService.record(AuditAction.ROOM_DELETED, AuditEntityType.ROOM, id, "Room type " + name + " deleted");
     }
 
     @Transactional

@@ -138,6 +138,7 @@ public class BookingWriter {
     private final RoomNightPricing roomNightPricing;
     private final OverstayRule overstayRule;
     private final OverstayChargeRepository overstayChargeRepository;
+    private final GuestRequestService guestRequests;
     private final Clock clock;
 
     public BookingWriter(
@@ -150,7 +151,9 @@ public class BookingWriter {
             RoomNightPricing roomNightPricing,
             OverstayRule overstayRule,
             OverstayChargeRepository overstayChargeRepository,
+            GuestRequestService guestRequests,
             Clock clock) {
+        this.guestRequests = guestRequests;
         this.clock = clock;
         this.overstayRule = overstayRule;
         this.overstayChargeRepository = overstayChargeRepository;
@@ -172,7 +175,13 @@ public class BookingWriter {
             LocalDate checkIn,
             LocalDate checkOut,
             int adults,
-            int children) {
+            int children,
+            String requestKey,
+            String fingerprint) {
+        if (!guestRequests.claim(requestKey, fingerprint)) {
+            // The caller answers with the booking the first copy made (BookingService#createBooking).
+            throw new ConflictException("This request was already received");
+        }
         int unitCount = (int) roomUnitRepository.countByRoomIdAndIsActiveTrue(room.getId());
         if (!isRangeAvailable(room.getId(), unitCount, checkIn, checkOut, null)) {
             throw new ConflictException("Selected dates are no longer available");
@@ -194,6 +203,7 @@ public class BookingWriter {
                         sumPrices(nightlyPrices));
         BookingEntity saved = bookingRepository.saveAndFlush(entity);
         saveSegment(saved.getId(), room.getId(), null, checkIn, checkOut, nightlyPrices);
+        guestRequests.madeBooking(requestKey, saved.getId());
         return saved;
     }
 

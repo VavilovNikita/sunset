@@ -42,11 +42,11 @@ public class GuestOrderingController implements PublicOrderingApi {
     }
 
     @Override
-    public ResponseEntity<GuestOrderView> addPublicOrderItems(String id, String token, List<OrderItemInput> orderItemInput) {
+    public ResponseEntity<GuestOrderView> addPublicOrderItems(String id, String token, List<OrderItemInput> orderItemInput, String idempotencyKey) {
         // Keyed on the token, not the caller's IP - see GuestOrderRateLimiter's own javadoc for
         // why. Checked before requireGuestAccess so a flood of wrong-token guesses is throttled
         // too, not just successful adds.
         guestOrderRateLimiter.checkAllowedAndRecord(token);
-        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.addGuestItems(id, token, orderItemInput));
+        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.addGuestItems(id, token, orderItemInput, idempotencyKey));
     }
 }

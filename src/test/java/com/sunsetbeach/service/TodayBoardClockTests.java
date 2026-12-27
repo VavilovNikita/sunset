@@ -60,7 +60,7 @@ class TodayBoardClockTests extends AbstractIntegrationTest {
 
     /** The regression itself: at 02:00 Bangkok the board is the hotel's today, not UTC's yesterday. */
     @Test
-    void todayBoard_betweenMidnightAndSevenBangkok_showsTodaysArrivalsAndDepartures_notYesterdays() {
+    void todayBoard_betweenMidnightAndSevenBangkok_showsTodaysArrivalsAndDepartures() {
         LocalDate yesterday = TODAY.minusDays(1);
         assertThat(LocalDateTime.ofInstant(NOW, ZoneId.of("UTC")).toLocalDate()).isEqualTo(yesterday); // the window the bug lived in
 
@@ -74,7 +74,10 @@ class TodayBoardClockTests extends AbstractIntegrationTest {
 
         TodayBoard board = occupancyService.getTodayBoard();
 
-        assertThat(ids(board.getArrivingToday())).contains(arrivingToday.getId()).doesNotContain(arrivedYesterday.getId());
+        assertThat(ids(board.getArrivingToday())).contains(arrivingToday.getId());
+        // Not come yet: still expected during the night, and marked as yesterday's (LateArrivalsTodayBoardTests).
+        assertThat(board.getArrivingToday().stream().filter(e -> e.getDueYesterday() != null).map(e -> e.getBooking().getId()))
+                .contains(arrivedYesterday.getId()).doesNotContain(arrivingToday.getId());
         // The overstay is still due out - listed as departing, but as 1 day overdue (OverstayRule),
         // which is only right if "today" is the hotel's date: on UTC's yesterday it would read 0.
         assertThat(ids(board.getDepartingToday())).contains(departingToday.getId(), departingYesterday.getId());

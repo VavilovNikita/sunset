@@ -105,6 +105,7 @@ public class OrderService {
     private final OrderMapper orderMapper;
     private final GuestOrderMapper guestOrderMapper;
     private final OrderPrintingService orderPrintingService;
+    private final GuestRequestService guestRequests;
     private final AuditLogService auditLogService;
     private final LedgerService ledgerService;
     private final long spaOrderLinkGraceMinutes;
@@ -131,7 +132,9 @@ public class OrderService {
             LedgerService ledgerService,
             @Value("${app.spa.order-link-grace-minutes}") long spaOrderLinkGraceMinutes,
             Clock clock,
+            GuestRequestService guestRequests,
             PlatformTransactionManager transactionManager) {
+        this.guestRequests = guestRequests;
         this.clock = clock;
         this.linkTx = new TransactionTemplate(transactionManager);
         this.linkTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -929,13 +932,23 @@ public class OrderService {
         }
     }
 
-    /** Delegates straight into {@link #addItems} - never a second implementation of its merge/print-dispatch logic. */
+    /**
+     * Delegates straight into {@link #addItems} - never a second implementation of its merge/print-dispatch logic. A
+     * repeat of a request already carried out ({@code requestKey}, see {@link GuestRequestService}) adds nothing.
+     */
     @Transactional
-    public GuestOrderView addGuestItems(String orderId, String token, List<OrderItemInput> inputs) {
+    public GuestOrderView addGuestItems(String orderId, String token, List<OrderItemInput> inputs, String requestKey) {
+        String fingerprint = GuestRequestService.orderFingerprint("table", orderId, inputs);
+        boolean repeat = !guestRequests.claim(requestKey, fingerprint);
         // Locked before anything reads the order, so the access check below sees the row as it is
         // under the lock and addItems' own lock is a re-entry, not a stale cached copy.
         orderRepository.findByIdForUpdate(orderId);
         requireGuestAccess(orderId, token);
+        if (repeat) {
+            guestRequests.earlier(requestKey, fingerprint);
+            return getGuestOrderView(orderId, token);
+        }
+        guestRequests.madeOrder(requestKey, orderId);
         requirePubliclyOrderable(inputs);
         addItems(orderId, inputs);
         return getGuestOrderView(orderId, token);

@@ -11,6 +11,8 @@ import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.OrderStatus;
 import com.sunsetbeach.model.SpaAppointmentStatus;
 import com.sunsetbeach.model.Table;
+import com.sunsetbeach.model.TableShape;
+import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.model.TableInput;
 import com.sunsetbeach.model.TablePositionInput;
 import com.sunsetbeach.model.Zone;
@@ -63,15 +65,34 @@ public class TableService {
     public Table create(TableInput input) {
         TableEntity entity = new TableEntity();
         tableMapper.applyInput(entity, input);
-        return tableMapper.toDto(tableRepository.saveAndFlush(entity));
+        TableEntity saved = tableRepository.saveAndFlush(entity);
+        auditLogService.record(AuditAction.POS_TABLE_CREATED, AuditEntityType.TABLE, saved.getId(), "Table " + describe(saved) + " created");
+        return tableMapper.toDto(saved);
     }
 
     @Transactional
     public Table update(String id, TableInput input) {
         TableEntity entity = tableRepository.findById(id).orElseThrow(() -> new NotFoundException("Table not found"));
         requireNothingWouldBeLost(entity, input);
+        String label = entity.getLabel();
+        Zone zone = entity.getZone();
+        int capacity = entity.getCapacity();
+        TableShape shape = entity.getShape();
+        boolean active = entity.isActive();
         tableMapper.applyInput(entity, input);
-        return tableMapper.toDto(tableRepository.save(entity));
+        TableEntity saved = tableRepository.saveAndFlush(entity);
+
+        List<String> changes = new ArrayList<>();
+        AuditChanges.add(changes, "name", label, saved.getLabel());
+        AuditChanges.add(changes, "zone", words(zone), words(saved.getZone()));
+        AuditChanges.add(changes, "seats", capacity, saved.getCapacity());
+        AuditChanges.add(changes, "shape", words(shape), words(saved.getShape()));
+        AuditChanges.addActive(changes, active, saved.isActive());
+        if (!changes.isEmpty()) {
+            auditLogService.record(
+                    AuditAction.POS_TABLE_UPDATED, AuditEntityType.TABLE, saved.getId(), "Table " + label + " changed: " + String.join(", ", changes));
+        }
+        return tableMapper.toDto(saved);
     }
 
     /**
@@ -159,9 +180,7 @@ public class TableService {
 
     @Transactional
     public void delete(String id) {
-        if (!tableRepository.existsById(id)) {
-            throw new NotFoundException("Table not found");
-        }
+        TableEntity entity = tableRepository.findById(id).orElseThrow(() -> new NotFoundException("Table not found"));
         if (orderRepository.existsByTableIdAndStatusIn(id, OPEN_STATUSES)) {
             throw new ConflictException("This table has open orders and can't be deleted.");
         }
@@ -170,7 +189,17 @@ public class TableService {
         if (spaAppointmentRepository.existsByTableId(id)) {
             throw new ConflictException("This table has treatments on record and can't be deleted. Deactivate it instead.");
         }
-        tableRepository.deleteById(id);
+        String description = describe(entity);
+        tableRepository.delete(entity);
         tableRepository.flush();
+        auditLogService.record(AuditAction.POS_TABLE_DELETED, AuditEntityType.TABLE, id, "Table " + description + " deleted");
+    }
+
+    private static String describe(TableEntity table) {
+        return table.getLabel() + " (" + words(table.getZone()) + ", " + table.getCapacity() + " seats)";
+    }
+
+    private static String words(Enum<?> value) {
+        return AuditChanges.words(value);
     }
 }

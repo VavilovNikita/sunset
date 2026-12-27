@@ -40,6 +40,7 @@ public interface PublicOrderingApi {
      * @param id  (required)
      * @param token  (required)
      * @param orderItemInput  (required)
+     * @param idempotencyKey A random id the client makes for one press of the button and sends again, unchanged, when it repeats that same request because no answer came back. The first request with a key does the work; a repeat changes nothing and answers with what the first one made (no second booking, order line or kitchen ticket). A refused request keeps no key, so it may be sent again. The same key on a different request is a 409. Optional: without it every request is a new one.  (optional)
      * @return Items added; the order&#39;s updated guest-facing view. (status code 201)
      *         or A line is not on the public menu (&#x60;GET /public/menu&#x60;: hidden/unavailable items and spa treatments are refused, and one bad line refuses the whole request), or a quantity is outside 1..99 (also when it would take a merged line above 99).  (status code 400)
      *         or Wrong/missing token, unknown order, or the order is no longer OPEN/SENT. (status code 404)
@@ -55,7 +56,8 @@ public interface PublicOrderingApi {
     default ResponseEntity<GuestOrderView> addPublicOrderItems(
          @PathVariable("id") String id,
         @NotNull  @Valid @RequestParam(value = "token", required = true) String token,
-         @Valid @RequestBody List<@Valid OrderItemInput> orderItemInput
+         @Valid @RequestBody List<@Valid OrderItemInput> orderItemInput,
+        @Pattern(regexp = "^[A-Za-z0-9-]+$") @Size(min = 16, max = 64)  @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {

@@ -25,9 +25,7 @@ public interface GuestEmailLogRepository extends JpaRepository<GuestEmailLogEnti
 
     /**
      * Bookings checking in on {@code checkIn}, not cancelled, with no {@code type} email logged for
-     * them yet. {@code excludedOccupancy} lets post-stay leave out a no-show; pass a value that can't
-     * apply (pre-arrival passes {@code NO_SHOW} too - nobody is a no-show before arriving) rather
-     * than a second query.
+     * them yet. {@code excludedOccupancy} leaves out a no-show.
      */
     @Query("""
         SELECT new com.sunsetbeach.repository.StayCandidate(
@@ -51,7 +49,10 @@ public interface GuestEmailLogRepository extends JpaRepository<GuestEmailLogEnti
             @Param("excludedOccupancy") OccupancyStatus excludedOccupancy,
             @Param("type") LifecycleEmailType type);
 
-    /** Same as {@link #findStayCandidatesByCheckIn}, keyed on {@code checkOut}. */
+    /**
+     * Bookings whose stay ended on {@code checkOut} for a guest who has actually left ({@code departed} is passed
+     * {@code CHECKED_OUT}) - not one who never arrived, nor one still in the room past the date.
+     */
     @Query("""
         SELECT new com.sunsetbeach.repository.StayCandidate(
             b.guestId, b.id, a.email, a.unsubscribeToken, COALESCE(a.name, g.name), r.name, b.checkIn, b.checkOut)
@@ -61,7 +62,7 @@ public interface GuestEmailLogRepository extends JpaRepository<GuestEmailLogEnti
         JOIN GuestAccountEntity a ON a.guestId = b.guestId
         WHERE b.checkOut = :checkOut
           AND b.status <> :cancelled
-          AND b.occupancyStatus <> :excludedOccupancy
+          AND b.occupancyStatus = :departed
           AND a.emailVerifiedAt IS NOT NULL
           AND a.marketingEmailsOptOut = false
           AND NOT EXISTS (
@@ -71,7 +72,7 @@ public interface GuestEmailLogRepository extends JpaRepository<GuestEmailLogEnti
     List<StayCandidate> findStayCandidatesByCheckOut(
             @Param("checkOut") LocalDate checkOut,
             @Param("cancelled") BookingStatus cancelled,
-            @Param("excludedOccupancy") OccupancyStatus excludedOccupancy,
+            @Param("departed") OccupancyStatus departed,
             @Param("type") LifecycleEmailType type);
 
     /**

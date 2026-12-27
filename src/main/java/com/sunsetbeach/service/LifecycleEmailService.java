@@ -91,8 +91,6 @@ public class LifecycleEmailService {
 
         int preArrival = 0;
         if (settings.isPreArrivalEnabled()) {
-            // NO_SHOW as the excluded occupancy is a no-op here (nobody is a no-show before
-            // arriving) - it just lets both stay queries share one shape.
             List<StayCandidate> candidates = guestEmailLogRepository.findStayCandidatesByCheckIn(
                     today.plusDays(settings.getPreArrivalDaysBefore()), BookingStatus.CANCELLED, OccupancyStatus.NO_SHOW,
                     LifecycleEmailType.PRE_ARRIVAL);
@@ -107,9 +105,10 @@ public class LifecycleEmailService {
 
         int postStay = 0;
         if (settings.isPostStayEnabled()) {
-            // A no-show never stayed - "thank you for staying" would be wrong.
+            // Only after a check-out: "thank you for staying" is wrong for a guest who never arrived, marked as a
+            // no-show or not, and for one still in the room.
             List<StayCandidate> candidates = guestEmailLogRepository.findStayCandidatesByCheckOut(
-                    today.minusDays(settings.getPostStayDaysAfter()), BookingStatus.CANCELLED, OccupancyStatus.NO_SHOW,
+                    today.minusDays(settings.getPostStayDaysAfter()), BookingStatus.CANCELLED, OccupancyStatus.CHECKED_OUT,
                     LifecycleEmailType.POST_STAY);
             String reviewUrl = settings.getPostStayReviewUrl();
             for (StayCandidate c : candidates) {

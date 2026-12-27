@@ -88,7 +88,9 @@ public enum AuditEntityType {
   
   MEDICAL_CERTIFICATE("MEDICAL_CERTIFICATE"),
   
-  PAYSLIP("PAYSLIP");
+  PAYSLIP("PAYSLIP"),
+  
+  PRINTER("PRINTER");
 
   private String value;
 

@@ -39,6 +39,7 @@ public interface GuestOrderApi {
      *
      * @param id  (required)
      * @param orderItemInput  (required)
+     * @param idempotencyKey A random id the client makes for one press of the button and sends again, unchanged, when it repeats that same request because no answer came back. The first request with a key does the work; a repeat changes nothing and answers with what the first one made (no second booking, order line or kitchen ticket). A refused request keeps no key, so it may be sent again. The same key on a different request is a 409. Optional: without it every request is a new one.  (optional)
      * @return Items added; the order&#39;s updated guest-facing view. (status code 201)
      *         or Body failed validation. (status code 400)
      *         or Missing/invalid/expired guest token. (status code 401)
@@ -54,7 +55,8 @@ public interface GuestOrderApi {
     
     default ResponseEntity<GuestOrderView> addGuestOrderItems(
          @PathVariable("id") String id,
-         @Valid @RequestBody List<@Valid OrderItemInput> orderItemInput
+         @Valid @RequestBody List<@Valid OrderItemInput> orderItemInput,
+        @Pattern(regexp = "^[A-Za-z0-9-]+$") @Size(min = 16, max = 64)  @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
@@ -137,6 +139,7 @@ public interface GuestOrderApi {
      * The guest&#39;s own \&quot;place my order\&quot; action - there&#39;s no waiter to separately confirm and send the way dine-in staff do, so this doesn&#39;t stop at &#x60;OPEN&#x60;: it creates the &#x60;Order&#x60; (&#x60;bookingId&#x60; set, &#x60;tableId&#x60; null), adds &#x60;items&#x60;, and immediately transitions it to &#x60;SENT&#x60; (dispatching the kitchen/bar ticket, same as &#x60;PATCH /orders/{id}&#x60; does for staff). &#x60;403&#x60;/ &#x60;not found&#x60;-style distinctions are deliberately never surfaced - see the &#x60;GuestOrder&#x60; tag&#39;s own description for why &#x60;bookingId&#x60; failing any of \&quot;exists\&quot; / \&quot;is yours\&quot; / \&quot;is currently &#x60;CHECKED_IN&#x60;\&quot; all return the same 404. Rate limited per guest account, same shape as &#x60;PublicOrdering.addPublicOrderItems&#x60;. 
      *
      * @param guestOrderSubmitInput  (required)
+     * @param idempotencyKey A random id the client makes for one press of the button and sends again, unchanged, when it repeats that same request because no answer came back. The first request with a key does the work; a repeat changes nothing and answers with what the first one made (no second booking, order line or kitchen ticket). A refused request keeps no key, so it may be sent again. The same key on a different request is a 409. Optional: without it every request is a new one.  (optional)
      * @return Order placed and sent - the order&#39;s guest-facing view. (status code 201)
      *         or Body failed validation. (status code 400)
      *         or Missing/invalid/expired guest token. (status code 401)
@@ -151,7 +154,8 @@ public interface GuestOrderApi {
     )
     
     default ResponseEntity<GuestOrderView> submitGuestOrder(
-         @Valid @RequestBody GuestOrderSubmitInput guestOrderSubmitInput
+         @Valid @RequestBody GuestOrderSubmitInput guestOrderSubmitInput,
+        @Pattern(regexp = "^[A-Za-z0-9-]+$") @Size(min = 16, max = 64)  @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
