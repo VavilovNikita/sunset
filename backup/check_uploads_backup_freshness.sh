@@ -7,7 +7,11 @@ set -euo pipefail
 UPLOADS_BACKUP_DIR="${UPLOADS_BACKUP_DIR:-/var/backups/sunsetbeach}"
 MAX_AGE_HOURS="${MAX_AGE_HOURS:-30}"
 
-newest="$(find "$UPLOADS_BACKUP_DIR" -maxdepth 1 -name 'uploads_*.tgz' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1)"
+# Only a verified backup counts: not empty, and with its .sha256 (written last, after the checks).
+newest=""
+while read -r stamp file; do
+  if [ -f "${file%.tgz}.sha256" ]; then newest="$stamp $file"; break; fi
+done < <(find "$UPLOADS_BACKUP_DIR" -maxdepth 1 -name 'uploads_*.tgz' -size +0 -printf '%T@ %p\n' 2>/dev/null | sort -rn)
 
 if [ -z "$newest" ]; then
   echo "NO UPLOADS BACKUPS FOUND in ${UPLOADS_BACKUP_DIR} - either nothing has ever run, or the directory is not where uploads_backup.sh writes." >&2

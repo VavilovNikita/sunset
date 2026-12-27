@@ -20,7 +20,11 @@ set -euo pipefail
 BACKUP_DIR="${BACKUP_DIR:-/mnt/backup-drive/sunsetbeach}"
 MAX_AGE_HOURS="${MAX_AGE_HOURS:-30}"
 
-newest="$(find "$BACKUP_DIR" -maxdepth 1 -name 'sunsetbeach_*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1)"
+# Only a verified backup counts: not empty, and with its .sha256 (written last, after the checks).
+newest=""
+while read -r stamp file; do
+  if [ -f "${file%.dump}.sha256" ]; then newest="$stamp $file"; break; fi
+done < <(find "$BACKUP_DIR" -maxdepth 1 -name 'sunsetbeach_*.dump' -size +0 -printf '%T@ %p\n' 2>/dev/null | sort -rn)
 
 if [ -z "$newest" ]; then
   echo "NO BACKUPS FOUND in ${BACKUP_DIR} - either nothing has ever run, or the drive isn't mounted." >&2
