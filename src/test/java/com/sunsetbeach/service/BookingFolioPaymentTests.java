@@ -98,6 +98,9 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
     @Autowired
     private JournalLineRepository journalLineRepository;
 
+    @Autowired
+    private BookingFolioCalculator folioCalculator;
+
     private RoomEntity room;
     private UserEntity staffUser;
 
@@ -322,6 +325,98 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
 
         bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "450.00"));
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("0.00");
+    }
+
+    // --- A charge made after the room was paid ----------------------------------------------------
+
+    /**
+     * The room is paid, then dinner goes to the room. Payments used to be laid over all charges at once, bar first, so the
+     * dinner "used up" money that had already paid for the room and the hole it left there read as "settled outside": the
+     * guest owed nothing, check-out was silent and the payment form refused the money.
+     */
+    @Test
+    void chargeAfterTheRoomWasPaid_isOwed_andCanBePaid() {
+        BookingEntity booking = persistBooking(new BigDecimal("3500.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "3500.00"));
+        assertThat(bookingRepository.findById(booking.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PAID);
+
+        persistRoomChargePayment(booking, new BigDecimal("781.50"));
+
+        BookingFolio folio = bookingService.getFolio(booking.getId());
+        assertThat(new BigDecimal(folio.getSettledOutside())).isEqualByComparingTo("0.00");
+        assertThat(new BigDecimal(folio.getRoomChargesTotal())).isEqualByComparingTo("781.50");
+        assertThat(new BigDecimal(folio.getBalanceDue())).isEqualByComparingTo("781.50");
+
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "781.50"));
+        BookingFolio settled = bookingService.getFolio(booking.getId());
+        assertThat(new BigDecimal(settled.getBalanceDue())).isEqualByComparingTo("0.00");
+        assertThat(new BigDecimal(settled.getSettledOutside())).isEqualByComparingTo("0.00");
+        assertThat(new BigDecimal(settled.getRoomChargesTotal())).isEqualByComparingTo("0.00");
+    }
+
+    /** The same through "mark paid" with a payment, with a bar charge before it and two after: only the later two are owed. */
+    @Test
+    void chargesAfterMarkedPaid_areOwed_theOnesPaidWithTheRoomAreNot() {
+        BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
+        persistRoomChargePayment(booking, new BigDecimal("450.00"));
+        bookingService.updateStatus(booking.getId(), PaidBookings.paidInput(bookingService, booking.getId()));
+        assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("0.00");
+
+        persistRoomChargePayment(booking, new BigDecimal("300.00"));
+        persistRoomChargePayment(booking, new BigDecimal("200.00"));
+        assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("500.00");
+
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "300.00"));
+        assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("200.00");
+    }
+
+    /** A PAID row from before PAID needed a payment, part of its room paid here: what was collected outside stays what it was. */
+    @Test
+    void legacyPaidWithPartOfTheRoomPaidHere_aLaterChargeIsOwed_andTheOutsidePartDoesNotGrow() {
+        BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "2000.00"));
+        booking.setStatus(BookingStatus.PAID);
+        bookingRepository.saveAndFlush(booking);
+        assertThat(new BigDecimal(bookingService.getFolio(booking.getId()).getSettledOutside())).isEqualByComparingTo("5000.00");
+
+        persistRoomChargePayment(booking, new BigDecimal("450.00"));
+
+        BookingFolio folio = bookingService.getFolio(booking.getId());
+        assertThat(new BigDecimal(folio.getSettledOutside())).isEqualByComparingTo("5000.00");
+        assertThat(new BigDecimal(folio.getBalanceDue())).isEqualByComparingTo("450.00");
+    }
+
+    /** Money left over after the price fell is still the guest's: a later charge takes it before anything is owed. */
+    @Test
+    void aCreditLeftByALowerPrice_coversALaterCharge() {
+        BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"));
+        booking = bookingRepository.findById(booking.getId()).orElseThrow();
+        booking.setTotalPrice(new BigDecimal("6500.00"));
+        bookingRepository.saveAndFlush(booking);
+
+        persistRoomChargePayment(booking, new BigDecimal("300.00"));
+        BookingFolio withinCredit = bookingService.getFolio(booking.getId());
+        assertThat(new BigDecimal(withinCredit.getBalanceDue())).isEqualByComparingTo("0.00");
+        assertThat(new BigDecimal(withinCredit.getCreditBalance())).isEqualByComparingTo("200.00");
+        assertThat(new BigDecimal(withinCredit.getRoomChargesTotal())).isEqualByComparingTo("0.00");
+
+        persistRoomChargePayment(booking, new BigDecimal("350.00"));
+        BookingFolio beyondIt = bookingService.getFolio(booking.getId());
+        assertThat(new BigDecimal(beyondIt.getCreditBalance())).isEqualByComparingTo("0.00");
+        assertThat(new BigDecimal(beyondIt.getSettledOutside())).isEqualByComparingTo("0.00");
+        assertThat(new BigDecimal(beyondIt.getBalanceDue())).isEqualByComparingTo("150.00");
+    }
+
+    /** The booking lists read many folios at once, by the same rule. */
+    @Test
+    void chargeAfterTheRoomWasPaid_isOwedInTheBatchedReadToo() {
+        BookingEntity booking = persistBooking(new BigDecimal("3500.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "3500.00"));
+        persistRoomChargePayment(booking, new BigDecimal("781.50"));
+
+        BookingEntity fresh = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(folioCalculator.breakdowns(List.of(fresh)).get(fresh.getId()).balanceDue()).isEqualByComparingTo("781.50");
     }
 
     /** Part paid earlier, the rest with the status change: both are folio payments, so the settlement takes the whole room from Guest Ledger. */

@@ -56,6 +56,12 @@ public interface SpaAppointmentRepository extends JpaRepository<SpaAppointmentEn
      */
     boolean existsByOrderId(String orderId);
 
+    /** Any treatment ever booked at this table - {@code SpaAppointment.tableId} is required, so such a table can't be deleted. */
+    boolean existsByTableId(String tableId);
+
+    /** A treatment still to be given at this table, from {@code date} on. */
+    boolean existsByTableIdAndStatusAndDateGreaterThanEqual(String tableId, SpaAppointmentStatus status, LocalDate date);
+
     /** {@code Order.spaAppointmentId} read back for a batch of orders - see {@code OrderService#toDtos}. */
     List<SpaAppointmentEntity> findByOrderIdIn(Collection<String> orderIds);
 

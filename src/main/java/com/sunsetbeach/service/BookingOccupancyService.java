@@ -216,6 +216,7 @@ public class BookingOccupancyService {
         // The room the guest is physically in now, read before an early departure drops trailing segments
         // (a move that took effect today puts them in the new room, which the shortened stay forgets).
         String currentRoomUnitId = currentRoomUnitId(before);
+        BookingService.PaidSnapshot paid = bookingService.paidSnapshot(bookingId);
         if (shorten) {
             EarlyDeparture plan = planEarlyDeparture(before);
             if (plan != null) {
@@ -230,7 +231,7 @@ public class BookingOccupancyService {
         }
         BigDecimal releasedAmount = released;
         BigDecimal fee = chargeUnused ? released : BigDecimal.ZERO;
-        return checkOutTransaction.execute(status -> completeCheckOut(bookingId, originalCheckOut, releasedAmount, fee, currentRoomUnitId));
+        return checkOutTransaction.execute(status -> completeCheckOut(bookingId, originalCheckOut, releasedAmount, fee, currentRoomUnitId, paid));
     }
 
     /** {@link OverstayRule#unitOn} for a booking's stored segments, today. */
@@ -239,7 +240,8 @@ public class BookingOccupancyService {
     }
 
     private CheckOutResult completeCheckOut(
-            String bookingId, LocalDate originalCheckOut, BigDecimal released, BigDecimal fee, String currentRoomUnitId) {
+            String bookingId, LocalDate originalCheckOut, BigDecimal released, BigDecimal fee, String currentRoomUnitId,
+            BookingService.PaidSnapshot paid) {
         BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         requireCheckedIn(booking);
         // The nights slept past check-out are charged up to last night; tonight's, accrued at the start of the day, is released.
@@ -265,6 +267,9 @@ public class BookingOccupancyService {
             unit.setHousekeepingStatus(HousekeepingStatus.DIRTY);
             roomUnitRepository.saveAndFlush(unit);
             roomLabel = unit.getLabel();
+        }
+        if (released.signum() > 0) {
+            bookingService.settleAgainAfterEarlyDeparture(bookingId, paid);
         }
         BigDecimal outstanding = bookingService.computeOutstandingBalance(bookingId);
 
@@ -295,8 +300,10 @@ public class BookingOccupancyService {
      * shortenStay} would do right now, priced by the same {@link BookingWriter#quoteSchedule} the
      * schedule form uses.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public CheckOutPreview previewCheckOut(String bookingId) {
+        // As the folio does: nights the sweep has not charged yet are what the check-out is about to charge.
+        overstayChargeService.reconcile(bookingId);
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         BigDecimal currentRoom = booking.roomAmount();
         String currentTotal = PriceFormat.asDecimalString(currentRoom);

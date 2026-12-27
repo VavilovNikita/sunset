@@ -974,6 +974,7 @@ public interface BookingsApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Booking not found, or segmentId does not belong to this booking. (status code 404)
+     *         or The booking is cancelled or its guest has checked out - as applying it would answer. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.POST,
@@ -995,6 +996,11 @@ public interface BookingsApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1641,7 +1647,7 @@ public interface BookingsApi {
      *         or Body failed &#x60;bookingStatusSchema&#x60; validation. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Booking not found (Prisma &#x60;P2025&#x60;). (status code 404)
-     *         or A change into &#x60;PAID&#x60; while money is still owed and the request carries no payment (or one for a different amount) - &#x60;BookingStatusInput.payment&#x60;. &#x60;PAID&#x60; never writes money off on its own. Also: a change into &#x60;CANCELLED&#x60; for a booking that is &#x60;CHECKED_IN&#x60; or &#x60;CHECKED_OUT&#x60;, and any change out of &#x60;CANCELLED&#x60; (a cancelled booking is never reinstated).  (status code 409)
+     *         or A change into &#x60;PAID&#x60; while money is still owed and the request carries no payment (or one for a different amount) - &#x60;BookingStatusInput.payment&#x60;. &#x60;PAID&#x60; never writes money off on its own. Also: a change into &#x60;CANCELLED&#x60; for a booking that is &#x60;CHECKED_IN&#x60; or &#x60;CHECKED_OUT&#x60;, and any change out of &#x60;CANCELLED&#x60; (a cancelled booking is never reinstated). Also a change into &#x60;PAID&#x60; for a guest who never arrived (a no-show, or the dates are over): nothing is owed for that room.  (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,

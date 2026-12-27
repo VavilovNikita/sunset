@@ -341,11 +341,11 @@ public class ReportService {
         List<String> orderIds = paymentRepository
                 .findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(range.startUtc(clock.getZone()), range.endUtcExclusive(clock.getZone()))
                 .stream().map(PaymentEntity::getOrderId).distinct().toList();
-        List<String> paidOrderIds = orderRepository.findAllById(orderIds).stream()
+        List<String> paidOrderIds = IdBatches.load(orderIds, orderRepository::findAllById).stream()
                 .filter(o -> o.getStatus() == OrderStatus.PAID)
                 .map(OrderEntity::getId)
                 .toList();
-        List<OrderItemEntity> lines = paidOrderIds.isEmpty() ? List.of() : orderItemRepository.findByOrderIdIn(paidOrderIds);
+        List<OrderItemEntity> lines = IdBatches.load(paidOrderIds, orderItemRepository::findByOrderIdIn);
         Map<String, MenuItemEntity> menuItems = ReportFormatting.byId(
                 menuItemRepository.findAllById(lines.stream().map(OrderItemEntity::getMenuItemId).distinct().toList()), MenuItemEntity::getId);
         return new PosLines(lines, menuItems);

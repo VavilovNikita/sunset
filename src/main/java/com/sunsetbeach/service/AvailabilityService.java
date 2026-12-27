@@ -15,6 +15,7 @@ import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ public class AvailabilityService {
     private final BookingSegmentRepository segmentRepository;
     private final OverstayRule overstayRule;
     private final com.sunsetbeach.repository.BookingRepository bookingRepository;
+    private final Clock clock;
 
     public AvailabilityService(
             RoomRepository roomRepository,
@@ -41,7 +43,9 @@ public class AvailabilityService {
             RoomUnitBlockRepository roomUnitBlockRepository,
             BookingSegmentRepository segmentRepository,
             OverstayRule overstayRule,
-            com.sunsetbeach.repository.BookingRepository bookingRepository) {
+            com.sunsetbeach.repository.BookingRepository bookingRepository,
+            Clock clock) {
+        this.clock = clock;
         this.bookingRepository = bookingRepository;
         this.roomRepository = roomRepository;
         this.roomUnitRepository = roomUnitRepository;
@@ -88,7 +92,7 @@ public class AvailabilityService {
     }
 
     private List<DayInventory> computeInventory(RoomEntity room, String monthParam) {
-        YearMonth month = DateRangeUtil.parseMonthOrCurrent(monthParam);
+        YearMonth month = DateRangeUtil.parseMonthOrCurrent(monthParam, clock);
         LocalDate monthStart = month.atDay(1);
         LocalDate monthEnd = month.atEndOfMonth();
 

@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.entity.UserEntity;
+import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingChannel;
@@ -16,12 +17,14 @@ import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
+import com.sunsetbeach.model.CheckOutInput;
 import com.sunsetbeach.model.FolioPaymentInput;
 import com.sunsetbeach.model.FolioPaymentMethod;
 import com.sunsetbeach.model.HousekeepingStatus;
 import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationQuote;
 import com.sunsetbeach.model.RelocationRateMode;
+import com.sunsetbeach.model.RelocationUndoInput;
 import com.sunsetbeach.model.RepriceInput;
 import com.sunsetbeach.model.RepriceQuote;
 import com.sunsetbeach.model.Role;
@@ -101,6 +104,8 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
             jdbc.update("DELETE FROM \"JournalLine\" WHERE \"entryId\" IN (SELECT id FROM \"JournalEntry\" WHERE \"sourceId\" IN (" + in + "))", sources.toArray());
             jdbc.update("DELETE FROM \"JournalEntry\" WHERE \"sourceId\" IN (" + in + ")", sources.toArray());
             jdbc.update("DELETE FROM \"FolioPayment\" WHERE \"bookingId\" = ?", bookingId);
+            jdbc.update("DELETE FROM \"Payment\" WHERE \"bookingId\" = ?", bookingId);
+            jdbc.update("DELETE FROM \"Order\" WHERE \"bookingId\" = ?", bookingId);
             jdbc.update("DELETE FROM \"AuditLog\" WHERE \"entityId\" = ?", bookingId);
         }
         List<String> segmentBookings = segmentRepository.findAll().stream()
@@ -117,6 +122,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         }
         roomIds.clear();
         bookingIds.clear();
+        jdbc.update("DELETE FROM \"Shift\" WHERE \"openedByUserId\" = ?", userId);
         userRepository.deleteById(userId);
     }
 
@@ -331,6 +337,35 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("2000"); // not the old 3 000
     }
 
+    /** Shortened after paying, then made longer again: the money is still there, so nothing is reopened - and the warning says so. */
+    @Test
+    void extendingAPaidStayWithinItsCredit_staysPaid_andTheQuoteSaysWhatIsLeft() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity u = unit(standard, 0);
+        Booking b = booking(standard, u, TODAY.plusDays(5), 4); // 4 000
+        markPaid(b);
+        bookingService.updateSchedule(b.getId(), stay(5, 7, u)); // 2 000, credit 2 000
+
+        BookingScheduleQuote quote = bookingService.quoteSchedule(b.getId(), stay(5, 8, u));
+        assertThat(quote.getReopensPaid()).isFalse();
+        assertThat(quote.getPaidWarning()).isEqualTo("The room stays paid: the guest's credit covers the difference, and ฿1,000 of it is left.");
+        bookingService.updateSchedule(b.getId(), stay(5, 8, u));
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "1000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
+
+        // Two nights more than the credit has: only the night it does not cover is owed.
+        BookingScheduleQuote beyond = bookingService.quoteSchedule(b.getId(), stay(5, 10, u));
+        assertThat(beyond.getPaidWarning()).isEqualTo("Room paid will be reopened: the guest will owe ฿1,000.");
+        bookingService.updateSchedule(b.getId(), stay(5, 10, u));
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+        assertMoney(folio(b).getBalanceDue(), "1000");
+    }
+
+    private static BookingScheduleInput stay(int from, int to, RoomUnitEntity unit) {
+        return new BookingScheduleInput(TODAY.plusDays(from).toString(), TODAY.plusDays(to).toString()).roomUnitId(unit.getId());
+    }
+
     // --- Reprice ------------------------------------------------------------------------------
 
     @Test
@@ -351,6 +386,202 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
         assertMoney(folio(b).getBalanceDue(), "1500");
         assertMoney(folio(b).getSettledOutside(), "0");
+    }
+
+    // --- A bar charge between the payment and the price change ---------------------------------
+
+    /**
+     * The room is paid, dinner goes to the room, then the stay is extended. The dinner used to read as "settled outside", so
+     * reopening the booking also recorded a payment (method OTHER) that nobody had made - and the dinner was gone for good.
+     */
+    @Test
+    void extendingAPaidStayWithALaterBarCharge_owesTheNightAndTheCharge_andInventsNoPayment() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY.plusDays(5), 2); // 2 000
+        markPaid(b);
+        chargeToRoom(b, "450.00");
+        assertMoney(folio(b).getBalanceDue(), "450");
+
+        bookingService.updateSchedule(b.getId(), new BookingScheduleInput(TODAY.plusDays(5).toString(), TODAY.plusDays(8).toString()).roomUnitId(unit.getId()));
+
+        BookingFolio f = folio(b);
+        assertMoney(f.getPaidTotal(), "2000");
+        assertMoney(f.getSettledOutside(), "0");
+        assertMoney(f.getBalanceDue(), "1450");
+        assertThat(bookingService.listFolioPayments(b.getId())).hasSize(1);
+
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1450.00"));
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getBalanceDue(), "0");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000"); // the room only - the bar posts under its own order
+    }
+
+    // --- Leaving early --------------------------------------------------------------------------
+
+    /** The nights not stayed leave the price, so they leave the books as well: Z120 used to keep the whole stay as revenue. */
+    @Test
+    void leavingAPaidStayEarly_theUnusedNightsNotCharged_theBooksFollowTheNewPrice() {
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY, 3); // 3 000
+        markPaid(b);
+        occupancyService.checkIn(b.getId());
+
+        occupancyService.checkOut(b.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(false));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        BookingFolio f = folio(b);
+        assertMoney(f.getFolioTotal(), "1000");
+        assertMoney(f.getPaidTotal(), "3000");
+        assertMoney(f.getCreditBalance(), "2000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("1000");
+        assertThat(ledgerService.trialBalance(TODAY.toString()).getBalanced()).isTrue();
+    }
+
+    /** Charged as the early-departure fee the room costs what it did - nothing is reversed and posted again. */
+    @Test
+    void leavingAPaidStayEarly_theUnusedNightsCharged_changesNothingInTheBooks() {
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY, 3);
+        markPaid(b);
+        occupancyService.checkIn(b.getId());
+
+        occupancyService.checkOut(b.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(true));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "0");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM \"JournalEntry\" WHERE \"sourceId\" = ?", Integer.class, b.getId())).isEqualTo(1);
+    }
+
+    /** Paid, did not come, then the dates were made longer: the room "is not owed", but its price did change. */
+    @Test
+    void extendingAPaidNoShow_reopensIt_soTheNewNightIsOwedIfTheyCome() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY, 2); // 2 000
+        markPaid(b);
+        occupancyService.markNoShow(b.getId());
+
+        BookingScheduleInput longer = new BookingScheduleInput(TODAY.toString(), TODAY.plusDays(3).toString()).roomUnitId(unit.getId());
+        assertThat(bookingService.quoteSchedule(b.getId(), longer).getPaidWarning()).contains("the guest will owe ฿1,000");
+        bookingService.updateSchedule(b.getId(), longer);
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+
+        occupancyService.checkIn(b.getId());
+        assertMoney(folio(b).getBalanceDue(), "1000");
+        assertMoney(folio(b).getSettledOutside(), "0");
+    }
+
+    // --- Undoing a move -------------------------------------------------------------------------
+
+    /** Undoing a move to a cheaper room brings the old price back: that growth was the one still written off as "settled outside". */
+    @Test
+    void undoingAMoveThatHadLoweredThePrice_reopensThePaidBooking() {
+        RoomEntity suite = room("3000.00");
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(suite, unit(suite, 0), TODAY.plusDays(5), 3); // 9 000
+        bookingService.relocate(b.getId(), move(TODAY.plusDays(6), standard, unit(standard, 0), RelocationRateMode.NEW_RATE), false, false);
+        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "5000.00"))); // 3 000 + 2 x 1 000
+
+        bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
+        assertMoney(folio(b).getSettledOutside(), "0");
+        assertMoney(folio(b).getBalanceDue(), "4000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void undoingAMoveThatHadRaisedThePrice_keepsItPaid_withACredit_andTheBooksFollow() {
+        RoomEntity standard = room("1000.00");
+        RoomEntity suite = room("3000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY.plusDays(5), 3); // 3 000
+        bookingService.relocate(b.getId(), move(TODAY.plusDays(6), suite, unit(suite, 0), RelocationRateMode.NEW_RATE), false, false);
+        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"))); // 1 000 + 2 x 3 000
+
+        bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
+
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "4000");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000");
+    }
+
+    // --- The price falls to what was already paid -----------------------------------------------
+
+    @Test
+    void shorteningAPartlyPaidStay_toWhatIsAlreadyPaid_marksTheRoomPaid_andPostsItsRevenue() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY.plusDays(5), 4); // 4 000
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "2500.00"));
+        assertThat(ledger(b)).doesNotContainKey("4000");
+
+        // Three nights: still 500 to pay.
+        bookingService.updateSchedule(b.getId(), new BookingScheduleInput(TODAY.plusDays(5).toString(), TODAY.plusDays(8).toString()).roomUnitId(unit.getId()));
+        assertThat(status(b)).isNotEqualTo(BookingStatus.PAID);
+
+        // Two nights: covered, with 500 over.
+        bookingService.updateSchedule(b.getId(), new BookingScheduleInput(TODAY.plusDays(5).toString(), TODAY.plusDays(7).toString()).roomUnitId(unit.getId()));
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getCreditBalance(), "500");
+        assertMoney(folio(b).getSettledOutside(), "0");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("2000");
+    }
+
+    /** Leaving early: judged once, with the early-departure fee known - not on the lower price it has for a moment before that. */
+    @Test
+    void leavingAPartlyPaidStayEarly_isPaidOnlyIfTheUnusedNightsAreNotCharged() {
+        RoomEntity standard = room("1000.00");
+        Booking free = booking(standard, unit(standard, 0), TODAY, 3);
+        Booking charged = booking(standard, unit(standard, 1), TODAY, 3);
+        for (Booking b : List.of(free, charged)) {
+            bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1200.00"));
+            occupancyService.checkIn(b.getId());
+        }
+
+        occupancyService.checkOut(free.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(false));
+        assertThat(status(free)).isEqualTo(BookingStatus.PAID);
+        assertThat(revenueGross(ledger(free))).isEqualByComparingTo("1000");
+
+        occupancyService.checkOut(charged.getId(), new CheckOutInput().shortenStay(true).chargeUnusedNights(true));
+        assertThat(status(charged)).isNotEqualTo(BookingStatus.PAID);
+        assertMoney(folio(charged).getBalanceDue(), "1800");
+        assertThat(ledger(charged)).doesNotContainKey("4000");
+    }
+
+    // --- A guest who never came -----------------------------------------------------------------
+
+    /**
+     * A no-show owes nothing for the room, so marking them paid needed no payment - and posted the whole room as cash. If they
+     * then came after all, the stay was "paid" with nothing taken.
+     */
+    @Test
+    void aNoShow_isNotMarkedPaid_andOwesTheRoomIfTheyComeAfterAll() {
+        RoomEntity standard = room("1000.00");
+        Booking b = booking(standard, unit(standard, 0), TODAY, 3);
+        occupancyService.markNoShow(b.getId());
+
+        assertThatThrownBy(() -> bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.PAID)))
+                .isInstanceOf(ConflictException.class).hasMessageStartingWith("This guest has not arrived, so nothing is owed for the room");
+        assertThat(ledger(b)).isEmpty();
+
+        occupancyService.checkIn(b.getId());
+        assertMoney(folio(b).getBalanceDue(), "3000");
+    }
+
+    /** A POS order closed as "charge to room", as it stands in the tables. */
+    private void chargeToRoom(Booking b, String amount) {
+        String order = UUID.randomUUID().toString();
+        String shift = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO \"Order\" (id, status, total, \"bookingId\", \"openedByUserId\") VALUES (?, 'PAID', ?, ?, ?)",
+                order, new BigDecimal(amount), b.getId(), userId);
+        jdbc.update("INSERT INTO \"Shift\" (id, \"openedByUserId\", status) VALUES (?, ?, 'CLOSED')", shift, userId);
+        jdbc.update("INSERT INTO \"Payment\" (id, \"orderId\", method, amount, \"bookingId\", \"recordedByUserId\", \"shiftId\", \"createdAt\") "
+                        + "VALUES (?, ?, 'ROOM_CHARGE', ?, ?, ?, ?, now() AT TIME ZONE 'UTC')",
+                UUID.randomUUID().toString(), order, new BigDecimal(amount), b.getId(), userId, shift);
     }
 
     // --- Legacy: PAID by hand, the room collected outside the system ---------------------------
