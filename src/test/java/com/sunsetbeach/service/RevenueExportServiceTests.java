@@ -221,6 +221,8 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
         // Dinner closed to the room at 12:00 Bangkok on the 10th - moved to the folio, nothing collected.
         PaymentEntity roomCharge = persistPayment(PaymentMethod.ROOM_CHARGE, "450.00", LocalDateTime.of(2032, 4, 10, 5, 0), null, booking);
         // Collected at checkout through the real path (it rejects anything above outstanding room charges).
+        shift.setStatus(com.sunsetbeach.model.ShiftStatus.OPEN); // cash needs the recorder's open shift
+        shiftRepository.saveAndFlush(shift);
         FolioPayment settlement = bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "450.00"));
         backdate("FolioPayment", settlement.getId(), LocalDateTime.of(2032, 4, 11, 3, 0));
         // 01:30 Bangkok on the 12th = 18:30 UTC on the 11th - a Bangkok-day report puts it on the 12th.

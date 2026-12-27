@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
+import com.sunsetbeach.model.FolioPaymentKind;
 import com.sunsetbeach.model.FolioPaymentMethod;
 
 /**
@@ -19,6 +20,9 @@ import com.sunsetbeach.model.FolioPaymentMethod;
  * collected before this) and why it's deliberately not a loosened {@code Payment.orderId} or
  * tied to a {@link ShiftEntity}. {@link com.sunsetbeach.service.BookingService}'s
  * {@code computeFolioBreakdown} is the one place these get summed against what was charged.
+ *
+ * <p>Never edited or deleted. A mistake and a refund are rows of their own with a signed amount (V181, {@link
+ * FolioPaymentKind}), so a plain sum is right for every reader.
  */
 @Entity
 @Table(name = "FolioPayment")
@@ -37,9 +41,18 @@ public class FolioPaymentEntity {
     @Column(precision = 10, scale = 2)
     private BigDecimal amount;
 
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    private FolioPaymentKind kind = FolioPaymentKind.PAYMENT;
+
+    // On a CANCELLATION: the row it takes back (unique).
+    private String cancelsPaymentId;
+
+    private String reason;
+
     private String recordedByUserId;
 
-    // The recorder's open cash shift, if any - see V132.
+    // The cash shift this row counts in, if any - see V132; for a cancellation, BookingService#cancelFolioPayment.
     private String shiftId;
 
     @UtcCreationTimestamp
@@ -71,6 +84,30 @@ public class FolioPaymentEntity {
 
     public void setAmount(BigDecimal amount) {
         this.amount = amount;
+    }
+
+    public FolioPaymentKind getKind() {
+        return kind;
+    }
+
+    public void setKind(FolioPaymentKind kind) {
+        this.kind = kind;
+    }
+
+    public String getCancelsPaymentId() {
+        return cancelsPaymentId;
+    }
+
+    public void setCancelsPaymentId(String cancelsPaymentId) {
+        this.cancelsPaymentId = cancelsPaymentId;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
     }
 
     public String getRecordedByUserId() {

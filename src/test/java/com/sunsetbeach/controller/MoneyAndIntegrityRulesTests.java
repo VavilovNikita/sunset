@@ -336,8 +336,8 @@ class MoneyAndIntegrityRulesTests extends AbstractIntegrationTest {
     void markingPaidWithAPaymentOfADifferentAmount_is409_andRecordsNothing() throws Exception {
         Booking b = booking(2);
 
-        patchStatus(b.getId(), "{\"status\":\"PAID\",\"payment\":{\"method\":\"CASH\",\"amount\":\"1999.99\"}}").andExpect(status().isConflict());
-        patchStatus(b.getId(), "{\"status\":\"PAID\",\"payment\":{\"method\":\"CASH\",\"amount\":\"2000.01\"}}").andExpect(status().isConflict());
+        patchStatus(b.getId(), "{\"status\":\"PAID\",\"payment\":{\"method\":\"CARD\",\"amount\":\"1999.99\"}}").andExpect(status().isConflict());
+        patchStatus(b.getId(), "{\"status\":\"PAID\",\"payment\":{\"method\":\"CARD\",\"amount\":\"2000.01\"}}").andExpect(status().isConflict());
 
         assertThat(reload(b.getId()).getStatus()).isEqualTo(BookingStatus.NEW);
         assertThat(bookingService.listFolioPayments(b.getId())).isEmpty();
@@ -361,7 +361,7 @@ class MoneyAndIntegrityRulesTests extends AbstractIntegrationTest {
     @Test
     void markingPaidWithoutPayment_isFine_onceNothingIsOwedAnyMore() throws Exception {
         Booking b = booking(2);
-        patchStatus(b.getId(), "{\"status\":\"PAID\",\"payment\":{\"method\":\"CASH\",\"amount\":\"2000.00\"}}").andExpect(status().isOk());
+        patchStatus(b.getId(), "{\"status\":\"PAID\",\"payment\":{\"method\":\"CARD\",\"amount\":\"2000.00\"}}").andExpect(status().isOk());
         patchStatus(b.getId(), "{\"status\":\"CONFIRMED\"}").andExpect(status().isOk());
 
         patchStatus(b.getId(), "{\"status\":\"PAID\"}").andExpect(status().isOk());

@@ -248,6 +248,10 @@ public class SecurityConfig {
                         // rather than the write's.
                         .requestMatchers(HttpMethod.GET, "/bookings/*/folio-payments").authenticated()
                         .requestMatchers(HttpMethod.POST, "/bookings/*/folio-payments").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
+                        // Taking a payment back or giving money back is the administrator's alone (owner's decision,
+                        // 27 December 2026) - stricter than voiding a sent POS line, which is MANAGER+.
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/folio-payments/*/cancel", "/bookings/*/folio-refunds")
+                                .hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         // Guests: every operation (search, create, read/update/delete a card) is
                         // CASHIER+ alike, same floor as the rest of front-desk reservation work
                         // above - one matcher covers the whole /guests/** surface.

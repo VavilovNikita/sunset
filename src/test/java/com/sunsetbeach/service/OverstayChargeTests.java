@@ -359,7 +359,7 @@ class OverstayChargeTests extends AbstractIntegrationTest {
         signIn();
         BookingEntity booking = checkedInStay("2033-03-15", "2033-03-18");
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "3000"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "3000"));
 
         BookingFolio folio = bookingService.getFolio(booking.getId());
         assertThat(bookingRepository.findById(booking.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PAID);

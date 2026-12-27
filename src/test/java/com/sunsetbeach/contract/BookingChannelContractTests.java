@@ -239,7 +239,7 @@ class BookingChannelContractTests extends AbstractIntegrationTest {
         String bookingId = createStaffBooking("PHONE");
         // PAID needs the payment for what is owed (BookingStatusInput.payment) - the room's whole price here.
         String owed = bookingRepository.findById(bookingId).orElseThrow().getTotalPrice().toPlainString();
-        patchBooking(bookingId, "{\"status\":\"PAID\",\"payment\":{\"method\":\"CASH\",\"amount\":\"" + owed + "\"}}");
+        patchBooking(bookingId, "{\"status\":\"PAID\",\"payment\":{\"method\":\"CARD\",\"amount\":\"" + owed + "\"}}");
         verify(emailService).sendGuestStatusEmail(any(), any());
         clearInvocations(emailService);
 

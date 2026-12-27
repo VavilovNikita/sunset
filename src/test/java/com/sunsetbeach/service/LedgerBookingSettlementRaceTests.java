@@ -107,7 +107,7 @@ class LedgerBookingSettlementRaceTests extends AbstractIntegrationTest {
         newUser.setPasswordHash("irrelevant-for-this-test");
         newUser.setRole(Role.CASHIER);
         user = userRepository.saveAndFlush(newUser);
-        FolioPaymentInput payment = new FolioPaymentInput(FolioPaymentMethod.CASH, "1070.00");
+        FolioPaymentInput payment = new FolioPaymentInput(FolioPaymentMethod.CARD, "1070.00");
 
         CyclicBarrier barrier = new CyclicBarrier(2);
         ExecutorService executor = Executors.newFixedThreadPool(2);

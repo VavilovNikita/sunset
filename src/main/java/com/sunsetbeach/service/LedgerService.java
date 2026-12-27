@@ -78,7 +78,7 @@ import org.springframework.transaction.annotation.Transactional;
  *       or cancel path in this system ({@code cancel} refuses a {@code PAID} order), so nothing
  *       ever reverses one automatically.</li>
  *   <li>{@link BookingService#recordFolioPayment}: Dr Cash/Bank, Cr Guest Ledger. Folio payments
- *       are append-only with no undo, so nothing reverses one automatically either. They pay the
+ *       are append-only; a refund posts the opposite, a cancelled payment is mirrored (V181). They pay the
  *       room as well as POS charges, so the room money of a stay settled through the folio sits
  *       in Guest Ledger until the {@code PAID} settlement above moves it to revenue.</li>
  * </ul>
@@ -269,6 +269,29 @@ public class LedgerService {
 
     /** Money collected against a booking's room charges: Dr Cash/Bank, Cr Guest Ledger. */
     @Transactional
+    public void postFolioRefund(FolioPaymentEntity refund, String guestName) {
+        BigDecimal amount = refund.getAmount().negate().setScale(2, RoundingMode.UNNECESSARY);
+        post(today(), "Folio refund (" + refund.getMethod().getValue() + "): " + guestName,
+                JournalSourceType.FOLIO_PAYMENT, refund.getId(), null, refund.getRecordedByUserId(),
+                List.of(Line.debit(GUEST_LEDGER, amount), Line.credit(CASH, amount)));
+    }
+
+    /**
+     * Mirrors the entry of a cancelled folio payment (or refund). Nothing is posted when there is no entry (a payment from
+     * before the ledger, V120) or when an administrator has already reversed it by hand.
+     */
+    public void reverseFolioPayment(FolioPaymentEntity cancelled, FolioPaymentEntity cancellation, String guestName) {
+        for (JournalEntryEntity original : entryRepository.findBySourceTypeAndSourceIdOrderByCreatedAtAsc(
+                JournalSourceType.FOLIO_PAYMENT, cancelled.getId())) {
+            if (original.getReversesEntryId() == null && !entryRepository.existsByReversesEntryId(original.getId())) {
+                post(today(), "Folio " + (cancelled.getAmount().signum() < 0 ? "refund" : "payment") + " cancelled ("
+                                + cancelled.getMethod().getValue() + "): " + guestName,
+                        JournalSourceType.FOLIO_PAYMENT, cancellation.getId(), original.getId(), cancellation.getRecordedByUserId(),
+                        mirrorOf(original));
+            }
+        }
+    }
+
     public void postFolioPayment(FolioPaymentEntity payment, String guestName) {
         BigDecimal amount = payment.getAmount().setScale(2, RoundingMode.UNNECESSARY);
         post(today(), "Folio payment (" + payment.getMethod().getValue() + "): " + guestName,

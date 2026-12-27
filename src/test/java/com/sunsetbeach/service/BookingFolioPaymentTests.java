@@ -200,9 +200,9 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         persistRoomChargePayment(booking, new BigDecimal("500.00"));
 
         FolioPayment recorded = bookingService.recordFolioPayment(
-                booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "500.00"));
+                booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "500.00"));
         assertThat(recorded.getAmount()).isEqualTo("500.00");
-        assertThat(recorded.getMethod()).isEqualTo(FolioPaymentMethod.CASH);
+        assertThat(recorded.getMethod()).isEqualTo(FolioPaymentMethod.CARD);
         assertThat(recorded.getRecordedByUserId()).isEqualTo(staffUser.getId());
 
         BookingFolio folio = bookingService.getFolio(booking.getId());
@@ -218,7 +218,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         BookingEntity booking = persistBooking(new BigDecimal("1000.00"));
         persistRoomChargePayment(booking, new BigDecimal("500.00"));
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "200.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "200.00"));
 
         BookingFolio folio = bookingService.getFolio(booking.getId());
         assertThat(new BigDecimal(folio.getRoomChargesTotal())).isEqualByComparingTo("300.00");
@@ -229,17 +229,16 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         BookingEntity booking = persistBooking(new BigDecimal("1000.00"));
         persistRoomChargePayment(booking, new BigDecimal("900.00"));
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "300.00"));
         bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "300.00"));
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "300.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "300.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "300.00"));
 
         BookingFolio folio = bookingService.getFolio(booking.getId());
         assertThat(new BigDecimal(folio.getRoomChargesTotal())).isEqualByComparingTo("0.00");
 
         List<FolioPayment> history = bookingService.listFolioPayments(booking.getId());
         assertThat(history).hasSize(3);
-        assertThat(history).extracting(FolioPayment::getMethod).containsExactly(
-                FolioPaymentMethod.CASH, FolioPaymentMethod.CARD, FolioPaymentMethod.CASH);
+        assertThat(history).extracting(FolioPayment::getMethod).containsOnly(FolioPaymentMethod.CARD);
     }
 
     // --- Settlement fully clears both the checkout warning and the debt-badge signal -----------
@@ -274,7 +273,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         persistRoomChargePayment(booking, new BigDecimal("450.00"));
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("7450.00");
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "450.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "450.00"));
         BookingFolio afterCharges = bookingService.getFolio(booking.getId());
         assertThat(new BigDecimal(afterCharges.getBalanceDue())).isEqualByComparingTo("7000.00");
         assertThat(new BigDecimal(afterCharges.getRoomChargesTotal())).isEqualByComparingTo("0.00");
@@ -294,7 +293,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
     @Test
     void autoPaidSettlement_takesTheRoomFromGuestLedger_notCashAgain() {
         BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "7000.00"));
 
         List<JournalEntryEntity> settlements =
                 journalEntryRepository.findBySourceTypeAndSourceIdOrderByCreatedAtAsc(JournalSourceType.BOOKING, booking.getId());
@@ -323,7 +322,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         assertThat(new BigDecimal(folio.getSettledOutside())).isEqualByComparingTo("7000.00");
         assertThat(new BigDecimal(folio.getBalanceDue())).isEqualByComparingTo("450.00");
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "450.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "450.00"));
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("0.00");
     }
 
@@ -347,7 +346,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         assertThat(new BigDecimal(folio.getRoomChargesTotal())).isEqualByComparingTo("781.50");
         assertThat(new BigDecimal(folio.getBalanceDue())).isEqualByComparingTo("781.50");
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "781.50"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "781.50"));
         BookingFolio settled = bookingService.getFolio(booking.getId());
         assertThat(new BigDecimal(settled.getBalanceDue())).isEqualByComparingTo("0.00");
         assertThat(new BigDecimal(settled.getSettledOutside())).isEqualByComparingTo("0.00");
@@ -366,7 +365,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         persistRoomChargePayment(booking, new BigDecimal("200.00"));
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("500.00");
 
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "300.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "300.00"));
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("200.00");
     }
 
@@ -374,7 +373,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
     @Test
     void legacyPaidWithPartOfTheRoomPaidHere_aLaterChargeIsOwed_andTheOutsidePartDoesNotGrow() {
         BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "2000.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "2000.00"));
         booking.setStatus(BookingStatus.PAID);
         bookingRepository.saveAndFlush(booking);
         assertThat(new BigDecimal(bookingService.getFolio(booking.getId()).getSettledOutside())).isEqualByComparingTo("5000.00");
@@ -390,7 +389,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
     @Test
     void aCreditLeftByALowerPrice_coversALaterCharge() {
         BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "7000.00"));
         booking = bookingRepository.findById(booking.getId()).orElseThrow();
         booking.setTotalPrice(new BigDecimal("6500.00"));
         bookingRepository.saveAndFlush(booking);
@@ -423,7 +422,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
     @Test
     void partOfTheRoomPaidThenMarkedPaidWithThePayment_settlementTakesTheWholeRoomFromGuestLedger() {
         BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
-        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "2000.00"));
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "2000.00"));
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("5000.00");
 
         bookingService.updateStatus(booking.getId(), PaidBookings.paidInput(bookingService, booking.getId()));
@@ -459,6 +458,22 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         assertThat(payment.getShiftId().get()).isEqualTo(shift.getId());
     }
 
+    @Test
+    void cashWithoutAnOpenShift_isRefused_byTheFormAndByMarkPaid_cardIsNot() {
+        BookingEntity booking = persistBooking(new BigDecimal("1000.00"));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> bookingService.recordFolioPayment(
+                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "400.00")))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("open cash shift");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> bookingService.updateStatus(booking.getId(),
+                        new BookingStatusInput().status(BookingStatus.PAID).payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "1000.00"))))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("open cash shift");
+        assertThat(bookingService.listFolioPayments(booking.getId())).isEmpty();
+
+        bookingService.recordFolioPayment(booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "400.00"));
+        assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("600.00");
+    }
+
     private static BigDecimal debitOn(List<JournalLineEntity> lines, String accountCode) {
         return lines.stream()
                 .filter(l -> l.getAccountCode().equals(accountCode))
@@ -475,7 +490,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
 
         // The cap is the whole balance - room (not PAID) + charge - not the charges alone.
         assertThatCode(() -> bookingService.recordFolioPayment(
-                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1500.01")))
+                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "1500.01")))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("overpay")
                 .hasMessageContaining("฿1,500 is currently outstanding");
@@ -490,7 +505,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         bookingService.updateStatus(booking.getId(), PaidBookings.paidInput(bookingService, booking.getId())); // paid in full
 
         assertThatCode(() -> bookingService.recordFolioPayment(
-                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "0.01")))
+                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "0.01")))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("overpay");
     }
@@ -501,10 +516,10 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
         persistRoomChargePayment(booking, new BigDecimal("500.00"));
 
         assertThatCode(() -> bookingService.recordFolioPayment(
-                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "0.00")))
+                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "0.00")))
                 .isInstanceOf(ValidationException.class);
         assertThatCode(() -> bookingService.recordFolioPayment(
-                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "-50.00")))
+                        booking.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "-50.00")))
                 .isInstanceOf(ValidationException.class);
     }
 }
