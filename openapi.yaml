@@ -827,6 +827,8 @@ paths:
         `PublicOrdering.addPublicOrderItems`.
       security:
         - guestBearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -929,6 +931,8 @@ paths:
         limited per guest account, same shape as `submitGuestOrder`.
       security:
         - guestBearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -2318,6 +2322,8 @@ paths:
         — nothing the client sends about price or availability is trusted.
         Sends a new-booking notification email on success.
       security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -9214,6 +9220,7 @@ paths:
           required: true
           schema:
             type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -14076,6 +14083,22 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
 
 components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >
+        A random id the client makes for one press of the button and sends again, unchanged, when it repeats that
+        same request because no answer came back. The first request with a key does the work; a repeat changes
+        nothing and answers with what the first one made (no second booking, order line or kitchen ticket). A refused
+        request keeps no key, so it may be sent again. The same key on a different request is a 409. Optional:
+        without it every request is a new one.
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+        pattern: '^[A-Za-z0-9-]+$'
   securitySchemes:
     bearerAuth:
       type: http
@@ -14675,6 +14698,12 @@ components:
             missed departures show.
         roomOccupant:
           $ref: "#/components/schemas/TodayBoardRoomOccupant"
+        dueYesterday:
+          type: string
+          description: >
+            `arrivingToday` only: the line to show for a guest who was due yesterday and has not arrived, listed
+            until 06:00 because they may still come during the night ("Was due yesterday (26 Dec 2026)"). Absent for
+            a guest due today.
         roomStillHeld:
           $ref: "#/components/schemas/RoomStillHeld"
 
@@ -14817,7 +14846,8 @@ components:
       description: >
         Response of `GET /bookings/today` - the front desk's daily working set, in the three
         groups reception actually thinks in. `arrivingToday` (`checkIn` = today,
-        `occupancyStatus` = `EXPECTED`), `departingToday` (`checkOut` on or before today,
+        `occupancyStatus` = `EXPECTED`; until 06:00 hotel time also yesterday's arrivals who have not come yet, first
+        in the list, see `TodayBoardEntry.dueYesterday`), `departingToday` (`checkOut` on or before today,
         `occupancyStatus` = `CHECKED_IN` - an overdue guest who should have left on an earlier day
         is still due out, see `TodayBoardEntry.overdueDays`), or `inHouse` (`occupancyStatus` =
         `CHECKED_IN`, regardless of date - a guest mid-stay, not just one departing today;
@@ -19998,6 +20028,13 @@ components:
         - PAYSLIP_DELETED
         - PAYSLIP_SETTINGS_UPDATED
         - PAYSLIP_PROFILE_UPDATED
+        - ROOM_DELETED
+        - POS_TABLE_CREATED
+        - POS_TABLE_UPDATED
+        - POS_TABLE_DELETED
+        - PRINTER_CREATED
+        - PRINTER_UPDATED
+        - PRINTER_DELETED
 
     AuditEntityType:
       type: string
@@ -20011,7 +20048,7 @@ components:
         (`entityType=Booking` 400s while `entityType=BOOKING` works), which is exactly the
         asymmetry every other enum in this API avoids by keeping its JSON value identical to its
         Java constant name.
-      enum: [BOOKING, ROOM, ORDER, SHIFT, USER, ROOM_UNIT, PROPERTY_MAP, PRINT_JOB, MAINTENANCE_TASK, TABLE, SPA_APPOINTMENT, GUEST, SPA_MAP, SHIFT_CODE, ROSTER_ENTRY, STAFF_AREA_COVERAGE_RULE, ATTENDANCE_PUNCH, EMPLOYEE_PAY_RATE, ATTENDANCE_DEVICE, MENU_ITEM, PAYMENT, SETTINGS, NIGHT_AUDIT, LEDGER_ENTRY, LEDGER_ACCOUNT, SITEMINDER_ROOM_TYPE_MAPPING, RESTAURANT_MAP, GYM_DEVICE, GYM_RESERVATION, GYM_HALL_SETTINGS, LIGHTING_DEVICE, SHIFT_CHANGE_REQUEST, MEDICAL_CERTIFICATE, PAYSLIP]
+      enum: [BOOKING, ROOM, ORDER, SHIFT, USER, ROOM_UNIT, PROPERTY_MAP, PRINT_JOB, MAINTENANCE_TASK, TABLE, SPA_APPOINTMENT, GUEST, SPA_MAP, SHIFT_CODE, ROSTER_ENTRY, STAFF_AREA_COVERAGE_RULE, ATTENDANCE_PUNCH, EMPLOYEE_PAY_RATE, ATTENDANCE_DEVICE, MENU_ITEM, PAYMENT, SETTINGS, NIGHT_AUDIT, LEDGER_ENTRY, LEDGER_ACCOUNT, SITEMINDER_ROOM_TYPE_MAPPING, RESTAURANT_MAP, GYM_DEVICE, GYM_RESERVATION, GYM_HALL_SETTINGS, LIGHTING_DEVICE, SHIFT_CHANGE_REQUEST, MEDICAL_CERTIFICATE, PAYSLIP, PRINTER]
 
     AuditLogEntry:
       type: object

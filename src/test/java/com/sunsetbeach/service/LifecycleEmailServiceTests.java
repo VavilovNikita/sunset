@@ -185,7 +185,13 @@ class LifecycleEmailServiceTests extends AbstractIntegrationTest {
     }
 
     private BookingEntity departedYesterday(Fixture f) {
-        return booking(f, TODAY.minusDays(3), TODAY.minusDays(1), BookingStatus.PAID);
+        return stayEndedYesterday(f, OccupancyStatus.CHECKED_OUT);
+    }
+
+    private BookingEntity stayEndedYesterday(Fixture f, OccupancyStatus occupancy) {
+        BookingEntity booking = booking(f, TODAY.minusDays(3), TODAY.minusDays(1), BookingStatus.PAID);
+        booking.setOccupancyStatus(occupancy);
+        return bookingRepository.saveAndFlush(booking);
     }
 
     private BookingEntity lastStayedLongAgo(Fixture f) {
@@ -249,6 +255,19 @@ class LifecycleEmailServiceTests extends AbstractIntegrationTest {
         lifecycleEmailService.sweep();
 
         verify(emailService).sendPostStayEmail(eq(f.email()), any(), any(), any(), any(), isNull(), any());
+    }
+
+    @Test
+    void postStay_goesOnlyToAGuestWhoCheckedOut() {
+        Fixture neverArrived = eligibleGuest();
+        stayEndedYesterday(neverArrived, OccupancyStatus.EXPECTED);
+        Fixture stillInTheRoom = eligibleGuest();
+        stayEndedYesterday(stillInTheRoom, OccupancyStatus.CHECKED_IN);
+
+        lifecycleEmailService.sweep();
+
+        assertThat(logFor(neverArrived)).isEmpty();
+        assertThat(logFor(stillInTheRoom)).isEmpty();
     }
 
     @Test
@@ -495,7 +514,9 @@ class LifecycleEmailServiceTests extends AbstractIntegrationTest {
         configure(true, 7, true, 2, null, false, 12);
         Fixture f = eligibleGuest();
         booking(f, TODAY.plusDays(7), TODAY.plusDays(9), BookingStatus.CONFIRMED);
-        booking(f, TODAY.minusDays(5), TODAY.minusDays(2), BookingStatus.PAID);
+        BookingEntity stayed = booking(f, TODAY.minusDays(5), TODAY.minusDays(2), BookingStatus.PAID);
+        stayed.setOccupancyStatus(OccupancyStatus.CHECKED_OUT);
+        bookingRepository.saveAndFlush(stayed);
 
         lifecycleEmailService.sweep();
 

@@ -38,6 +38,8 @@ public class TodayBoardEntry {
 
   private TodayBoardRoomOccupant roomOccupant;
 
+  private String dueYesterday;
+
   private RoomStillHeld roomStillHeld;
 
   public TodayBoardEntry() {
@@ -186,6 +188,25 @@ public class TodayBoardEntry {
     this.roomOccupant = roomOccupant;
   }
 
+  public TodayBoardEntry dueYesterday(String dueYesterday) {
+    this.dueYesterday = dueYesterday;
+    return this;
+  }
+
+  /**
+   * `arrivingToday` only: the line to show for a guest who was due yesterday and has not arrived, listed until 06:00 because they may still come during the night (\"Was due yesterday (26 Dec 2026)\"). Absent for a guest due today. 
+   * @return dueYesterday
+   */
+  
+  @JsonProperty("dueYesterday")
+  public String getDueYesterday() {
+    return dueYesterday;
+  }
+
+  public void setDueYesterday(String dueYesterday) {
+    this.dueYesterday = dueYesterday;
+  }
+
   public TodayBoardEntry roomStillHeld(RoomStillHeld roomStillHeld) {
     this.roomStillHeld = roomStillHeld;
     return this;
@@ -221,12 +242,13 @@ public class TodayBoardEntry {
         Objects.equals(this.overstayIncludesTonight, todayBoardEntry.overstayIncludesTonight) &&
         Objects.equals(this.overdueDays, todayBoardEntry.overdueDays) &&
         Objects.equals(this.roomOccupant, todayBoardEntry.roomOccupant) &&
+        Objects.equals(this.dueYesterday, todayBoardEntry.dueYesterday) &&
         Objects.equals(this.roomStillHeld, todayBoardEntry.roomStillHeld);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(pendingRoomMove, booking, outstandingBalance, overstayNights, overstayIncludesTonight, overdueDays, roomOccupant, roomStillHeld);
+    return Objects.hash(pendingRoomMove, booking, outstandingBalance, overstayNights, overstayIncludesTonight, overdueDays, roomOccupant, dueYesterday, roomStillHeld);
   }
 
   @Override
@@ -240,6 +262,7 @@ public class TodayBoardEntry {
     sb.append("    overstayIncludesTonight: ").append(toIndentedString(overstayIncludesTonight)).append("\n");
     sb.append("    overdueDays: ").append(toIndentedString(overdueDays)).append("\n");
     sb.append("    roomOccupant: ").append(toIndentedString(roomOccupant)).append("\n");
+    sb.append("    dueYesterday: ").append(toIndentedString(dueYesterday)).append("\n");
     sb.append("    roomStillHeld: ").append(toIndentedString(roomStillHeld)).append("\n");
     sb.append("}");
     return sb.toString();

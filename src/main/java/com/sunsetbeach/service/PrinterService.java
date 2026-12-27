@@ -106,12 +106,14 @@ public class PrinterService {
         PrinterEntity entity = new PrinterEntity();
         printerMapper.applyInput(entity, input);
         try {
-            return withActivity(List.of(printerMapper.toDto(printerRepository.saveAndFlush(entity)))).get(0);
+            entity = printerRepository.saveAndFlush(entity);
         } catch (DataIntegrityViolationException e) {
             // Belt-and-suspenders: the unique partial index (Printer_one_active_per_department)
             // is the real guard against a race between two concurrent activations.
             throw conflictFor(input.getDepartment());
         }
+        auditLogService.record(AuditAction.PRINTER_CREATED, AuditEntityType.PRINTER, entity.getId(), "Printer " + describe(entity) + " created");
+        return withActivity(List.of(printerMapper.toDto(entity))).get(0);
     }
 
     @Transactional
@@ -120,12 +122,29 @@ public class PrinterService {
         if (isActive(input)) {
             requireNoActiveConflict(input.getDepartment(), id);
         }
+        String name = entity.getName();
+        PrinterDepartment department = entity.getDepartment();
+        String address = address(entity);
+        PrinterCodepage codepage = entity.getCodepage();
+        boolean active = entity.isActive();
         printerMapper.applyInput(entity, input);
         try {
-            return withActivity(List.of(printerMapper.toDto(printerRepository.saveAndFlush(entity)))).get(0);
+            entity = printerRepository.saveAndFlush(entity);
         } catch (DataIntegrityViolationException e) {
             throw conflictFor(input.getDepartment());
         }
+
+        List<String> changes = new ArrayList<>();
+        AuditChanges.add(changes, "name", name, entity.getName());
+        AuditChanges.add(changes, "department", AuditChanges.words(department), AuditChanges.words(entity.getDepartment()));
+        AuditChanges.add(changes, "address", address, address(entity));
+        AuditChanges.add(changes, "codepage", codepage, entity.getCodepage());
+        AuditChanges.addActive(changes, active, entity.isActive());
+        if (!changes.isEmpty()) {
+            auditLogService.record(
+                    AuditAction.PRINTER_UPDATED, AuditEntityType.PRINTER, entity.getId(), "Printer " + name + " changed: " + String.join(", ", changes));
+        }
+        return withActivity(List.of(printerMapper.toDto(entity))).get(0);
     }
 
     @Transactional
@@ -134,7 +153,19 @@ public class PrinterService {
         if (printJobRepository.existsByPrinterId(id)) {
             throw new ConflictException("This printer has existing print jobs and can't be deleted.");
         }
+        String description = describe(entity);
         printerRepository.delete(entity);
+        // Flushed so a delete the database refuses is known before the history says it happened.
+        printerRepository.flush();
+        auditLogService.record(AuditAction.PRINTER_DELETED, AuditEntityType.PRINTER, id, "Printer " + description + " deleted");
+    }
+
+    private static String describe(PrinterEntity printer) {
+        return printer.getName() + " (" + AuditChanges.words(printer.getDepartment()) + ", " + address(printer) + ")";
+    }
+
+    private static String address(PrinterEntity printer) {
+        return printer.getHost() + ":" + printer.getPort();
     }
 
     @Transactional

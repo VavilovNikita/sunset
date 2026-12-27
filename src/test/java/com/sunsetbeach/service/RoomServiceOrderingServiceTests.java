@@ -149,9 +149,9 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
         String hiddenId = hidden.getId();
         String treatmentId = treatment.getId();
 
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, List.of(new OrderItemInput(hiddenId, 1))))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, List.of(new OrderItemInput(hiddenId, 1)), null))
                 .isInstanceOf(com.sunsetbeach.error.ValidationException.class);
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, List.of(new OrderItemInput(treatmentId, 1))))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, List.of(new OrderItemInput(treatmentId, 1)), null))
                 .isInstanceOf(com.sunsetbeach.error.ValidationException.class);
         assertThat(orderRepository.count()).isEqualTo(ordersBefore);
     }
@@ -160,7 +160,7 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
     void checkedInGuest_submit_orderLandsSent_andItemsCarryThrough() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
 
-        GuestOrderView view = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView view = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
         assertThat(view.getStatus()).isEqualTo(OrderStatus.SENT);
         assertThat(view.getItems()).hasSize(1);
@@ -176,50 +176,50 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
     @Test
     void expected_submit_isRejected() {
         String bookingId = persistBooking(GUEST_EMAIL, OccupancyStatus.EXPECTED);
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void checkedOut_submit_isRejected() {
         String bookingId = persistBooking(GUEST_EMAIL, OccupancyStatus.CHECKED_OUT);
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void noShow_submit_isRejected() {
         String bookingId = persistBooking(GUEST_EMAIL, OccupancyStatus.NO_SHOW);
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void wrongOwner_submit_isRejected() {
         String bookingId = checkedInBooking("someone-else@example.com");
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void unknownBooking_submit_isRejected() {
-        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, "does-not-exist", oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.submit(GUEST_EMAIL, "does-not-exist", oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void ownerMatch_isCaseInsensitive() {
         String bookingId = checkedInBooking("Guest@Example.com");
-        GuestOrderView view = roomServiceOrderingService.submit("guest@example.com", bookingId, oneMojito());
+        GuestOrderView view = roomServiceOrderingService.submit("guest@example.com", bookingId, oneMojito(), null);
         assertThat(view.getStatus()).isEqualTo(OrderStatus.SENT);
     }
 
     @Test
     void secondRound_whileStillCheckedIn_succeeds_asAnotherLine_becauseTheFirstWasAlreadySent() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
-        GuestOrderView first = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView first = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
-        GuestOrderView second = roomServiceOrderingService.addItems(GUEST_EMAIL, first.getId(), oneMojito());
+        GuestOrderView second = roomServiceOrderingService.addItems(GUEST_EMAIL, first.getId(), oneMojito(), null);
 
         // The first round's line is already on the kitchen's paper (sentAt set), and a sent line is
         // never bumped on-screen with no matching change on that paper - so the second round is its
@@ -232,29 +232,29 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
     @Test
     void secondRound_afterCheckedOutBetweenCalls_isRejected() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
-        GuestOrderView first = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView first = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow();
         booking.setOccupancyStatus(OccupancyStatus.CHECKED_OUT);
         bookingRepository.saveAndFlush(booking);
 
-        assertThatThrownBy(() -> roomServiceOrderingService.addItems(GUEST_EMAIL, first.getId(), oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.addItems(GUEST_EMAIL, first.getId(), oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void addItems_wrongOwner_isRejected() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
-        GuestOrderView order = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView order = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
-        assertThatThrownBy(() -> roomServiceOrderingService.addItems("someone-else@example.com", order.getId(), oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.addItems("someone-else@example.com", order.getId(), oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
     @Test
     void getById_ownOrder_succeedsEvenAfterCheckOut() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
-        GuestOrderView order = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView order = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow();
         booking.setOccupancyStatus(OccupancyStatus.CHECKED_OUT);
@@ -267,7 +267,7 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
     @Test
     void getById_wrongOwner_isRejected() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
-        GuestOrderView order = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView order = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
         assertThatThrownBy(() -> roomServiceOrderingService.getById("someone-else@example.com", order.getId()))
                 .isInstanceOf(NotFoundException.class);
@@ -293,7 +293,7 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> roomServiceOrderingService.getById(GUEST_EMAIL, tableOrder.getId()))
                 .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> roomServiceOrderingService.addItems(GUEST_EMAIL, tableOrder.getId(), oneMojito()))
+        assertThatThrownBy(() -> roomServiceOrderingService.addItems(GUEST_EMAIL, tableOrder.getId(), oneMojito(), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
@@ -305,7 +305,7 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
     @Test
     void closeWithRoomCharge_stillWorksUnchangedForARoomServiceOrder() {
         String bookingId = checkedInBooking(GUEST_EMAIL);
-        GuestOrderView placed = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito());
+        GuestOrderView placed = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
 
         UserEntity cashier = new UserEntity();
         cashier.setEmail("cashier-" + UUID.randomUUID() + "@example.com");

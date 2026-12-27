@@ -5,6 +5,7 @@ import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.GuestEntity;
+import com.sunsetbeach.entity.GuestRequestEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.entity.OrderItemEntity;
 import com.sunsetbeach.entity.PaymentEntity;
@@ -126,6 +127,7 @@ public class BookingService {
     private final SpaBookingCancellationService spaBookingCancellation;
     private final GymReservationService gymReservations;
     private final PlatformTransactionManager transactionManager;
+    private final GuestRequestService guestRequests;
 
     public BookingService(
             RoomRepository roomRepository,
@@ -150,7 +152,9 @@ public class BookingService {
             SpaBookingCancellationService spaBookingCancellation,
             GymReservationService gymReservations,
             PlatformTransactionManager transactionManager,
+            GuestRequestService guestRequests,
             Clock clock) {
+        this.guestRequests = guestRequests;
         this.clock = clock;
         this.transactionManager = transactionManager;
         this.gymReservations = gymReservations;
@@ -192,6 +196,19 @@ public class BookingService {
     }
 
     public Booking createBooking(BookingCreateInput input) {
+        return createBooking(input, null);
+    }
+
+    /**
+     * {@code requestKey} (nullable) is the guest's {@code Idempotency-Key}: a repeat of a request that already made a
+     * booking is answered with that booking - nothing is written and no email goes out again.
+     */
+    public Booking createBooking(BookingCreateInput input, String requestKey) {
+        String fingerprint = GuestRequestService.bookingFingerprint(input);
+        Booking earlier = bookingMadeEarlier(requestKey, fingerprint);
+        if (earlier != null) {
+            return earlier;
+        }
         LocalDate checkIn = LocalDate.parse(input.getCheckIn());
         LocalDate checkOut = LocalDate.parse(input.getCheckOut());
         if (!checkIn.isBefore(checkOut)) {
@@ -218,8 +235,15 @@ public class BookingService {
                     checkIn,
                     checkOut,
                     input.getAdults(),
-                    BookingInputRules.childrenOrZero(input.getChildren()));
-        } catch (DataAccessException | TransactionSystemException e) {
+                    BookingInputRules.childrenOrZero(input.getChildren()),
+                    requestKey,
+                    fingerprint);
+        } catch (ConflictException | DataAccessException | TransactionSystemException e) {
+            // Two copies of one request at once: the other one won, and its booking is the answer to both.
+            Booking twin = bookingMadeEarlier(requestKey, fingerprint);
+            if (twin != null) {
+                return twin;
+            }
             if (isSerializationFailure(e)) {
                 throw new ConflictException("Someone just booked these dates — please try again.");
             }
@@ -229,6 +253,17 @@ public class BookingService {
         GuestEntity guest = linkGuestQuietly(saved);
         emailService.sendNewBookingEmail(saved, room);
         return bookingMapper.toDto(saved, room, null, guest, loadSegments(saved.getId()));
+    }
+
+    private Booking bookingMadeEarlier(String requestKey, String fingerprint) {
+        String bookingId = guestRequests.earlier(requestKey, fingerprint).map(GuestRequestEntity::getBookingId).orElse(null);
+        if (bookingId == null) {
+            return null;
+        }
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        RoomEntity room = roomRepository.findById(booking.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
+        // What staff wrote about the stay since is not the guest's to read.
+        return bookingMapper.toDto(booking, room, null, null, loadSegments(bookingId)).notes(null).paymentNote(null);
     }
 
     /**

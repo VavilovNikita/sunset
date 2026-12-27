@@ -78,11 +78,11 @@ public class BookingController implements BookingsApi {
     }
 
     @Override
-    public ResponseEntity<Booking> createBooking(BookingCreateInput bookingCreateInput) {
+    public ResponseEntity<Booking> createBooking(BookingCreateInput bookingCreateInput, String idempotencyKey) {
         // This is the one public, unauthenticated write in the whole API - see
         // BookingRateLimiter's javadoc for what this does and doesn't protect against.
         bookingRateLimiter.checkAllowedAndRecord(ClientIpResolver.resolve(request));
-        return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.createBooking(bookingCreateInput));
+        return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.createBooking(bookingCreateInput, idempotencyKey));
     }
 
     @Override

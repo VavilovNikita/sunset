@@ -108,7 +108,7 @@ class GuestOrderControllerTests {
 
     @Test
     void submit_withValidToken_returnsCreatedView() throws Exception {
-        when(roomServiceOrderingService.submit(eq("guest@example.com"), eq("b1"), any())).thenReturn(view());
+        when(roomServiceOrderingService.submit(eq("guest@example.com"), eq("b1"), any(), any())).thenReturn(view());
 
         mockMvc.perform(post("/guest/orders")
                         .header("Authorization", tokenFor("guest-1"))
@@ -121,7 +121,7 @@ class GuestOrderControllerTests {
 
     @Test
     void addItems_withValidToken_returnsCreatedView() throws Exception {
-        when(roomServiceOrderingService.addItems(eq("guest@example.com"), eq("order-1"), any())).thenReturn(view());
+        when(roomServiceOrderingService.addItems(eq("guest@example.com"), eq("order-1"), any(), any())).thenReturn(view());
 
         mockMvc.perform(post("/guest/orders/order-1/items")
                         .header("Authorization", tokenFor("guest-1"))
@@ -158,7 +158,7 @@ class GuestOrderControllerTests {
      */
     @Test
     void submit_pastTheRateLimit_isTooManyRequests() throws Exception {
-        when(roomServiceOrderingService.submit(anyString(), anyString(), any())).thenReturn(view());
+        when(roomServiceOrderingService.submit(anyString(), anyString(), any(), any())).thenReturn(view());
         String token = tokenFor("guest-rate-submit");
         String body = "{\"bookingId\":\"b1\",\"items\":[{\"menuItemId\":\"m1\",\"quantity\":1}]}";
 
@@ -174,7 +174,7 @@ class GuestOrderControllerTests {
     /** Same rate limiter bean as {@code submit} (keyed on guest account id, not per-endpoint) - its own guest id, same reasoning as that test. */
     @Test
     void addItems_pastTheRateLimit_isTooManyRequests() throws Exception {
-        when(roomServiceOrderingService.addItems(anyString(), anyString(), any())).thenReturn(view());
+        when(roomServiceOrderingService.addItems(anyString(), anyString(), any(), any())).thenReturn(view());
         String token = tokenFor("guest-rate-additems");
         String body = "[{\"menuItemId\":\"m1\",\"quantity\":1}]";
 

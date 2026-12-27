@@ -41,6 +41,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -403,11 +404,18 @@ public class BookingOccupancyService {
     public TodayBoard getTodayBoard() {
         LocalDate today = LocalDate.now(clock);
         Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit = overstayRule.inHouseByRoomUnit();
-        List<TodayBoardEntry> arriving = bookingRepository
-                .findByOccupancyStatusAndStatusNotAndCheckInIs(OccupancyStatus.EXPECTED, BookingStatus.CANCELLED, today)
-                .stream()
-                .map(b -> toEntry(b, today, inHouseByUnit).roomOccupant(roomOccupant(inHouseByUnit, b)))
-                .toList();
+        List<TodayBoardEntry> arriving = new ArrayList<>();
+        // A guest who lands late comes after midnight: until the hour a check-in still counts for the night before
+        // (OverstayRule), yesterday's arrivals stay on the board. After it they are the night audit's.
+        if (LocalTime.now(clock).isBefore(OverstayRule.NIGHT_ARRIVAL_UNTIL)) {
+            LocalDate yesterday = today.minusDays(1);
+            for (BookingEntity late : expectedOn(yesterday)) {
+                arriving.add(arrivalEntry(late, today, inHouseByUnit).dueYesterday("Was due yesterday (" + DateText.date(yesterday) + ")"));
+            }
+        }
+        for (BookingEntity arrival : expectedOn(today)) {
+            arriving.add(arrivalEntry(arrival, today, inHouseByUnit));
+        }
         // On or before today, not only on it: a guest who should have left on an earlier day is
         // still due out (OverstayRule), and this list is where the desk's check-out button lives.
         List<TodayBoardEntry> departing = bookingRepository
@@ -421,6 +429,14 @@ public class BookingOccupancyService {
                 .map(b -> toEntry(b, today, inHouseByUnit))
                 .toList();
         return new TodayBoard(arriving, departing, inHouse).roomConflicts(roomConflicts(arriving, inHouse, inHouseByUnit));
+    }
+
+    private List<BookingEntity> expectedOn(LocalDate day) {
+        return bookingRepository.findByOccupancyStatusAndStatusNotAndCheckInIs(OccupancyStatus.EXPECTED, BookingStatus.CANCELLED, day);
+    }
+
+    private TodayBoardEntry arrivalEntry(BookingEntity arrival, LocalDate today, Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit) {
+        return toEntry(arrival, today, inHouseByUnit).roomOccupant(roomOccupant(inHouseByUnit, arrival));
     }
 
     /** What needs somebody first; the ordinary turnover, which is only information, last. */
@@ -443,10 +459,11 @@ public class BookingOccupancyService {
         List<RoomConflict> conflicts = new ArrayList<>();
         for (TodayBoardEntry entry : arriving) {
             Booking booking = entry.getBooking();
+            String arrives = entry.getDueYesterday() == null ? " arrives today" : " was due yesterday";
             CheckInRoomNeeded needed = booking.getCheckInRoomNeeded();
             if (needed != null) {
                 conflicts.add(new RoomConflict(RoomConflictKind.ARRIVAL_WITHOUT_ROOM, false,
-                        booking.getGuestName() + " arrives today with no room assigned (" + needed.getRoomName() + ")", booking.getId())
+                        booking.getGuestName() + arrives + " with no room assigned (" + needed.getRoomName() + ")", booking.getId())
                         .roomName(needed.getRoomName()));
                 continue;
             }
@@ -464,7 +481,7 @@ public class BookingOccupancyService {
                         : turnover ? "is due out today"
                         : there.awaitingRoom() ? "is still there (new room not chosen yet)" : "is still checked in there";
                 conflicts.add(new RoomConflict(kind, turnover,
-                        "Room " + label + ": " + booking.getGuestName() + " arrives today, " + there.booking().getGuestName() + " " + why,
+                        "Room " + label + ": " + booking.getGuestName() + arrives + ", " + there.booking().getGuestName() + " " + why,
                         there.booking().getId())
                         .roomLabel(label));
             });

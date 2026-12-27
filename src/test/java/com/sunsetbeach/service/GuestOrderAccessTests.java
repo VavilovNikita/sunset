@@ -110,7 +110,7 @@ class GuestOrderAccessTests extends AbstractIntegrationTest {
     void wrongToken_addItems_isNotFound() {
         Order order = orderService.create(new OrderCreateInput(), waiter.getId());
 
-        assertThatThrownBy(() -> orderService.addGuestItems(order.getId(), "wrong-token", List.of(new OrderItemInput(mojito.getId(), 1))))
+        assertThatThrownBy(() -> orderService.addGuestItems(order.getId(), "wrong-token", List.of(new OrderItemInput(mojito.getId(), 1)), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
@@ -142,7 +142,7 @@ class GuestOrderAccessTests extends AbstractIntegrationTest {
         openShiftFor(cashier);
         orderService.close(order.getId(), new CloseOrderInput(PaymentMethod.CASH), cashier.getId());
 
-        assertThatThrownBy(() -> orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 1))))
+        assertThatThrownBy(() -> orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 1)), null))
                 .isInstanceOf(NotFoundException.class);
     }
 
@@ -179,11 +179,11 @@ class GuestOrderAccessTests extends AbstractIntegrationTest {
         Order order = orderService.create(new OrderCreateInput(), waiter.getId());
         String token = order.getGuestAccessToken().get();
 
-        GuestOrderView view = orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 1)));
+        GuestOrderView view = orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 1)), null);
         // A second add of the same item merges into the existing unsent line, same as the staff
         // path (OrderItemMergingTests) - proves this delegates into the real addItems rather than
         // reimplementing it.
-        view = orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 2)));
+        view = orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 2)), null);
 
         assertThat(view.getItems()).hasSize(1);
         assertThat(view.getItems().get(0).getQuantity()).isEqualTo(3);
