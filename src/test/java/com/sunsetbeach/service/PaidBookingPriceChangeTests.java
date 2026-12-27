@@ -101,6 +101,8 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
             jdbc.update("DELETE FROM \"JournalLine\" WHERE \"entryId\" IN (SELECT id FROM \"JournalEntry\" WHERE \"sourceId\" IN (" + in + "))", sources.toArray());
             jdbc.update("DELETE FROM \"JournalEntry\" WHERE \"sourceId\" IN (" + in + ")", sources.toArray());
             jdbc.update("DELETE FROM \"FolioPayment\" WHERE \"bookingId\" = ?", bookingId);
+            jdbc.update("DELETE FROM \"Payment\" WHERE \"bookingId\" = ?", bookingId);
+            jdbc.update("DELETE FROM \"Order\" WHERE \"bookingId\" = ?", bookingId);
             jdbc.update("DELETE FROM \"AuditLog\" WHERE \"entityId\" = ?", bookingId);
         }
         List<String> segmentBookings = segmentRepository.findAll().stream()
@@ -117,6 +119,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         }
         roomIds.clear();
         bookingIds.clear();
+        jdbc.update("DELETE FROM \"Shift\" WHERE \"openedByUserId\" = ?", userId);
         userRepository.deleteById(userId);
     }
 
@@ -351,6 +354,47 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(status(b)).isEqualTo(BookingStatus.CONFIRMED);
         assertMoney(folio(b).getBalanceDue(), "1500");
         assertMoney(folio(b).getSettledOutside(), "0");
+    }
+
+    // --- A bar charge between the payment and the price change ---------------------------------
+
+    /**
+     * The room is paid, dinner goes to the room, then the stay is extended. The dinner used to read as "settled outside", so
+     * reopening the booking also recorded a payment (method OTHER) that nobody had made - and the dinner was gone for good.
+     */
+    @Test
+    void extendingAPaidStayWithALaterBarCharge_owesTheNightAndTheCharge_andInventsNoPayment() {
+        RoomEntity standard = room("1000.00");
+        RoomUnitEntity unit = unit(standard, 0);
+        Booking b = booking(standard, unit, TODAY.plusDays(5), 2); // 2 000
+        markPaid(b);
+        chargeToRoom(b, "450.00");
+        assertMoney(folio(b).getBalanceDue(), "450");
+
+        bookingService.updateSchedule(b.getId(), new BookingScheduleInput(TODAY.plusDays(5).toString(), TODAY.plusDays(8).toString()).roomUnitId(unit.getId()));
+
+        BookingFolio f = folio(b);
+        assertMoney(f.getPaidTotal(), "2000");
+        assertMoney(f.getSettledOutside(), "0");
+        assertMoney(f.getBalanceDue(), "1450");
+        assertThat(bookingService.listFolioPayments(b.getId())).hasSize(1);
+
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1450.00"));
+        assertThat(status(b)).isEqualTo(BookingStatus.PAID);
+        assertMoney(folio(b).getBalanceDue(), "0");
+        assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000"); // the room only - the bar posts under its own order
+    }
+
+    /** A POS order closed as "charge to room", as it stands in the tables. */
+    private void chargeToRoom(Booking b, String amount) {
+        String order = UUID.randomUUID().toString();
+        String shift = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO \"Order\" (id, status, total, \"bookingId\", \"openedByUserId\") VALUES (?, 'PAID', ?, ?, ?)",
+                order, new BigDecimal(amount), b.getId(), userId);
+        jdbc.update("INSERT INTO \"Shift\" (id, \"openedByUserId\", status) VALUES (?, ?, 'CLOSED')", shift, userId);
+        jdbc.update("INSERT INTO \"Payment\" (id, \"orderId\", method, amount, \"bookingId\", \"recordedByUserId\", \"shiftId\", \"createdAt\") "
+                        + "VALUES (?, ?, 'ROOM_CHARGE', ?, ?, ?, ?, now() AT TIME ZONE 'UTC')",
+                UUID.randomUUID().toString(), order, new BigDecimal(amount), b.getId(), userId, shift);
     }
 
     // --- Legacy: PAID by hand, the room collected outside the system ---------------------------

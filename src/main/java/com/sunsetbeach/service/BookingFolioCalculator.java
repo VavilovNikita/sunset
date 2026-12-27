@@ -12,6 +12,7 @@ import com.sunsetbeach.repository.OverstayChargeRepository;
 import com.sunsetbeach.repository.PaymentRepository;
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,8 +28,10 @@ import org.springframework.stereotype.Component;
  * <p>Charged: the room ({@code totalPrice} + {@code earlyDepartureFee}; nothing for a {@code
  * CANCELLED} booking, and nothing for a guest marked {@code NO_SHOW} - the stay never happened and
  * the hotel does not bill it; whatever else was charged to the booking still counts) and every {@code ROOM_CHARGE} {@link PaymentEntity}. Collected: every {@link
- * FolioPaymentEntity}, applied to the POS charges first and then to the room - so "owes for the
- * bar" clears before the room does, matching how the desk collects. A booking marked {@code PAID}
+ * FolioPaymentEntity}, applied to the POS charges that were on the folio when it was taken and then to the room - so
+ * "owes for the bar" clears before the room does, matching how the desk collects. A charge made <i>after</i> a payment
+ * never takes back money that already went to the room ({@link #paidToChargesFirst}): it is simply owed, unless the guest
+ * has a credit. A booking marked {@code PAID}
  * by hand had the rest of its room collected outside this system (an OTA prepayment, a bank
  * transfer): that remainder is {@code settledOutside}. Once folio payments cover the room, {@code
  * BookingService#recordFolioPayment} sets {@code PAID} itself, and {@code settledOutside} is zero -
@@ -131,7 +134,30 @@ public class BookingFolioCalculator {
         BigDecimal overstayAmount = overstay.stream().map(OverstayChargeEntity::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new FolioBreakdown(
                 booking.getTotalPrice(), booking.getEarlyDepartureFee(), roomChargesGross, charges.size(), paid, booking.getStatus(), booking.getOccupancyStatus(), neverArrivedAndOver(booking, java.time.LocalDate.now(clock)),
-                overstay.size(), overstayAmount, overstay.stream().anyMatch(c -> c.getDate().equals(java.time.LocalDate.now(clock))));
+                overstay.size(), overstayAmount, overstay.stream().anyMatch(c -> c.getDate().equals(java.time.LocalDate.now(clock))),
+                paidToChargesFirst(charges, payments));
+    }
+
+    /**
+     * How much of the folio payments went to POS charges because those charges were already on the folio, and still unpaid,
+     * when the money was taken. The order matters only for what is left for the room: a guest who paid for the room and then
+     * charges dinner to it owes the dinner. Laying all payments over all charges at once let the dinner "use up" the room's
+     * money, and on a {@code PAID} booking the hole read as {@code settledOutside} - the dinner was silently written off.
+     */
+    static BigDecimal paidToChargesFirst(List<PaymentEntity> charges, List<FolioPaymentEntity> payments) {
+        List<PaymentEntity> chargesInOrder = charges.stream().sorted(Comparator.comparing(PaymentEntity::getCreatedAt)).toList();
+        BigDecimal unpaid = BigDecimal.ZERO;
+        BigDecimal result = BigDecimal.ZERO;
+        int next = 0;
+        for (FolioPaymentEntity payment : payments.stream().sorted(Comparator.comparing(FolioPaymentEntity::getCreatedAt)).toList()) {
+            while (next < chargesInOrder.size() && !chargesInOrder.get(next).getCreatedAt().isAfter(payment.getCreatedAt())) {
+                unpaid = unpaid.add(chargesInOrder.get(next++).getAmount());
+            }
+            BigDecimal taken = payment.getAmount().min(unpaid);
+            unpaid = unpaid.subtract(taken);
+            result = result.add(taken);
+        }
+        return result;
     }
 
     public record FolioBreakdown(
@@ -145,7 +171,17 @@ public class BookingFolioCalculator {
             boolean neverArrivedAndOver,
             int overstayNights,
             BigDecimal overstayAmount,
-            boolean overstayIncludesTonight) {
+            boolean overstayIncludesTonight,
+            BigDecimal paidToChargesFirst) {
+
+        /** A folio whose POS charges were all there before any payment was taken. */
+        public FolioBreakdown(
+                BigDecimal stayPrice, BigDecimal earlyDepartureFee, BigDecimal roomChargesGross, int roomChargeCount, BigDecimal paid,
+                BookingStatus status, OccupancyStatus occupancy, boolean neverArrivedAndOver, int overstayNights, BigDecimal overstayAmount,
+                boolean overstayIncludesTonight) {
+            this(stayPrice, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, status, occupancy, neverArrivedAndOver, overstayNights,
+                    overstayAmount, overstayIncludesTonight, paid.min(roomChargesGross));
+        }
 
         /** A folio with no overstay - everything that is not a guest staying past check-out. */
         public FolioBreakdown(
@@ -165,7 +201,7 @@ public class BookingFolioCalculator {
 
         /** The same folio with the room priced at {@code price} - the check-out preview's "nights stayed only" choice. */
         public FolioBreakdown withStayPrice(BigDecimal price) {
-            return new FolioBreakdown(price, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, status, occupancy, neverArrivedAndOver, overstayNights, overstayAmount, overstayIncludesTonight);
+            return new FolioBreakdown(price, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, status, occupancy, neverArrivedAndOver, overstayNights, overstayAmount, overstayIncludesTonight, paidToChargesFirst);
         }
 
         /**
@@ -190,17 +226,18 @@ public class BookingFolioCalculator {
             return roomOwed().add(overstayOwed()).add(roomChargesGross);
         }
 
+        /** What the POS charges got: their own share, and whatever is left over once the room is covered (a credit). */
         public BigDecimal paidToCharges() {
-            return paid.min(roomChargesGross);
+            return paid.subtract(paidToRoom()).min(roomChargesGross);
         }
 
         public BigDecimal roomChargesOutstanding() {
             return roomChargesGross.subtract(paidToCharges());
         }
 
-        /** Folio payments that went to the room, after the POS charges were covered. */
+        /** Folio payments that went to the room, after the POS charges that were there before them were covered. */
         public BigDecimal paidToRoom() {
-            return paid.subtract(paidToCharges()).min(roomOwed());
+            return paid.subtract(paidToChargesFirst).min(roomOwed());
         }
 
         public BigDecimal settledOutside() {
@@ -228,7 +265,7 @@ public class BookingFolioCalculator {
          * from a {@code PAID} one it would be zero.
          */
         public FolioBreakdown asUnsettled() {
-            return new FolioBreakdown(stayPrice, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, BookingStatus.CONFIRMED, occupancy, neverArrivedAndOver, overstayNights, overstayAmount, overstayIncludesTonight);
+            return new FolioBreakdown(stayPrice, earlyDepartureFee, roomChargesGross, roomChargeCount, paid, BookingStatus.CONFIRMED, occupancy, neverArrivedAndOver, overstayNights, overstayAmount, overstayIncludesTonight, paidToChargesFirst);
         }
     }
 }

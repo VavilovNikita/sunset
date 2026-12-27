@@ -452,3 +452,41 @@ room's photos) - the screens say so when the image is missing.
 
 A guest still checked in after their check-out is charged for those nights (`OverstayChargeService`, see CLAUDE.md "Availability model"). Nothing needs doing by hand on deploy:
 the migrations only add an enum value and an empty table, and **60 seconds after the backend starts** (then every 5 minutes) the sweep charges every night a checked-in guest is already past check-out - once each (a repeat run changes nothing), each night posted to the ledger dated that night. So for guests overdue at deploy time the balance on their booking, the Today board and the night audit rises by those nights at the room type's price, and Z120's Room Revenue rises with it. To see who will be affected beforehand: `SELECT id, "guestName", "checkOut" FROM "Booking" WHERE "occupancyStatus" = 'CHECKED_IN' AND status <> 'CANCELLED' AND "checkOut" < CURRENT_DATE;` (the night audit's "Missed departures" lists the same people). Rolling the code back leaves the rows and ledger entries in place (harmless, unread); to take a night off a guest, extend the stay over it or check them out.
+
+## Charges made after the room was paid
+
+Until this release a POS charge put on a room that was already `PAID` showed as "settled outside" and nothing was owed for it (CLAUDE.md, "A charge made after the room was paid is owed"). Nothing is stored about it, so after the deploy those folios show the real balance by themselves: guests in the house at once, departed ones in the night audit's "Unpaid balances". No migration and no change to the books: the charge was posted to the ledger when the order was closed, its payment never was.
+
+To see who it concerns, before or after the deploy (read only):
+
+```sql
+-- Read only. Bookings marked PAID whose POS charges came after the room was paid: what the old rule showed as owed,
+-- and what is really owed.
+WITH events AS (
+  SELECT "bookingId" AS id, "createdAt" AS at, 0 AS ord, amount AS delta FROM "Payment" WHERE method = 'ROOM_CHARGE' AND "bookingId" IS NOT NULL
+  UNION ALL
+  SELECT "bookingId", "createdAt", 1, -amount FROM "FolioPayment"
+), running AS (
+  SELECT id, at, ord, sum(delta) OVER (PARTITION BY id ORDER BY at, ord ROWS UNBOUNDED PRECEDING) AS s FROM events
+), unpaid AS ( -- charges still unpaid if a payment only ever covers charges made before it
+  SELECT DISTINCT ON (id) id, s - least(0, min(s) OVER (PARTITION BY id)) AS charges_unpaid FROM running ORDER BY id, at DESC, ord DESC
+), folio AS (
+  SELECT b.id, b."guestName", b."checkIn", b."checkOut", b."occupancyStatus",
+         b."totalPrice" + b."earlyDepartureFee" AS room,
+         coalesce((SELECT sum(amount) FROM "Payment" p WHERE p."bookingId" = b.id AND p.method = 'ROOM_CHARGE'), 0) AS charges,
+         coalesce((SELECT sum(amount) FROM "FolioPayment" f WHERE f."bookingId" = b.id), 0) AS paid,
+         coalesce((SELECT sum(price) FROM "OverstayCharge" o WHERE o."bookingId" = b.id AND o."voidedAt" IS NULL), 0) AS overstay,
+         coalesce(u.charges_unpaid, 0) AS charges_unpaid
+  FROM "Booking" b LEFT JOIN unpaid u ON u.id = b.id
+  WHERE b.status = 'PAID' AND b."occupancyStatus" <> 'NO_SHOW'
+), owed AS (
+  SELECT *, greatest(0, room + charges + overstay - paid - (room - least(room, paid - least(paid, charges)))) AS shown,
+            greatest(0, room + charges + overstay - paid - (room - least(room, paid - (charges - charges_unpaid)))) AS really
+  FROM folio
+)
+SELECT "guestName" AS guest, "checkIn" AS check_in, "checkOut" AS check_out, "occupancyStatus" AS state,
+       room, charges, paid, shown AS shown_as_owed, really AS really_owed, id AS booking_id
+FROM owed WHERE really > shown ORDER BY "checkOut" DESC;
+```
+
+A booking whose price was changed after such a charge also got a payment by method `OTHER` that nobody made (audit entry "... settled outside before the price change, recorded as a payment by method OTHER"). The query does not show those: compare such entries with the booking's restaurant charges by hand.
