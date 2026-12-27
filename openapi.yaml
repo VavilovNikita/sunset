@@ -1273,7 +1273,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Base price and the resolved price for every day of the month.
@@ -1364,7 +1364,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Availability for every day of the month.
@@ -3457,6 +3457,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The booking is cancelled or its guest has checked out - as applying it would answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /bookings/{id}/reprice:
     parameters:
@@ -4385,7 +4391,13 @@ paths:
       operationId: updateTable
       tags: [Tables]
       summary: Update a table
-      description: Requires role `MANAGER` or above. Full replacement of all `TableInput` fields — no partial update.
+      description: >
+        Requires role `MANAGER` or above. Full replacement of all `TableInput` fields — no partial update.
+
+
+        A table may not take what stands on it off the screens: moving it into or out of the `SPA` zone is refused
+        while it has an open order, and moving a spa table out of its zone or switching it off is refused while it has
+        `BOOKED` treatments from today on.
       requestBody:
         required: true
         content:
@@ -4417,6 +4429,14 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Table not found
+        "409":
+          description: The table has an open order or booked treatments that the change would hide.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: Table Spa 2 has booked treatments. Move them to another table or cancel them first.
     delete:
       operationId: deleteTable
       tags: [Tables]
@@ -4442,7 +4462,7 @@ paths:
               example:
                 error: Table not found
         "409":
-          description: This table has open (OPEN/SENT) orders and can't be deleted.
+          description: This table has open (OPEN/SENT) orders, or treatments on record (a spa table that has ever been booked), and can't be deleted.
           content:
             application/json:
               schema:
@@ -5540,7 +5560,7 @@ paths:
       operationId: updateOrder
       tags: [Orders]
       summary: Update an order's note/table, or send it (OPEN -> SENT)
-      description: Requires role `WAITER` or above.
+      description: Requires role `WAITER` or above. Only while the order is `OPEN` or `SENT` - a paid or cancelled one is a record (409).
       requestBody:
         required: true
         content:
@@ -5572,6 +5592,14 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Order not found
+        "409":
+          description: The order is already `PAID` or `CANCELLED`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: This order is already paid and can't be changed.
 
   /orders/{id}/items:
     parameters:
@@ -8959,7 +8987,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Base price and the resolved price for every day of the month.
@@ -9070,7 +9098,7 @@ paths:
           schema:
             type: string
             pattern: '^\d{4}-\d{2}$'
-          description: 'Month key `YYYY-MM`. Defaults to the current UTC month.'
+          description: 'Month key `YYYY-MM`. Defaults to the hotel''s current month (Asia/Bangkok).'
       responses:
         "200":
           description: Availability for every day of the month.

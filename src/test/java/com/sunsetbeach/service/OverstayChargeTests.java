@@ -211,6 +211,19 @@ class OverstayChargeTests extends AbstractIntegrationTest {
         assertThat(bookingService.getFolio(booking.getId()).getOverstayTotal()).isEqualTo("3500.00");
     }
 
+    /** Asked before the sweep has charged the nights (a few minutes past midnight), the preview still says what the check-out will. */
+    @Test
+    void thePreview_countsTheNightsNotChargedYet_likeTheCheckOutItself() {
+        BookingEntity booking = checkedInStay("2033-03-15", "2033-03-18");
+
+        com.sunsetbeach.model.CheckOutPreview preview = occupancyService.previewCheckOut(booking.getId());
+
+        assertThat(preview.getBalanceDueNow()).isEqualTo("7500.00"); // 3 x 1 000, then 1 000 + 2 500 + tonight's 1 000
+        assertThat(preview.getOutstandingBalance()).isEqualTo("6500.00");
+        assertThat(preview.getTonightNotCharged()).isTrue();
+        assertThat(occupancyService.checkOut(booking.getId(), null).getOutstandingBalance()).isEqualTo("6500.00");
+    }
+
     @Test
     void guestLtv_ranksOnTheOverstayNightsToo() {
         BookingEntity booking = checkedInStay("2033-03-15", "2033-03-18");

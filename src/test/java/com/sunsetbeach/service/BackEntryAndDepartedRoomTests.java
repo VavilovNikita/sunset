@@ -7,8 +7,12 @@ import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingScheduleInput;
+import com.sunsetbeach.model.BookingScheduleQuote;
 import com.sunsetbeach.model.CalendarBooking;
 import com.sunsetbeach.model.CheckOutInput;
+import com.sunsetbeach.model.RelocationInput;
+import com.sunsetbeach.model.RelocationQuote;
+import com.sunsetbeach.model.RepriceInput;
 import com.sunsetbeach.model.SwapSegmentRoomUnitInput;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -92,6 +96,30 @@ class BackEntryAndDepartedRoomTests extends RoomScenarioTestBase {
                 .extracting(CalendarBooking::getBookingId, CalendarBooking::getCheckedOut)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(id, true), org.assertj.core.groups.Tuple.tuple(other.getId(), null));
+    }
+
+    /** A preview says the same "no" as the button behind it - it used to answer "available" for a stay that is over. */
+    @Test
+    void theQuotes_refuseADepartedGuest_likeTheChangesThemselves() {
+        Type type = type(3);
+        Booking gone = arrived(booking(type, 0, "Gone", TODAY.minusDays(2), TODAY));
+        occupancyService.checkOut(gone.getId(), new CheckOutInput());
+        String id = gone.getId();
+
+        BookingScheduleInput longer = dates(type, TODAY.minusDays(2), TODAY.plusDays(1));
+        BookingScheduleQuote schedule = bookingService.quoteSchedule(id, longer);
+        assertThat(schedule.getAvailable()).isFalse();
+        assertThat(schedule.getReason().get()).isEqualTo(DEPARTED);
+        assertThatThrownBy(() -> bookingService.updateSchedule(id, longer)).isInstanceOf(ConflictException.class).hasMessage(DEPARTED);
+
+        RelocationInput move = new RelocationInput(TODAY.minusDays(1).toString(), type.room().getId()).roomUnitId(type.unit(1).getId());
+        RelocationQuote relocation = bookingService.quoteRelocation(id, move);
+        assertThat(relocation.getAvailable()).isFalse();
+        assertThat(relocation.getReason().get()).isEqualTo(DEPARTED);
+        assertThatThrownBy(() -> bookingService.relocate(id, move)).isInstanceOf(ConflictException.class).hasMessage(DEPARTED);
+
+        RepriceInput reprice = new RepriceInput(segment(gone, 0));
+        assertThatThrownBy(() -> bookingService.quoteReprice(id, reprice)).isInstanceOf(ConflictException.class).hasMessage(DEPARTED);
     }
 
     private static BookingScheduleInput dates(Type type, LocalDate from, LocalDate to) {

@@ -92,7 +92,7 @@ public interface TablesApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Table not found. (status code 404)
-     *         or This table has open (OPEN/SENT) orders and can&#39;t be deleted. (status code 409)
+     *         or This table has open (OPEN/SENT) orders, or treatments on record (a spa table that has ever been booked), and can&#39;t be deleted. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.DELETE,
@@ -223,7 +223,7 @@ public interface TablesApi {
 
     /**
      * PATCH /tables/{id} : Update a table
-     * Requires role &#x60;MANAGER&#x60; or above. Full replacement of all &#x60;TableInput&#x60; fields — no partial update.
+     * Requires role &#x60;MANAGER&#x60; or above. Full replacement of all &#x60;TableInput&#x60; fields — no partial update.  A table may not take what stands on it off the screens: moving it into or out of the &#x60;SPA&#x60; zone is refused while it has an open order, and moving a spa table out of its zone or switching it off is refused while it has &#x60;BOOKED&#x60; treatments from today on. 
      *
      * @param id  (required)
      * @param tableInput  (required)
@@ -232,6 +232,7 @@ public interface TablesApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Table not found. (status code 404)
+     *         or The table has an open order or booked treatments that the change would hide. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,
@@ -253,6 +254,11 @@ public interface TablesApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

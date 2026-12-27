@@ -14,6 +14,7 @@ import com.sunsetbeach.model.PriceRangeInput;
 import com.sunsetbeach.model.PricingDay;
 import com.sunsetbeach.model.PricingResponse;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.HashMap;
@@ -31,18 +32,20 @@ public class PricingService {
     private final RoomRepository roomRepository;
     private final RatePlanRepository ratePlanRepository;
     private final AuditLogService auditLogService;
+    private final Clock clock;
 
-    public PricingService(RoomRepository roomRepository, RatePlanRepository ratePlanRepository, AuditLogService auditLogService) {
+    public PricingService(RoomRepository roomRepository, RatePlanRepository ratePlanRepository, AuditLogService auditLogService, Clock clock) {
         this.roomRepository = roomRepository;
         this.ratePlanRepository = ratePlanRepository;
         this.auditLogService = auditLogService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public PricingResponse getPricing(String roomId, String monthParam) {
         RoomEntity room = roomRepository.findById(roomId).orElseThrow(() -> new NotFoundException("Room not found"));
 
-        YearMonth month = DateRangeUtil.parseMonthOrCurrent(monthParam);
+        YearMonth month = DateRangeUtil.parseMonthOrCurrent(monthParam, clock);
         LocalDate monthStart = month.atDay(1);
         LocalDate monthEnd = month.atEndOfMonth();
 

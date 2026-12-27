@@ -1087,6 +1087,10 @@ public class BookingService {
         } else if (quote.wayOn() == BookingWriter.ExtensionWayOn.ROOM_UNIT) {
             dto.roomUnitFirst(true);
         }
+        String ended = stayEndedReason(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")));
+        if (ended != null) {
+            return new BookingScheduleQuote(dto.getTotalPrice(), dto.getNights(), false, ended).blockers(List.of());
+        }
         applyPaidImpact(bookingId, quote.totalPrice(), dto::reopensPaid, dto::paidWarning);
         return dto;
     }
@@ -1361,6 +1365,10 @@ public class BookingService {
             dto.newRateTotalPrice(PriceFormat.asDecimalString(q.newTotal()));
             dto.newRatePriceDifference(PriceFormat.asDecimalString(q.newTotal().subtract(q.currentTotal())));
         }
+        String ended = stayEndedReason(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")));
+        if (ended != null) {
+            return dto.available(false).reason(ended);
+        }
         applyPaidImpact(bookingId, q.totalPrice(), dto::reopensPaid, dto::paidWarning);
         return dto;
     }
@@ -1445,6 +1453,7 @@ public class BookingService {
      */
     @Transactional(readOnly = true)
     public RepriceQuote quoteReprice(String bookingId, RepriceInput input) {
+        requireStayNotEnded(bookingId);
         BookingWriter.RepriceResult result = bookingWriter.quoteReprice(bookingId, input.getSegmentId());
         RepriceQuote dto = new RepriceQuote(
                 PriceFormat.asDecimalString(result.oldSegmentTotal()),
@@ -1475,12 +1484,20 @@ public class BookingService {
     }
 
     private static void requireStayNotEnded(BookingEntity booking) {
+        String ended = stayEndedReason(booking);
+        if (ended != null) {
+            throw new ConflictException(ended);
+        }
+    }
+
+    /** Why the dates, room and price of this booking can't be changed any more; null while they can. The quotes answer it as their "no". */
+    private static String stayEndedReason(BookingEntity booking) {
         if (booking.getStatus() == BookingStatus.CANCELLED) {
-            throw new ConflictException("This booking is cancelled - its dates, room and price can't be changed.");
+            return "This booking is cancelled - its dates, room and price can't be changed.";
         }
-        if (booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT) {
-            throw new ConflictException("This guest has already checked out - the stay and its price can't be changed any more.");
-        }
+        return booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT
+                ? "This guest has already checked out - the stay and its price can't be changed any more."
+                : null;
     }
 
     private RoomUnitEntity findRoomUnit(String roomUnitId) {

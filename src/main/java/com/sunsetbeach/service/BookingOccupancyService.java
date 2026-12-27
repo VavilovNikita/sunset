@@ -295,8 +295,10 @@ public class BookingOccupancyService {
      * shortenStay} would do right now, priced by the same {@link BookingWriter#quoteSchedule} the
      * schedule form uses.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public CheckOutPreview previewCheckOut(String bookingId) {
+        // As the folio does: nights the sweep has not charged yet are what the check-out is about to charge.
+        overstayChargeService.reconcile(bookingId);
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         BigDecimal currentRoom = booking.roomAmount();
         String currentTotal = PriceFormat.asDecimalString(currentRoom);

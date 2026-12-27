@@ -388,6 +388,13 @@ public class OrderService {
     @Transactional
     public Order update(String id, OrderUpdateInput input) {
         OrderEntity order = lockOrThrow(id);
+        // A closed order is the record of a payment, a cancelled one of a void: its table and note are what the
+        // receipt copy and the reports print, and no screen offers to change them afterwards.
+        if (CLOSED_STATUSES.contains(order.getStatus())) {
+            throw new ConflictException(order.getStatus() == OrderStatus.PAID
+                    ? "This order is already paid and can't be changed."
+                    : "This order was cancelled and can't be changed.");
+        }
 
         if (input.getTableId().isPresent()) {
             String tableId = input.getTableId().get();
@@ -959,12 +966,12 @@ public class OrderService {
             return List.of();
         }
         List<String> orderIds = orders.stream().map(OrderEntity::getId).toList();
-        Map<String, List<OrderItemEntity>> itemsByOrderId = orderItemRepository.findByOrderIdIn(orderIds).stream()
+        Map<String, List<OrderItemEntity>> itemsByOrderId = IdBatches.load(orderIds, orderItemRepository::findByOrderIdIn).stream()
                 .collect(Collectors.groupingBy(OrderItemEntity::getOrderId));
         // One batched lookup each, not one query per row - same pattern as itemsByOrderId above.
-        Map<String, PaymentEntity> paymentByOrderId = paymentRepository.findByOrderIdIn(orderIds).stream()
+        Map<String, PaymentEntity> paymentByOrderId = IdBatches.load(orderIds, paymentRepository::findByOrderIdIn).stream()
                 .collect(Collectors.toMap(PaymentEntity::getOrderId, p -> p));
-        Map<String, List<OrderItemVoidEntity>> voidsByOrderId = orderItemVoidRepository.findByOrderIdInOrderByVoidedAtAsc(orderIds).stream()
+        Map<String, List<OrderItemVoidEntity>> voidsByOrderId = IdBatches.load(orderIds, orderItemVoidRepository::findByOrderIdInOrderByVoidedAtAsc).stream()
                 .collect(Collectors.groupingBy(OrderItemVoidEntity::getOrderId));
         Map<String, String> spaAppointmentIdByOrderId = spaAppointmentIdsByOrderId(orderIds);
         // Room-service orders (Order.openedByUserId == null - see that field's own openapi.yaml
@@ -1014,11 +1021,11 @@ public class OrderService {
     /** {@code Order.spaAppointmentId}. Should more than one appointment ever point at one order, the first wins. */
     private Map<String, String> spaAppointmentIdsByOrderId(Collection<String> orderIds) {
         Map<String, String> result = new HashMap<>();
-        for (SpaAppointmentEntity appointment : spaAppointmentRepository.findByOrderIdIn(orderIds)) {
+        for (SpaAppointmentEntity appointment : IdBatches.load(orderIds, spaAppointmentRepository::findByOrderIdIn)) {
             result.putIfAbsent(appointment.getOrderId(), appointment.getId());
         }
         // A top-up order (V144) belongs to its appointment too.
-        for (var link : spaAppointmentOrderRepository.findByOrderIdIn(orderIds)) {
+        for (var link : IdBatches.load(orderIds, spaAppointmentOrderRepository::findByOrderIdIn)) {
             result.putIfAbsent(link.getOrderId(), link.getSpaAppointmentId());
         }
         return result;

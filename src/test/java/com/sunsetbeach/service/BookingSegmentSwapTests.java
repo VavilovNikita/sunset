@@ -375,10 +375,12 @@ class BookingSegmentSwapTests extends AbstractIntegrationTest {
     // --- Concurrent swap race ------------------------------------------------------------------
 
     @Test
-    void concurrentSwapsTouchingASharedSegment_exactlyOneSucceeds() throws Exception {
+    void concurrentSwapsTouchingASharedSegment_neverLoseOrShareARoom() throws Exception {
         // Three bookings, three units, same room type. bookingOne/segmentA is the shared segment
         // both racing swaps target - one against bookingTwo, one against bookingThree. Both writes
-        // touch segmentA's own row, so SERIALIZABLE must let only one through.
+        // touch segmentA's own row, so SERIALIZABLE lets them through one after the other or refuses
+        // one. Which of the two happens is the scheduler's business (a second swap that starts after
+        // the first has committed is an ordinary swap), so the test asserts what must hold either way.
         RoomEntity room = createRoom(3, new BigDecimal("1000.00"));
         LocalDate checkIn = LocalDate.now().plusDays(350);
         LocalDate checkOut = checkIn.plusDays(2);
@@ -425,14 +427,21 @@ class BookingSegmentSwapTests extends AbstractIntegrationTest {
             pool.shutdown();
         }
 
-        long successCount = results.stream().filter(r -> r instanceof Booking).count();
-        long conflictCount = results.stream().filter(r -> r instanceof ConflictException).count();
-        assertThat(successCount).isEqualTo(1);
-        assertThat(conflictCount).isEqualTo(1);
+        assertThat(results).allMatch(r -> r instanceof Booking || r instanceof ConflictException);
+        assertThat(results).anyMatch(r -> r instanceof Booking);
 
-        // segmentA ended up with exactly one of unitB/unitC, never both, never neither, and never
-        // its own original unitA (a swap always moves it somewhere).
-        String finalUnit = segmentsOf(bookingOne.getId()).get(0).getRoomUnitId();
-        assertThat(finalUnit).isIn(unitB.getId(), unitC.getId());
+        // The three bookings still hold the three rooms, one each, and the shared one has moved.
+        String unitOfOne = segmentsOf(bookingOne.getId()).get(0).getRoomUnitId();
+        String unitOfTwo = segmentsOf(bookingTwo.getId()).get(0).getRoomUnitId();
+        String unitOfThree = segmentsOf(bookingThree.getId()).get(0).getRoomUnitId();
+        assertThat(List.of(unitOfOne, unitOfTwo, unitOfThree)).containsExactlyInAnyOrder(unitA.getId(), unitB.getId(), unitC.getId());
+        assertThat(unitOfOne).isNotEqualTo(unitA.getId());
+        // A refused swap changed nothing: its partner is still in its own room.
+        if (results.get(0) instanceof ConflictException) {
+            assertThat(unitOfTwo).isEqualTo(unitB.getId());
+        }
+        if (results.get(1) instanceof ConflictException) {
+            assertThat(unitOfThree).isEqualTo(unitC.getId());
+        }
     }
 }
