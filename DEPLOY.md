@@ -389,7 +389,7 @@ daily backup, installed next to it - see below.
 
 **Medical certificates** (`/app/uploads/medical-certificates/`) are health data in the same volume: the
 daily archive below holds them with everything else (it archives the whole volume), so keep the archive and
-its off-site copy as private as the database dump, and set `GPG_RECIPIENT` if the copy goes to a cloud.
+its off-site copy as private as the database dump, which leaves the server only GPG-encrypted (`backup/README.md`, "The copy in the hotel").
 They are not reachable under `/uploads/**`. An upload is up to 5 files of 10 MB, so the **host nginx** in
 front of the site needs `client_max_body_size 60m;` (the default is 1 MB and the config here used to say
 20m): add it to the `server` block that serves the site, then `sudo nginx -t && sudo systemctl reload nginx`.
@@ -397,7 +397,7 @@ front of the site needs `client_max_body_size 60m;` (the default is 1 MB and the
 ### Uploads backup: install (once, by hand on the VPS)
 
 `backup/uploads_backup.sh` archives the volume once a day to `/var/backups/sunsetbeach/uploads_YYYYMMDD_HHMMSS.tgz`
-(+ a `.sha256`), reads the archive back before trusting it, mirrors it to `OFFSITE_DIR` / `RCLONE_REMOTE`
+(+ a `.sha256`), reads the archive back before trusting it, puts an encrypted copy into `OFFSITE_DIR` / `RCLONE_REMOTE`
 if those are set for the database backup, and rotates like the dumps (14 daily, 8 weekly, 12 monthly
 - the same `KEEP_*`). It refuses to rotate anything if the volume suddenly holds no files while the
 previous archive did (a recreated, empty volume is exactly the incident this is for), and refuses if
@@ -428,7 +428,8 @@ systemctl list-timers 'uploads-*'
 
 After a script update, copy the script again (step 1); the units only change if their files do.
 A failed night shows as a failed `uploads-backup.service`, a stale or missing archive as a failed
-`uploads-backup-check.service`, and - if `UPLOADS_HEALTHCHECK_URL` is set - as a missing ping.
+`uploads-backup-check.service`; each of them sends a Telegram message through `backup-alert@.service`
+(`ALERT_TELEGRAM_*` in the env file, `backup/README.md`, section 4).
 
 ### Uploads backup: restore
 
@@ -436,7 +437,7 @@ A failed night shows as a failed `uploads-backup.service`, a stale or missing ar
 cd /var/backups/sunsetbeach
 sha256sum -c uploads_YYYYMMDD_HHMMSS.sha256          # the archive is intact
 tar -tzf uploads_YYYYMMDD_HHMMSS.tgz | head          # looks like rooms/, spa-map/, ...
-# a GPG copy from the cloud first: gpg --decrypt uploads_....tgz.gpg > uploads_....tgz  (key held offline)
+# an encrypted copy (from the hotel) first: gpg --decrypt uploads_....tgz.gpg > uploads_....tgz  (key held offline)
 cd ~/sunset/sunset && docker compose stop backend
 docker run --rm -v sunset_uploads:/data -v /var/backups/sunsetbeach:/backup:ro --entrypoint tar sunset-backend:latest   -xzf /backup/uploads_YYYYMMDD_HHMMSS.tgz -C /data
 docker compose up -d backend && docker compose logs backend | grep "Uploads root"   # holds N file(s)

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that the hotel computer has fetched the newest Sunset backups
+OnFailure=backup-alert@%n.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sunsetbeach-backup.env
+ExecStart=/opt/sunsetbeach/backup/check_offsite_pull.sh

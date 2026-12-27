@@ -5,10 +5,10 @@
 # so the only requirement on the host is Docker itself - no Postgres client
 # tools need to be installed on the server. Produces one pg_dump (custom
 # format, schema+data) and one pg_dumpall --globals-only per run, verifies
-# the dump is a well-formed, non-empty archive before it's trusted, copies it
-# to whichever offsite destinations are configured, prunes old generations
-# on a daily/weekly/monthly schedule, and pings a healthcheck URL so a silent
-# failure gets noticed without anyone having to go look.
+# the dump is a well-formed, non-empty archive before it's trusted, prunes
+# old generations on a daily/weekly/monthly schedule, and has offsite_mirror.sh
+# make the encrypted copies for outside. A failure is reported by the unit's
+# OnFailure (notify_failure.sh) and, if one is set, a healthcheck URL.
 #
 # Configure via environment variables, normally set in /etc/sunsetbeach-backup.env
 # and loaded by the systemd unit (see systemd/pg-backup.service). See
@@ -25,22 +25,10 @@ PG_USER="${PG_USER:-sunsetbeach}"
 # not survive the disk failing, which is the scenario this exists for.
 BACKUP_DIR="${BACKUP_DIR:-/mnt/backup-drive/sunsetbeach}"
 
-# Tier 2a (optional): a second local-ish path to mirror into - typically a
-# mounted NAS share. Anything cp -a can write to. Leave empty to skip.
+# Copies outside this server (optional): offsite_mirror.sh puts GPG-encrypted copies into OFFSITE_DIR
+# (fetched from there by the hotel computer) and/or an rclone remote. Never unencrypted.
 OFFSITE_DIR="${OFFSITE_DIR:-}"
-
-# Tier 2b (optional): an rclone remote (e.g. "b2:sunsetbeach-backups" or
-# "s3:sunsetbeach-backups") to mirror into for offsite/cloud protection.
-# Leave empty to skip. Requires `rclone` installed and configured
-# (`rclone config`) separately - this script does not manage rclone auth.
 RCLONE_REMOTE="${RCLONE_REMOTE:-}"
-
-# If set, the copy sent to RCLONE_REMOTE is GPG-encrypted first (the dump
-# contains guest personal data - see RESTORE_RUNBOOK.md for why this
-# matters). Value is a GPG recipient (key ID or email) whose *public* key is
-# already imported on this host. The private key must NOT live on this
-# server - it should be held by the owner/manager, offline, so a compromised
-# server can't decrypt its own offsite backups.
 GPG_RECIPIENT="${GPG_RECIPIENT:-}"
 
 # healthchecks.io-style ping URL (or any URL that accepts a bare GET and,
@@ -128,32 +116,12 @@ mv "$GLOBALS_PARTIAL" "${BACKUP_DIR}/${GLOBALS_NAME}"
 sha256sum "${BACKUP_DIR}/${DUMP_NAME}" "${BACKUP_DIR}/${GLOBALS_NAME}" > "${BACKUP_DIR}/${SUM_NAME}"
 log "wrote ${DUMP_NAME} ($(du -h "${BACKUP_DIR}/${DUMP_NAME}" | cut -f1))"
 
-# ---- 3. mirror to offsite destinations ----
-if [ -n "$OFFSITE_DIR" ]; then
-  log "mirroring to OFFSITE_DIR=${OFFSITE_DIR}..."
-  mkdir -p "$OFFSITE_DIR"
-  cp -a "${BACKUP_DIR}/${DUMP_NAME}" "${BACKUP_DIR}/${GLOBALS_NAME}" "${BACKUP_DIR}/${SUM_NAME}" "$OFFSITE_DIR/"
-fi
-
-if [ -n "$RCLONE_REMOTE" ]; then
-  log "mirroring to RCLONE_REMOTE=${RCLONE_REMOTE}..."
-  if [ -n "$GPG_RECIPIENT" ]; then
-    gpg --batch --yes --trust-model always -r "$GPG_RECIPIENT" \
-      --output "${BACKUP_DIR}/${DUMP_NAME}.gpg" --encrypt "${BACKUP_DIR}/${DUMP_NAME}"
-    rclone copy "${BACKUP_DIR}/${DUMP_NAME}.gpg" "${BACKUP_DIR}/${GLOBALS_NAME}" "${BACKUP_DIR}/${SUM_NAME}" "$RCLONE_REMOTE"
-    rm -f "${BACKUP_DIR}/${DUMP_NAME}.gpg"
-  else
-    log "WARNING: RCLONE_REMOTE is set but GPG_RECIPIENT is not - the dump contains guest personal data and will be uploaded in PLAINTEXT. See RESTORE_RUNBOOK.md."
-    rclone copy "${BACKUP_DIR}/${DUMP_NAME}" "${BACKUP_DIR}/${GLOBALS_NAME}" "${BACKUP_DIR}/${SUM_NAME}" "$RCLONE_REMOTE"
-  fi
-fi
-
-# ---- 4. prune old generations (daily/weekly/monthly), same rule everywhere ----
+# ---- 3. prune old generations (daily/weekly/monthly), same rule everywhere ----
 # Keeps: every backup from the last KEEP_DAILY days; beyond that, the newest
 # backup in each ISO week for KEEP_WEEKLY weeks; beyond that, the newest
 # backup in each calendar month for KEEP_MONTHLY months; deletes the rest.
 prune_dir() {
-  local dir="$1"
+  local dir="$1" ext="$2"  # ext: dump here, dump.gpg for the encrypted copies
   [ -d "$dir" ] || return 0
   local now_epoch; now_epoch="$(date +%s)"
   local daily_cutoff=$((now_epoch - KEEP_DAILY * 86400))
@@ -166,15 +134,15 @@ prune_dir() {
   # Newest first, so the *first* file seen in a given week/month bucket is
   # the most recent one - that's the one we keep.
   local f base stamp file_epoch week_key month_key
-  for f in $(find "$dir" -maxdepth 1 -name 'sunsetbeach_*.dump' | sort -r); do
+  for f in $(find "$dir" -maxdepth 1 -name "sunsetbeach_*.${ext}" | sort -r); do
     # Not verified (no .sha256, or empty): never let it stand for a week or a month in place of a
     # good one. It is not deleted either - somebody looks at it and removes it by hand.
-    if [ ! -s "$f" ] || [ ! -f "${f%.dump}.sha256" ]; then
+    if [ ! -s "$f" ] || [ ! -f "${f%".$ext"}.sha256" ]; then
       log "leaving ${f} alone: it has no .sha256 or is empty, so it is not counted as a backup"
       continue
     fi
     base="$(basename "$f")"
-    stamp="${base#sunsetbeach_}"; stamp="${stamp%.dump}"   # YYYYMMDD_HHMMSS
+    stamp="${base#sunsetbeach_}"; stamp="${stamp%".$ext"}"   # YYYYMMDD_HHMMSS
     file_epoch="$(date -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s 2>/dev/null || echo "$now_epoch")"
 
     local keep=0
@@ -189,20 +157,25 @@ prune_dir() {
     fi
 
     if [ "$keep" -eq 0 ]; then
-      log "pruning ${f} (and matching .globals.sql/.sha256/.gpg) from ${dir}"
-      rm -f "$f" "${dir}/sunsetbeach_${stamp}.globals.sql" "${dir}/sunsetbeach_${stamp}.sha256" "${dir}/sunsetbeach_${stamp}.dump.gpg"
+      log "pruning ${f} (and matching .globals.sql/.sha256) from ${dir}"
+      rm -f "$f" "${dir}/sunsetbeach_${stamp}.globals.sql" "${dir}/sunsetbeach_${stamp}.globals.sql.gpg" "${dir}/sunsetbeach_${stamp}.sha256"
     fi
   done
 }
 
-prune_dir "$BACKUP_DIR"
-[ -n "$OFFSITE_DIR" ] && prune_dir "$OFFSITE_DIR"
-# RCLONE_REMOTE pruning is intentionally not automated here: deleting from a
-# cloud remote by script is exactly the kind of mistake that turns a backup
-# system into the incident. Prune it manually/periodically, or wire up
-# `rclone delete` deliberately once you've watched a few backup cycles land.
-
+prune_dir "$BACKUP_DIR" dump
 echo "$(ts) OK ${DUMP_NAME}" > "$LAST_SUCCESS_FILE"
+
+# ---- 4. encrypted copies for outside ----
+# Last, when the local backup is complete: a failure here fails the run, so somebody hears of it, but
+# costs nothing that is already on disk.
+if [ -n "$OFFSITE_DIR$RCLONE_REMOTE" ]; then
+  log "making encrypted copies for outside..."
+  OFFSITE_DIR="$OFFSITE_DIR" RCLONE_REMOTE="$RCLONE_REMOTE" GPG_RECIPIENT="$GPG_RECIPIENT" OFFSITE_GROUP="${OFFSITE_GROUP:-}" \
+    "$(dirname "$0")/offsite_mirror.sh" "$BACKUP_DIR" "${DUMP_NAME%.dump}" "$DUMP_NAME" "$GLOBALS_NAME" 2> >(tee -a "$LOG_FILE" >&2)
+  if [ -n "$OFFSITE_DIR" ]; then prune_dir "$OFFSITE_DIR" dump.gpg; fi
+fi
+# The rclone remote is not pruned: deleting from a cloud by script is how a backup becomes the incident.
 
 if [ -n "$HEALTHCHECK_URL" ]; then
   curl -fsS --retry 3 -m 15 "$HEALTHCHECK_URL" >/dev/null 2>&1 || log "WARNING: dump succeeded but the healthcheck ping itself failed - check network/URL."

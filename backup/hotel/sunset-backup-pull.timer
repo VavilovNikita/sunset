@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch the encrypted Sunset backups daily, after the server has made them
+
+[Timer]
+# The server backs up at 03:30 and 03:50 and asks at 12:10 whether the copies arrived. The later runs
+# are retries for a morning when the tunnel was down; with nothing new they only confirm.
+OnCalendar=*-*-* 04,07,10:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

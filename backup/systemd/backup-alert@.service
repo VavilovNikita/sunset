@@ -1,0 +1,7 @@
+[Unit]
+Description=Report that %i failed
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sunsetbeach-backup.env
+ExecStart=/opt/sunsetbeach/backup/notify_failure.sh %i
