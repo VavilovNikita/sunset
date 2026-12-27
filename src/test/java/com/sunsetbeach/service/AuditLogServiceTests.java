@@ -88,7 +88,7 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
         String entityId = "booking-" + UUID.randomUUID();
         recordAndTrack(AuditAction.BOOKING_CREATED, AuditEntityType.BOOKING, entityId, "Test entry");
 
-        var page = auditLogService.search(actorEmail, null, null, null, null, null, 0, 50);
+        var page = auditLogService.search(actorEmail, null, null, null, null, null, 0, 50, true);
         assertThat(page.getItems()).hasSize(1);
         assertThat(page.getItems().get(0).getActorEmail()).isEqualTo(actorEmail);
         assertThat(page.getItems().get(0).getActorRole().orElse(null)).isEqualTo(Role.MANAGER);
@@ -130,10 +130,10 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
         String entityId = "booking-" + UUID.randomUUID();
         recordAndTrack(AuditAction.BOOKING_CREATED, AuditEntityType.BOOKING, entityId, "Findable by email");
 
-        AuditLogPage byUpper = auditLogService.search(actorEmail.toUpperCase(java.util.Locale.ROOT), null, null, null, null, null, 0, 50);
+        AuditLogPage byUpper = auditLogService.search(actorEmail.toUpperCase(java.util.Locale.ROOT), null, null, null, null, null, 0, 50, true);
         assertThat(byUpper.getItems()).extracting(e -> e.getEntityId().orElse(null)).contains(entityId);
 
-        AuditLogPage byOther = auditLogService.search("nobody-else-" + UUID.randomUUID(), null, null, null, null, null, 0, 50);
+        AuditLogPage byOther = auditLogService.search("nobody-else-" + UUID.randomUUID(), null, null, null, null, null, 0, 50, true);
         assertThat(byOther.getItems()).isEmpty();
     }
 
@@ -145,18 +145,18 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
         recordAndTrack(AuditAction.BOOKING_STATUS_CHANGED, AuditEntityType.BOOKING, bookingId, "Status changed on target");
         recordAndTrack(AuditAction.BOOKING_CREATED, AuditEntityType.BOOKING, otherBookingId, "A different booking");
 
-        AuditLogPage byEntity = auditLogService.search(null, null, AuditEntityType.BOOKING, bookingId, null, null, 0, 50);
+        AuditLogPage byEntity = auditLogService.search(null, null, AuditEntityType.BOOKING, bookingId, null, null, 0, 50, true);
         assertThat(byEntity.getItems()).hasSize(2).allMatch(e -> bookingId.equals(e.getEntityId().orElse(null)));
 
         AuditLogPage byAction = auditLogService.search(
-                actorEmail, AuditAction.BOOKING_STATUS_CHANGED, AuditEntityType.BOOKING, bookingId, null, null, 0, 50);
+                actorEmail, AuditAction.BOOKING_STATUS_CHANGED, AuditEntityType.BOOKING, bookingId, null, null, 0, 50, true);
         assertThat(byAction.getItems()).hasSize(1);
         assertThat(byAction.getItems().get(0).getAction()).isEqualTo(AuditAction.BOOKING_STATUS_CHANGED);
     }
 
     @Test
     void search_entityIdWithoutEntityType_isRejected() {
-        assertThatThrownBy(() -> auditLogService.search(null, null, null, "some-id", null, null, 0, 50))
+        assertThatThrownBy(() -> auditLogService.search(null, null, null, "some-id", null, null, 0, 50, true))
                 .isInstanceOf(ValidationException.class);
     }
 
@@ -175,9 +175,9 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
         backdate(earlyId, day.atTime(2, 0).atZone(ZoneId.of("Asia/Bangkok")).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime());
         backdate(lateUtcId, day.minusDays(1).atTime(23, 30));
 
-        List<String> onTheDay = auditLogService.search(actorEmail, null, null, null, day.toString(), day.toString(), 0, 50).getItems().stream()
+        List<String> onTheDay = auditLogService.search(actorEmail, null, null, null, day.toString(), day.toString(), 0, 50, true).getItems().stream()
                 .map(e -> e.getEntityId().orElse(null)).toList();
-        List<String> dayBefore = auditLogService.search(actorEmail, null, null, null, day.minusDays(1).toString(), day.minusDays(1).toString(), 0, 50)
+        List<String> dayBefore = auditLogService.search(actorEmail, null, null, null, day.minusDays(1).toString(), day.minusDays(1).toString(), 0, 50, true)
                 .getItems().stream().map(e -> e.getEntityId().orElse(null)).toList();
 
         assertThat(onTheDay).containsExactlyInAnyOrder(earlyId, lateUtcId);
@@ -190,7 +190,7 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
 
     @Test
     void search_fromAfterTo_isRejected() {
-        assertThatThrownBy(() -> auditLogService.search(null, null, null, null, "2031-06-01", "2031-01-01", 0, 50))
+        assertThatThrownBy(() -> auditLogService.search(null, null, null, null, "2031-06-01", "2031-01-01", 0, 50, true))
                 .isInstanceOf(BadRequestException.class);
     }
 
@@ -201,13 +201,13 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
             recordAndTrack(AuditAction.BOOKING_CREATED, AuditEntityType.BOOKING, marker + "-" + i, "Pagination test entry " + i);
         }
 
-        AuditLogPage firstPage = auditLogService.search(actorEmail, null, AuditEntityType.BOOKING, null, null, null, 0, 2);
+        AuditLogPage firstPage = auditLogService.search(actorEmail, null, AuditEntityType.BOOKING, null, null, null, 0, 2, true);
         assertThat(firstPage.getItems()).hasSizeLessThanOrEqualTo(2);
 
         // Filtering by entityType + actorEmail without entityId isn't supported by this search
         // signature (entityId alone requires entityType, but entityType alone is fine) - assert
         // against the exact 3 rows this test created via actorEmail, which is unique per test run.
-        AuditLogPage all = auditLogService.search(actorEmail, null, null, null, null, null, 0, 50);
+        AuditLogPage all = auditLogService.search(actorEmail, null, null, null, null, null, 0, 50, true);
         assertThat(all.getTotalCount()).isEqualTo(3);
         assertThat(all.getItems()).hasSize(3);
     }

@@ -15,8 +15,11 @@ import com.sunsetbeach.security.StaffPrincipal;
 import jakarta.persistence.criteria.Predicate;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -243,6 +246,48 @@ public class AuditLogService {
         auditLogRepository.save(entry);
     }
 
+    /**
+     * Entries about attendance, pay, sick leave, payslips, shift requests, weekly patterns, coverage rules and the
+     * fingerprint terminals: what the MANAGER role may not see on its own screens (owner's decision, 21 December
+     * 2026), so not in the history either. Shown to ADMIN only. A new action of that kind belongs here -
+     * {@code AuditLogStaffDataTests} fails for one that looks like it and is missing.
+     */
+    static final Set<AuditAction> ADMIN_ONLY_ACTIONS = Collections.unmodifiableSet(EnumSet.of(
+            AuditAction.ATTENDANCE_PUNCH_RECORDED,
+            AuditAction.ATTENDANCE_PUNCH_CORRECTED,
+            AuditAction.ATTENDANCE_DAY_CORRECTED,
+            AuditAction.ATTENDANCE_DEVICE_CREATED,
+            AuditAction.ATTENDANCE_DEVICE_UPDATED,
+            AuditAction.ATTENDANCE_DEVICE_DELETED,
+            AuditAction.USER_ENROLLMENT_NUMBER_CHANGED,
+            AuditAction.USER_OVERTIME_ELIGIBILITY_CHANGED,
+            AuditAction.EMPLOYEE_PAY_RATE_CHANGED,
+            AuditAction.EMPLOYEE_PATTERN_CHANGED,
+            AuditAction.STAFF_AREA_COVERAGE_RULE_CHANGED,
+            AuditAction.ROSTER_ACTUALS_EXPORTED,
+            AuditAction.ROSTER_MEDICAL_LEAVE_RECORDED,
+            AuditAction.SHIFT_CODE_CERTIFICATE_CHANGED,
+            AuditAction.MEDICAL_CERTIFICATE_CREATED,
+            AuditAction.MEDICAL_CERTIFICATE_FILES_ADDED,
+            AuditAction.MEDICAL_CERTIFICATE_UPDATED,
+            AuditAction.MEDICAL_CERTIFICATE_DELETED,
+            AuditAction.MEDICAL_CERTIFICATE_FILE_DELETED,
+            AuditAction.MEDICAL_CERTIFICATE_FILE_DOWNLOADED,
+            AuditAction.PAYSLIP_CREATED,
+            AuditAction.PAYSLIP_UPDATED,
+            AuditAction.PAYSLIP_ISSUED,
+            AuditAction.PAYSLIP_VOIDED,
+            AuditAction.PAYSLIP_DELETED,
+            AuditAction.PAYSLIP_SETTINGS_UPDATED,
+            AuditAction.PAYSLIP_PROFILE_UPDATED,
+            AuditAction.SHIFT_CHANGE_REQUESTED,
+            AuditAction.SHIFT_CHANGE_CANCELLED,
+            AuditAction.SHIFT_CHANGE_APPROVED,
+            AuditAction.SHIFT_CHANGE_REJECTED,
+            AuditAction.SHIFT_CHANGE_EXPIRED,
+            AuditAction.HR_VACATION_CHANGED));
+
+    /** {@code callerIsAdmin} false leaves {@link #ADMIN_ONLY_ACTIONS} out of the page and of its total, whatever the filters. */
     @Transactional(readOnly = true)
     public AuditLogPage search(
             String actorEmail,
@@ -252,7 +297,8 @@ public class AuditLogService {
             String from,
             String to,
             Integer page,
-            Integer pageSize) {
+            Integer pageSize,
+            boolean callerIsAdmin) {
         if (entityId != null && entityType == null) {
             throw ValidationException.field("entityId", "Choose a record type to look up one record.");
         }
@@ -267,6 +313,9 @@ public class AuditLogService {
         int size = pageSize != null ? pageSize : 50;
 
         Specification<AuditLogEntity> spec = buildSpecification(actorEmail, action, entityType, entityId, fromDate, toDate, clock.getZone());
+        if (!callerIsAdmin) {
+            spec = spec.and((root, query, cb) -> cb.not(root.get("action").in(ADMIN_ONLY_ACTIONS)));
+        }
         Page<AuditLogEntity> result =
                 auditLogRepository.findAll(spec, PageRequest.of(pageNumber, size, Sort.by(Sort.Direction.DESC, "createdAt")));
 

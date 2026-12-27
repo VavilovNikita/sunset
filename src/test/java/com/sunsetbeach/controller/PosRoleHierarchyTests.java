@@ -1094,7 +1094,7 @@ class PosRoleHierarchyTests {
 
     @Test
     void auditLog_withManagerToken_isOk() throws Exception {
-        when(auditLogService.search(any(), any(), any(), any(), any(), any(), any(), any()))
+        when(auditLogService.search(any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(new com.sunsetbeach.model.AuditLogPage(List.of(), 0, 50, 0));
         mockMvc.perform(get("/audit-log").header("Authorization", token(Role.MANAGER))).andExpect(status().isOk());
     }

@@ -40,6 +40,8 @@ public class NotificationStaffMember {
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime telegramLinkedAt;
 
+  private Boolean mayManageLink;
+
   public NotificationStaffMember() {
     super();
   }
@@ -47,12 +49,13 @@ public class NotificationStaffMember {
   /**
    * Constructor with only required parameters
    */
-  public NotificationStaffMember(String userId, String name, Role role, Boolean isActive, Boolean telegramLinked) {
+  public NotificationStaffMember(String userId, String name, Role role, Boolean isActive, Boolean telegramLinked, Boolean mayManageLink) {
     this.userId = userId;
     this.name = name;
     this.role = role;
     this.isActive = isActive;
     this.telegramLinked = telegramLinked;
+    this.mayManageLink = mayManageLink;
   }
 
   public NotificationStaffMember userId(String userId) {
@@ -188,6 +191,25 @@ public class NotificationStaffMember {
     this.telegramLinkedAt = telegramLinkedAt;
   }
 
+  public NotificationStaffMember mayManageLink(Boolean mayManageLink) {
+    this.mayManageLink = mayManageLink;
+    return this;
+  }
+
+  /**
+   * Whether the caller may link or unlink this person's chat: false for a MANAGER looking at an administrator or the holder of the `HR` job function. 
+   * @return mayManageLink
+   */
+  @NotNull 
+  @JsonProperty("mayManageLink")
+  public Boolean getMayManageLink() {
+    return mayManageLink;
+  }
+
+  public void setMayManageLink(Boolean mayManageLink) {
+    this.mayManageLink = mayManageLink;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -203,12 +225,13 @@ public class NotificationStaffMember {
         Objects.equals(this.isActive, notificationStaffMember.isActive) &&
         Objects.equals(this.language, notificationStaffMember.language) &&
         Objects.equals(this.telegramLinked, notificationStaffMember.telegramLinked) &&
-        Objects.equals(this.telegramLinkedAt, notificationStaffMember.telegramLinkedAt);
+        Objects.equals(this.telegramLinkedAt, notificationStaffMember.telegramLinkedAt) &&
+        Objects.equals(this.mayManageLink, notificationStaffMember.mayManageLink);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(userId, name, role, isActive, language, telegramLinked, telegramLinkedAt);
+    return Objects.hash(userId, name, role, isActive, language, telegramLinked, telegramLinkedAt, mayManageLink);
   }
 
   @Override
@@ -222,6 +245,7 @@ public class NotificationStaffMember {
     sb.append("    language: ").append(toIndentedString(language)).append("\n");
     sb.append("    telegramLinked: ").append(toIndentedString(telegramLinked)).append("\n");
     sb.append("    telegramLinkedAt: ").append(toIndentedString(telegramLinkedAt)).append("\n");
+    sb.append("    mayManageLink: ").append(toIndentedString(mayManageLink)).append("\n");
     sb.append("}");
     return sb.toString();
   }

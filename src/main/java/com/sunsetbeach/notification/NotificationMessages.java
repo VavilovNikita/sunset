@@ -28,6 +28,7 @@ public final class NotificationMessages {
         MANUAL_UPDATED,
         /** The bot's own replies (not notifications). */
         BOT_LINKED,
+        BOT_LINK_REPLACED,
         BOT_LINK_INVALID,
         BOT_CHAT_TAKEN,
         BOT_UNLINKED,
@@ -126,6 +127,10 @@ public final class NotificationMessages {
                 "Linked: {name}",
                 "เชื่อมต่อแล้ว: {name}",
                 "Привязано: {name}");
+        add(Key.BOT_LINK_REPLACED,
+                "The Telegram of {name} is now linked to another chat. You will no longer get notifications here. If you did not ask for this, tell an administrator.",
+                "Telegram ของ {name} เชื่อมต่อกับแชตอื่นแล้ว คุณจะไม่ได้รับการแจ้งเตือนที่นี่อีก หากคุณไม่ได้เป็นผู้ขอ กรุณาแจ้งผู้ดูแลระบบ",
+                "Telegram сотрудника {name} теперь привязан к другому чату. Уведомления сюда больше не придут. Если вы об этом не просили, сообщите администратору.");
         add(Key.BOT_LINK_INVALID,
                 "This link is invalid or has expired. Ask your manager for a new one.",
                 "ลิงก์นี้ไม่ถูกต้องหรือหมดอายุแล้ว กรุณาขอลิงก์ใหม่จากผู้จัดการ",

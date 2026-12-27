@@ -41,7 +41,7 @@ public interface NotificationsApi {
 
     /**
      * POST /notifications/links/code : Start linking an employee&#39;s chat
-     * Requires MANAGER or above. Creates a single-use code that lives 15 minutes and returns the &#x60;https://t.me/&lt;bot&gt;?start&#x3D;&lt;code&gt;&#x60; link (show it as a QR). The employee opens it and presses Start; the bot then links the chat and answers \&quot;Linked: name\&quot; in their language. An earlier unused code of the same employee stops working. 409 when Telegram is not configured on the server, the bot&#39;s name is not known yet, or the employee is deactivated. Audited (&#x60;NOTIFICATION_LINK_CODE_CREATED&#x60;, the code itself is never written down). 
+     * Requires MANAGER or above; for an administrator or the holder of the &#x60;HR&#x60; job function, ADMIN (or that person) - 403 otherwise, because whoever holds the chat acts as them. When the employee already had another chat, that chat is told it was replaced. Creates a single-use code that lives 15 minutes and returns the &#x60;https://t.me/&lt;bot&gt;?start&#x3D;&lt;code&gt;&#x60; link (show it as a QR). The employee opens it and presses Start; the bot then links the chat and answers \&quot;Linked: name\&quot; in their language. An earlier unused code of the same employee stops working. 409 when Telegram is not configured on the server, the bot&#39;s name is not known yet, or the employee is deactivated. Audited (&#x60;NOTIFICATION_LINK_CODE_CREATED&#x60;, the code itself is never written down). 
      *
      * @param notificationLinkCodeInput  (required)
      * @return The code. (status code 201)
@@ -102,7 +102,7 @@ public interface NotificationsApi {
 
     /**
      * DELETE /notifications/links/{userId} : Unlink an employee&#39;s chat
-     * Requires MANAGER or above. Removes the link on &#x60;channel&#x60; (default &#x60;TELEGRAM&#x60;); pending deliveries to that chat fail with \&quot;no linked chat\&quot;. 404 when nothing was linked. Audited (&#x60;NOTIFICATION_CHANNEL_UNLINKED&#x60;). The employee can also send /stop to the bot. 
+     * Requires MANAGER or above; for an administrator or the holder of the &#x60;HR&#x60; job function, ADMIN (or that person) - 403 otherwise. Removes the link on &#x60;channel&#x60; (default &#x60;TELEGRAM&#x60;); pending deliveries to that chat fail with \&quot;no linked chat\&quot;. 404 when nothing was linked. Audited (&#x60;NOTIFICATION_CHANNEL_UNLINKED&#x60;). The employee can also send /stop to the bot. 
      *
      * @param userId  (required)
      * @param channel  (optional)
@@ -244,7 +244,7 @@ public interface NotificationsApi {
 
     /**
      * GET /notifications/staff : Staff with their notification channel and language
-     * Requires MANAGER or above. Every staff account (active ones first, then by name) with the one thing the Link Telegram button needs: whether a chat is linked. It exists next to &#x60;GET /users&#x60; (ADMIN only) because the people who may link a chat are managers. 
+     * Requires MANAGER or above. Every staff account (active ones first, then by name) with the things the Link Telegram button needs: whether a chat is linked and whether the caller may change that (&#x60;mayManageLink&#x60;). It exists next to &#x60;GET /users&#x60; (ADMIN only) because the people who may link a chat are managers. 
      *
      * @return The staff. (status code 200)
      *         or No valid JWT. (status code 401)
@@ -262,7 +262,7 @@ public interface NotificationsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "[ { \"role\" : \"ADMIN\", \"name\" : \"name\", \"telegramLinkedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"language\" : \"EN\", \"isActive\" : true, \"userId\" : \"userId\", \"telegramLinked\" : true }, { \"role\" : \"ADMIN\", \"name\" : \"name\", \"telegramLinkedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"language\" : \"EN\", \"isActive\" : true, \"userId\" : \"userId\", \"telegramLinked\" : true } ]";
+                    String exampleString = "[ { \"role\" : \"ADMIN\", \"name\" : \"name\", \"telegramLinkedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"language\" : \"EN\", \"isActive\" : true, \"userId\" : \"userId\", \"telegramLinked\" : true, \"mayManageLink\" : true }, { \"role\" : \"ADMIN\", \"name\" : \"name\", \"telegramLinkedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"language\" : \"EN\", \"isActive\" : true, \"userId\" : \"userId\", \"telegramLinked\" : true, \"mayManageLink\" : true } ]";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -308,7 +308,7 @@ public interface NotificationsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"role\" : \"ADMIN\", \"name\" : \"name\", \"telegramLinkedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"language\" : \"EN\", \"isActive\" : true, \"userId\" : \"userId\", \"telegramLinked\" : true }";
+                    String exampleString = "{ \"role\" : \"ADMIN\", \"name\" : \"name\", \"telegramLinkedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"language\" : \"EN\", \"isActive\" : true, \"userId\" : \"userId\", \"telegramLinked\" : true, \"mayManageLink\" : true }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
