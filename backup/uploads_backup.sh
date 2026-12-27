@@ -128,6 +128,12 @@ prune_dir() {
   # Newest first, so the first file seen in a week/month bucket is the one kept.
   local f base stamp file_epoch week_key month_key keep
   for f in $(find "$dir" -maxdepth 1 -name 'uploads_*.tgz' | sort -r); do
+    # Not verified (no .sha256, or empty): never let it stand for a week or a month in place of a
+    # good one. It is not deleted either - somebody looks at it and removes it by hand.
+    if [ ! -s "$f" ] || [ ! -f "${f%.tgz}.sha256" ]; then
+      log "leaving ${f} alone: it has no .sha256 or is empty, so it is not counted as a backup"
+      continue
+    fi
     base="$(basename "$f")"
     stamp="${base#uploads_}"; stamp="${stamp%.tgz}"   # YYYYMMDD_HHMMSS
     file_epoch="$(date -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s 2>/dev/null || echo "$now_epoch")"

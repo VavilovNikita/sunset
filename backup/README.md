@@ -147,6 +147,11 @@ otherwise corrupt dump gets treated as a failed run (and pings the failure
 endpoint) rather than silently sitting there looking fine until the day
 someone needs it.
 
+A dump is written as `*.partial` and gets its real name and its `.sha256` only
+after that check, so a failed run leaves nothing behind. **A file without a
+`.sha256`, or an empty one, is not a backup**: the freshness check ignores it,
+and rotation neither counts nor deletes it - look at it and remove it by hand.
+
 ## 5. Restore verification — actually performed, not just designed
 
 Ran the full cycle end to end against a real copy of this database (the

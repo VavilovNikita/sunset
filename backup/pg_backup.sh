@@ -66,18 +66,24 @@ log() { echo "[$(ts)] $*" | tee -a "$LOG_FILE" >&2; }
 on_failure() {
   local exit_code=$?
   log "FAILED (exit $exit_code). See above for details."
+  rm -f "$DUMP_PARTIAL" "$GLOBALS_PARTIAL"
   if [ -n "$HEALTHCHECK_URL" ]; then
     curl -fsS --retry 3 -m 15 --data-binary "backup failed, exit $exit_code, see $LOG_FILE on the server" \
       "${HEALTHCHECK_URL}/fail" >/dev/null 2>&1 || log "also failed to notify ${HEALTHCHECK_URL}/fail"
   fi
   exit "$exit_code"
 }
-trap on_failure ERR
-
 RUN_ID="$(date +%Y%m%d_%H%M%S)"
 DUMP_NAME="sunsetbeach_${RUN_ID}.dump"
 GLOBALS_NAME="sunsetbeach_${RUN_ID}.globals.sql"
 SUM_NAME="sunsetbeach_${RUN_ID}.sha256"
+# Written under .partial and renamed only once verified, so a failed run leaves nothing that looks
+# like a backup. A file is a backup when it has its .sha256 (check_backup_freshness.sh asks the same).
+DUMP_PARTIAL="${BACKUP_DIR}/${DUMP_NAME}.partial"
+GLOBALS_PARTIAL="${BACKUP_DIR}/${GLOBALS_NAME}.partial"
+trap on_failure ERR
+
+umask 077  # guest personal data: readable by the owner only
 
 mkdir -p "$BACKUP_DIR"
 log "=== backup run ${RUN_ID} starting ==="
@@ -88,13 +94,13 @@ log "=== backup run ${RUN_ID} starting ==="
 # extracting anything (`pg_restore --list`) - useful for the sanity check
 # below and for a panicking human to confirm a dump is real before trusting it.
 log "dumping ${PG_DB} from container ${PG_CONTAINER}..."
-docker exec "$PG_CONTAINER" pg_dump -U "$PG_USER" -d "$PG_DB" -Fc > "${BACKUP_DIR}/${DUMP_NAME}"
+docker exec "$PG_CONTAINER" pg_dump -U "$PG_USER" -d "$PG_DB" -Fc > "$DUMP_PARTIAL"
 
 # Roles/grants aren't part of a per-database dump. This DB's role is
 # recreated by the Postgres image itself from POSTGRES_USER/POSTGRES_PASSWORD
 # on a fresh container, so this is cheap belt-and-suspenders in case anyone
 # ever adds extra roles by hand.
-docker exec "$PG_CONTAINER" pg_dumpall -U "$PG_USER" --globals-only > "${BACKUP_DIR}/${GLOBALS_NAME}"
+docker exec "$PG_CONTAINER" pg_dumpall -U "$PG_USER" --globals-only > "$GLOBALS_PARTIAL"
 
 # ---- 2. verify it's a real, non-empty, well-formed dump before trusting it ----
 # A pg_dump that "succeeded" but produced a truncated/empty/corrupt archive is
@@ -102,18 +108,23 @@ docker exec "$PG_CONTAINER" pg_dumpall -U "$PG_USER" --globals-only > "${BACKUP_
 # needs it. `pg_restore --list` parses the archive's table of contents
 # without touching any database - if the file is broken, this fails loudly.
 log "verifying dump integrity..."
-listing="$(docker exec -i "$PG_CONTAINER" pg_restore --list < "${BACKUP_DIR}/${DUMP_NAME}")"
-table_count="$(echo "$listing" | grep -c 'TABLE DATA' || true)"
+listing="$(docker exec -i "$PG_CONTAINER" pg_restore --list < "$DUMP_PARTIAL")"
+# Here-strings, not `echo "$listing" | grep -q`: grep -q stops reading at the first match, echo then
+# gets a broken pipe, and under `pipefail` that turned "found" into "missing" - good dumps were
+# refused on 27 November and 27 December 2026.
+table_count="$(grep -c 'TABLE DATA' <<<"$listing" || true)"
 if [ "$table_count" -lt 5 ]; then
   log "REFUSING to trust this dump: pg_restore --list found only ${table_count} table(s) of data (expected several - Booking, Order, User, etc.). Treating this as a failed run."
-  exit 1
+  false  # fires the ERR trap: cleans up and pings the healthcheck (a bare `exit` would not)
 fi
-if ! echo "$listing" | grep -q 'TABLE DATA public Booking '; then
+if ! grep -q 'TABLE DATA public Booking ' <<<"$listing"; then
   log "REFUSING to trust this dump: the Booking table is missing from the archive listing."
-  exit 1
+  false
 fi
 log "dump looks sane: ${table_count} tables with data, including Booking."
 
+mv "$DUMP_PARTIAL" "${BACKUP_DIR}/${DUMP_NAME}"
+mv "$GLOBALS_PARTIAL" "${BACKUP_DIR}/${GLOBALS_NAME}"
 sha256sum "${BACKUP_DIR}/${DUMP_NAME}" "${BACKUP_DIR}/${GLOBALS_NAME}" > "${BACKUP_DIR}/${SUM_NAME}"
 log "wrote ${DUMP_NAME} ($(du -h "${BACKUP_DIR}/${DUMP_NAME}" | cut -f1))"
 
@@ -156,6 +167,12 @@ prune_dir() {
   # the most recent one - that's the one we keep.
   local f base stamp file_epoch week_key month_key
   for f in $(find "$dir" -maxdepth 1 -name 'sunsetbeach_*.dump' | sort -r); do
+    # Not verified (no .sha256, or empty): never let it stand for a week or a month in place of a
+    # good one. It is not deleted either - somebody looks at it and removes it by hand.
+    if [ ! -s "$f" ] || [ ! -f "${f%.dump}.sha256" ]; then
+      log "leaving ${f} alone: it has no .sha256 or is empty, so it is not counted as a backup"
+      continue
+    fi
     base="$(basename "$f")"
     stamp="${base#sunsetbeach_}"; stamp="${stamp%.dump}"   # YYYYMMDD_HHMMSS
     file_epoch="$(date -d "${stamp:0:8} ${stamp:9:2}:${stamp:11:2}:${stamp:13:2}" +%s 2>/dev/null || echo "$now_epoch")"
