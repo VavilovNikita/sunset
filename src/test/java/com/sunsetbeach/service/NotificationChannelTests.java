@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sunsetbeach.entity.ChannelLinkCodeEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.ConflictException;
+import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.NotificationChannel;
@@ -150,6 +151,49 @@ class NotificationChannelTests extends NotificationTestBase {
     }
 
     @Test
+    void openingAFreshLinkInTheSameChat_isNotReportedAsReplaced() {
+        say("chat-1", "/start " + codeOf(channelService.createLinkCode(somchai.getId(), NotificationChannel.TELEGRAM)));
+        say("chat-1", "/start " + codeOf(channelService.createLinkCode(somchai.getId(), NotificationChannel.TELEGRAM)));
+
+        assertThat(telegram.textsTo("chat-1")).noneMatch(t -> t.contains("another chat"));
+    }
+
+    @Test
+    void anAdministratorsAndTheHrDirectorsChat_areLinkedAndUnlinkedByAnAdministratorOnly() {
+        UserEntity admin = user("Ada", Role.ADMIN);
+        UserEntity hr = user("Hana", Role.WAITER, "HR");
+        for (UserEntity target : List.of(admin, hr)) {
+            actAs(admin);
+            say("own-" + target.getName(), "/start " + codeOf(channelService.createLinkCode(target.getId(), NotificationChannel.TELEGRAM)));
+
+            actAs(manager);
+            assertThatThrownBy(() -> channelService.createLinkCode(target.getId(), NotificationChannel.TELEGRAM)).isInstanceOf(ForbiddenException.class);
+            assertThatThrownBy(() -> channelService.unlink(target.getId(), NotificationChannel.TELEGRAM)).isInstanceOf(ForbiddenException.class);
+            assertThat(linkRepository.findByUserIdAndChannel(target.getId(), "TELEGRAM")).get().extracting("externalId").isEqualTo("own-" + target.getName());
+        }
+
+        assertThat(channelService.listStaff()).filteredOn(m -> List.of(admin.getId(), hr.getId()).contains(m.getUserId())).hasSize(2).noneMatch(m -> m.getMayManageLink());
+        assertThat(channelService.listStaff()).filteredOn(m -> List.of(manager.getId(), somchai.getId()).contains(m.getUserId())).hasSize(2).allMatch(m -> m.getMayManageLink());
+        actAs(admin);
+        assertThat(channelService.listStaff()).allMatch(m -> m.getMayManageLink());
+        channelService.unlink(hr.getId(), NotificationChannel.TELEGRAM);
+        assertThat(linkRepository.findByUserIdAndChannel(hr.getId(), "TELEGRAM")).isEmpty();
+    }
+
+    @Test
+    void aManagersCode_stopsWorkingOnceTheEmployeeBecomesAnAdministrator() {
+        String code = codeOf(channelService.createLinkCode(somchai.getId(), NotificationChannel.TELEGRAM));
+        UserEntity promoted = userRepository.findById(somchai.getId()).orElseThrow();
+        promoted.setRole(Role.ADMIN);
+        userRepository.saveAndFlush(promoted);
+
+        say("chat-1", "/start " + code);
+
+        assertThat(linkRepository.findByUserIdAndChannel(somchai.getId(), "TELEGRAM")).isEmpty();
+        assertThat(telegram.textsTo("chat-1")).last().asString().contains("invalid or has expired");
+    }
+
+    @Test
     void aChatAlreadyLinkedToSomeoneElse_cannotTakeAnother_andTheCodeSurvives() {
         UserEntity pim = user("Pim", Role.WAITER);
         say("chat-1", "/start " + codeOf(channelService.createLinkCode(somchai.getId(), NotificationChannel.TELEGRAM)));
@@ -173,6 +217,8 @@ class NotificationChannelTests extends NotificationTestBase {
 
         assertThat(linkRepository.findByUserIdAndChannel(somchai.getId(), "TELEGRAM")).get().extracting("externalId").isEqualTo("chat-2");
         assertThat(linkRepository.findByChannelAndExternalId("TELEGRAM", "chat-1")).isEmpty();
+        assertThat(telegram.textsTo("chat-1")).last().asString().contains("Somchai").contains("now linked to another chat");
+        assertThat(telegram.textsTo("chat-2")).noneMatch(t -> t.contains("another chat"));
     }
 
     @Test

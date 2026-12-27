@@ -6,6 +6,7 @@ import com.sunsetbeach.entity.StaffChannelLinkEntity;
 import com.sunsetbeach.entity.TelegramBotStateEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.ConflictException;
+import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
@@ -15,6 +16,7 @@ import com.sunsetbeach.model.NotificationLanguage;
 import com.sunsetbeach.model.NotificationLinkCode;
 import com.sunsetbeach.model.NotificationStaffMember;
 import com.sunsetbeach.model.NotificationStatus;
+import com.sunsetbeach.model.Role;
 import com.sunsetbeach.notification.NotificationMessages;
 import com.sunsetbeach.notification.TelegramClient;
 import com.sunsetbeach.notification.TelegramClient.TelegramException;
@@ -23,6 +25,7 @@ import com.sunsetbeach.repository.ChannelLinkCodeRepository;
 import com.sunsetbeach.repository.StaffChannelLinkRepository;
 import com.sunsetbeach.repository.TelegramBotStateRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.security.StaffPrincipal;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -189,7 +192,8 @@ public class NotificationChannelService {
     }
 
     private static NotificationStaffMember toMember(UserEntity u, StaffChannelLinkEntity link) {
-        NotificationStaffMember member = new NotificationStaffMember(u.getId(), u.getName(), u.getRole(), u.isActive(), link != null);
+        NotificationStaffMember member = new NotificationStaffMember(
+                u.getId(), u.getName(), u.getRole(), u.isActive(), link != null, mayManageLink(currentActor(), u));
         if (u.getNotificationLanguage() != null) {
             member.language(NotificationLanguage.fromValue(u.getNotificationLanguage()));
         }
@@ -199,14 +203,45 @@ public class NotificationChannelService {
         return member;
     }
 
+    // ---- whose chat a manager may touch ---------------------------------------------------------
+
+    /**
+     * The chat is the person: whoever holds it reads their bot and presses their buttons. So the chat of an
+     * administrator or of the HR director, who see and decide what a manager may not, is linked and unlinked by an
+     * administrator only (or by its owner). Everyone else's stays with MANAGER+.
+     */
+    private static boolean mayManageLink(StaffPrincipal actor, UserEntity target) {
+        if (target.getRole() != Role.ADMIN && !ShiftRequestDeciderService.holdsHr(target)) {
+            return true;
+        }
+        return actor != null && (actor.role() == Role.ADMIN || actor.id().equals(target.getId()));
+    }
+
+    private static void requireMayManageLink(UserEntity target) {
+        if (!mayManageLink(currentActor(), target)) {
+            throw new ForbiddenException("Only an administrator can link or unlink the Telegram of an administrator or the HR director.");
+        }
+    }
+
+    /** The same rule asked again when a code is used: the employee may have become one of them since it was made. */
+    private boolean codeStillAllowed(ChannelLinkCodeEntity code, UserEntity target) {
+        StaffPrincipal creator = code.getCreatedByUserId() == null ? null
+                : userRepository.findById(code.getCreatedByUserId())
+                        .filter(UserEntity::isActive)
+                        .map(u -> new StaffPrincipal(u.getId(), u.getEmail(), u.getRole()))
+                        .orElse(null);
+        return mayManageLink(creator, target);
+    }
+
     // ---- link codes -----------------------------------------------------------------------------
 
-    /** MANAGER+ pressed "Link Telegram" for an employee. */
+    /** MANAGER+ pressed "Link Telegram" for an employee (an administrator's or the HR director's: ADMIN, 403 otherwise). */
     public NotificationLinkCode createLinkCode(String userId, NotificationChannel channel) {
         if (!telegram.isConfigured()) {
             throw new ConflictException("Telegram is not configured on the server");
         }
         UserEntity user = requireUser(userId);
+        requireMayManageLink(user);
         if (!user.isActive()) {
             throw new ConflictException(user.getName() + " is deactivated");
         }
@@ -218,7 +253,8 @@ public class NotificationChannelService {
         String code = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); // 32 characters of A-Za-z0-9_-
         LocalDateTime nowUtc = TimestampFormat.nowUtc(clock);
         LocalDateTime expiresAt = nowUtc.plus(CODE_LIFETIME);
-        String actorId = currentActorId();
+        StaffPrincipal actor = currentActor();
+        String actorId = actor == null ? null : actor.id();
         tx.executeWithoutResult(s -> {
             // An earlier code of this person stops working: only the newest link can be used.
             codeRepository.deleteUnusedFor(userId, TELEGRAM);
@@ -237,9 +273,9 @@ public class NotificationChannelService {
         return new NotificationLinkCode(userId, "https://t.me/" + bot + "?start=" + code, TimestampFormat.toUtc(expiresAt));
     }
 
-    private static String currentActorId() {
+    private static StaffPrincipal currentActor() {
         var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getPrincipal() instanceof com.sunsetbeach.security.StaffPrincipal p ? p.id() : null;
+        return auth != null && auth.getPrincipal() instanceof StaffPrincipal p ? p : null;
     }
 
     // ---- unlink -----------------------------------------------------------------------------------
@@ -247,6 +283,7 @@ public class NotificationChannelService {
     @Transactional
     public void unlink(String userId, NotificationChannel channel) {
         UserEntity user = requireUser(userId);
+        requireMayManageLink(user);
         String channelName = channel == null ? TELEGRAM : channel.getValue();
         StaffChannelLinkEntity link = linkRepository.findByUserIdAndChannel(userId, channelName)
                 .orElseThrow(() -> new NotFoundException(user.getName() + " has no linked " + channelName.toLowerCase() + " chat"));
@@ -330,7 +367,7 @@ public class NotificationChannelService {
         }
         try {
             // One transaction: a chat that turns out to be taken rolls the spent code back, so the link stays usable.
-            UserEntity linked = tx.execute(s -> {
+            Linked linked = tx.execute(s -> {
                 ChannelLinkCodeEntity entity = codeRepository.findById(code).orElse(null);
                 if (entity == null || !TELEGRAM.equals(entity.getChannel())) {
                     return null;
@@ -343,24 +380,44 @@ public class NotificationChannelService {
                     return null;
                 }
                 UserEntity user = userRepository.findById(entity.getUserId()).orElse(null);
-                if (user == null || !user.isActive()) {
+                if (user == null || !user.isActive() || !codeStillAllowed(entity, user)) {
                     return null;
                 }
                 StaffChannelLinkEntity link = linkRepository.findByUserIdAndChannel(user.getId(), TELEGRAM).orElseGet(StaffChannelLinkEntity::new);
+                String previousChat = link.getExternalId();
                 link.setUserId(user.getId());
                 link.setChannel(TELEGRAM);
                 link.setExternalId(chatId);
                 linkRepository.saveAndFlush(link);
-                return user;
+                return new Linked(user, previousChat != null && !previousChat.equals(chatId) ? previousChat : null);
             });
             if (linked == null) {
                 return NotificationMessages.render(NotificationMessages.Key.BOT_LINK_INVALID, fallback, Map.of());
             }
             auditLogService.recordSystemAction(
-                    AuditAction.NOTIFICATION_CHANNEL_LINKED, AuditEntityType.USER, linked.getId(), "Telegram linked to " + linked.getName());
-            return NotificationMessages.render(NotificationMessages.Key.BOT_LINKED, languageOf(linked), Map.of("name", linked.getName()));
+                    AuditAction.NOTIFICATION_CHANNEL_LINKED, AuditEntityType.USER, linked.user().getId(),
+                    "Telegram linked to " + linked.user().getName() + (linked.replacedChat() != null ? ", another chat replaced" : ""));
+            if (linked.replacedChat() != null) {
+                tellReplacedChat(linked);
+            }
+            return NotificationMessages.render(
+                    NotificationMessages.Key.BOT_LINKED, languageOf(linked.user()), Map.of("name", linked.user().getName()));
         } catch (ChatTaken | DataIntegrityViolationException e) {
             return NotificationMessages.render(NotificationMessages.Key.BOT_CHAT_TAKEN, fallback, Map.of());
+        }
+    }
+
+    /** {@code replacedChat}: the chat this employee had until now, when it is a different one. */
+    private record Linked(UserEntity user, String replacedChat) {
+    }
+
+    /** The chat that just lost the link hears about it, so a link nobody asked for does not go unnoticed. Never fails the link. */
+    private void tellReplacedChat(Linked linked) {
+        try {
+            telegram.sendMessage(linked.replacedChat(), NotificationMessages.render(
+                    NotificationMessages.Key.BOT_LINK_REPLACED, languageOf(linked.user()), Map.of("name", linked.user().getName())));
+        } catch (TelegramException e) {
+            log.warn("Could not tell a Telegram chat that its link was replaced: {}", e.getMessage());
         }
     }
 

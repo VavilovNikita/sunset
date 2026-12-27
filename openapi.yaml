@@ -7775,6 +7775,12 @@ paths:
         found (e.g. the booking detail page's History section calls this with
         `entityType=BOOKING&entityId={id}`) - `entityId` alone without `entityType` is rejected,
         since the same id string has no meaning without knowing which kind of record it names.
+
+
+        Entries about attendance, pay rates, sick leave and medical certificates, payslips, shift
+        requests, weekly patterns, coverage rules and fingerprint terminals are ADMIN only: for a
+        MANAGER they are left out of `items` and of `totalCount`, whatever the filters (asking for
+        one of those actions by name gives an empty page).
       parameters:
         - name: actorEmail
           in: query
@@ -13544,7 +13550,8 @@ paths:
       summary: Staff with their notification channel and language
       description: >
         Requires MANAGER or above. Every staff account (active ones first, then by name) with the
-        one thing the Link Telegram button needs: whether a chat is linked. It exists next to
+        things the Link Telegram button needs: whether a chat is linked and whether the caller may
+        change that (`mayManageLink`). It exists next to
         `GET /users` (ADMIN only) because the people who may link a chat are managers.
       responses:
         "200":
@@ -13605,7 +13612,9 @@ paths:
       tags: [Notifications]
       summary: Start linking an employee's chat
       description: >
-        Requires MANAGER or above. Creates a single-use code that lives 15 minutes and returns the
+        Requires MANAGER or above; for an administrator or the holder of the `HR` job function,
+        ADMIN (or that person) - 403 otherwise, because whoever holds the chat acts as them. When
+        the employee already had another chat, that chat is told it was replaced. Creates a single-use code that lives 15 minutes and returns the
         `https://t.me/<bot>?start=<code>` link (show it as a QR). The employee opens it and presses
         Start; the bot then links the chat and answers "Linked: name" in their language. An earlier
         unused code of the same employee stops working. 409 when Telegram is not configured on the
@@ -13655,7 +13664,8 @@ paths:
       tags: [Notifications]
       summary: Unlink an employee's chat
       description: >
-        Requires MANAGER or above. Removes the link on `channel` (default `TELEGRAM`); pending
+        Requires MANAGER or above; for an administrator or the holder of the `HR` job function,
+        ADMIN (or that person) - 403 otherwise. Removes the link on `channel` (default `TELEGRAM`); pending
         deliveries to that chat fail with "no linked chat". 404 when nothing was linked.
         Audited (`NOTIFICATION_CHANNEL_UNLINKED`). The employee can also send /stop to the bot.
       parameters:
@@ -24921,7 +24931,7 @@ components:
 
     NotificationStaffMember:
       type: object
-      required: [userId, name, role, isActive, telegramLinked]
+      required: [userId, name, role, isActive, telegramLinked, mayManageLink]
       properties:
         userId:
           type: string
@@ -24939,6 +24949,11 @@ components:
           type: string
           format: date-time
           description: When the chat was linked; absent when not linked.
+        mayManageLink:
+          type: boolean
+          description: >
+            Whether the caller may link or unlink this person's chat: false for a MANAGER looking at
+            an administrator or the holder of the `HR` job function.
 
     NotificationLanguageInput:
       type: object
