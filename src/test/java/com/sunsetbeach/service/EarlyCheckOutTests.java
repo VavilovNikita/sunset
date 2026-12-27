@@ -44,6 +44,8 @@ class EarlyCheckOutTests extends AbstractIntegrationTest {
     @Autowired private BookingOccupancyService occupancyService;
     @Autowired private RoomRepository roomRepository;
     @Autowired private RoomUnitRepository roomUnitRepository;
+    @Autowired private com.sunsetbeach.repository.OrderRepository orderRepository;
+    @Autowired private NightAuditService nightAuditService;
 
     private RoomEntity room;
     private RoomUnitEntity unit;
@@ -108,6 +110,27 @@ class EarlyCheckOutTests extends AbstractIntegrationTest {
         Booking next = bookingService.createBooking(new BookingCreateInput(
                 room.getId(), "Next Guest", "next@example.com", "+66800000001", TODAY.plusDays(1).toString(), TODAY.plusDays(2).toString(), 1));
         bookingService.assignRoomUnit(next.getId(), new RoomUnitAssignmentInput().roomUnitId(unit.getId()));
+    }
+
+    /** A room-service order nobody closed is in no balance, so check-out has to say it is there - and the night audit after it. */
+    @Test
+    void anOpenOrderOfTheBooking_isNamedBeforeCheckOut_andListedInTheNightAuditAfterIt() {
+        Booking booking = checkedInStay(TODAY, TODAY.plusDays(1));
+        com.sunsetbeach.entity.OrderEntity order = new com.sunsetbeach.entity.OrderEntity();
+        order.setBookingId(booking.getId());
+        order.setStatus(com.sunsetbeach.model.OrderStatus.SENT);
+        order.setTotal(new BigDecimal("440.00"));
+        String orderId = orderRepository.saveAndFlush(order).getId();
+
+        assertThat(occupancyService.previewCheckOut(booking.getId()).getOpenOrders()).singleElement().satisfies(o -> {
+            assertThat(o.getId()).isEqualTo(orderId);
+            assertThat(o.getTotal()).isEqualTo("440.00");
+        });
+        assertThat(nightAuditService.get(null).getUnpaidOrders()).noneMatch(o -> o.getId().equals(orderId));
+
+        occupancyService.checkOut(booking.getId(), null);
+
+        assertThat(nightAuditService.get(null).getUnpaidOrders()).anyMatch(o -> o.getId().equals(orderId) && o.getGuestName().equals("Early Guest"));
     }
 
     @Test

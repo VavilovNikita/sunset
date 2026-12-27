@@ -95,7 +95,7 @@ public class RevenueExportService {
 
     @Transactional(readOnly = true)
     public byte[] export(String from, String to) {
-        ReportDateRange range = ReportDateRange.parse(from, to);
+        ReportDateRange range = ReportDateRange.parse(from, to).requireAtMostAYear();
         LocalDate fromDate = range.from();
         LocalDate toDate = range.to();
         LocalDateTime startUtc = range.startUtc(clock.getZone());

@@ -441,7 +441,7 @@ class BookingFolioPaymentTests extends AbstractIntegrationTest {
     void cancelledBooking_owesNothingForTheRoom() {
         BookingEntity booking = persistBooking(new BigDecimal("7000.00"));
         persistRoomChargePayment(booking, new BigDecimal("450.00"));
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         assertThat(bookingService.computeOutstandingBalance(booking.getId())).isEqualByComparingTo("450.00");
     }

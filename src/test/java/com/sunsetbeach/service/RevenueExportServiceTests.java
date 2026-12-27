@@ -207,6 +207,12 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void aPeriodLongerThanAYear_isRefused_notBuilt() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> revenueExportService.export("2000-01-01", "9999-12-31"))
+                .isInstanceOf(com.sunsetbeach.error.ValidationException.class);
+    }
+
+    @Test
     void roomChargedOrderSettledInPeriod_countsOnceThroughItsFolioPayment() throws IOException {
         BookingEntity booking = persistBooking(BookingStatus.PAID, FROM.minusDays(1), FROM.plusDays(1), "Revenue Guest", "3000.00");
 

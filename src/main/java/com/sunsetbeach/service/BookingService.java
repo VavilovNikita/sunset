@@ -455,14 +455,17 @@ public class BookingService {
         BookingEntity booking = bookingRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Booking not found"));
         BookingStatus oldStatus = booking.getStatus();
         String oldPaymentNote = booking.getPaymentNote();
-        BookingStatusRules.requireNotArrivedToCancel(booking, input.getStatus());
-        BookingStatusRules.requireNotReinstated(booking, input.getStatus());
+        // Omitted = left as it is: a form that did not touch the status must not send back the one
+        // it was opened with, which may have become PAID meanwhile.
+        BookingStatus newStatus = input.getStatus() != null ? input.getStatus() : oldStatus;
+        BookingStatusRules.requireNotArrivedToCancel(booking, newStatus);
+        BookingStatusRules.requireNotReinstated(booking, newStatus);
         // PAID never writes money off on its own: what is still owed has to arrive with the request
         // as a payment, recorded here in the same transaction as the status change (see settleForPaid).
-        if (input.getStatus() == BookingStatus.PAID && oldStatus != BookingStatus.PAID) {
+        if (newStatus == BookingStatus.PAID && oldStatus != BookingStatus.PAID) {
             settleForPaid(booking, input.getPayment());
         }
-        booking.setStatus(input.getStatus());
+        booking.setStatus(newStatus);
         // paymentNote is optional+nullable: an omitted field leaves the existing value alone
         // (matches Prisma skipping `undefined` update data), an explicit null clears it.
         boolean paymentNoteChanged = false;
@@ -520,7 +523,7 @@ public class BookingService {
         // (null when none was given - SiteMinder, the expiry sweep). There is no move out
         // (requireNotReinstated). Re-sending CANCELLED to an already-cancelled booking isn't a
         // status change and leaves it alone, same as the audit entry.
-        if (oldStatus != input.getStatus() && input.getStatus() == BookingStatus.CANCELLED) {
+        if (oldStatus != newStatus && newStatus == BookingStatus.CANCELLED) {
             booking.setCancellationReason(BookingStatusRules.cancellationReason(input, BookingStatus.CANCELLED));
         }
         // flush so @UpdateTimestamp (regenerated on every save) is on the object before mapping
@@ -1699,7 +1702,7 @@ public class BookingService {
 
         FolioBreakdown after = computeFolioBreakdown(bookingId);
         if ((booking.getStatus() == BookingStatus.NEW || booking.getStatus() == BookingStatus.CONFIRMED) && after.roomCoveredByPayments()) {
-            updateStatus(bookingId, new BookingStatusInput(BookingStatus.PAID));
+            updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.PAID));
         }
 
         return toFolioPaymentDto(saved);

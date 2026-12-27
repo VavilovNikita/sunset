@@ -112,11 +112,13 @@ public class SiteMinderImportService {
         BookingEntity booking = bookingRepository.findBySourceAndExternalReference(BookingSource.SITEMINDER, r.reference()).orElse(null);
 
         if (booking == null) {
-            if (r.status() != SiteMinderReservationStatus.BOOKED) {
+            if (r.status() == SiteMinderReservationStatus.CANCELLED) {
                 log.warn("SiteMinder reservation {} arrived as {} but was never imported - skipped", r.reference(), r.status());
                 return skipped(null, "Reservation " + r.reference() + " is " + r.status().getValue()
-                        + " in SiteMinder but was never imported here, so there is nothing to " + (r.status() == SiteMinderReservationStatus.CANCELLED ? "cancel" : "modify") + ".");
+                        + " in SiteMinder but was never imported here, so there is nothing to cancel.");
             }
+            // MODIFIED too: a guest who changes the reservation before the first poll sees it never
+            // appears here as BOOKED, and skipping it left their room on sale.
             return create(r);
         }
 
@@ -201,7 +203,7 @@ public class SiteMinderImportService {
                     + (booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN ? "checked in" : "checked out") + " here. "
                     + "A booking of a guest who has arrived is never cancelled by an import - a person needs to look at it.");
         }
-        bookingService.updateStatus(booking.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
         recordLastChangedAt(booking.getId(), r.lastChangedAt(), r.bookedAt());
         return new SiteMinderImportResult(SiteMinderImportAction.CANCELLED, booking.getId(), List.of(), List.of(), null);
     }
@@ -283,7 +285,7 @@ public class SiteMinderImportService {
         }
 
         if (current.getAdults() != r.adults() || current.getChildren() != r.children()) {
-            BookingStatusInput guests = new BookingStatusInput(current.getStatus()).adults(r.adults()).children(r.children());
+            BookingStatusInput guests = new BookingStatusInput().adults(r.adults()).children(r.children());
             bookingService.updateStatus(bookingId, guests);
             changes.add("guests " + current.getAdults() + "+" + current.getChildren() + " → " + r.adults() + "+" + r.children());
         }

@@ -2,6 +2,7 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.OrderItemEntity;
+import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.CloseOrderInput;
 import com.sunsetbeach.model.Order;
@@ -37,6 +38,18 @@ final class OrderInputRules {
             throw ValidationException.field("amountTendered", "The cash tendered is less than the order total (" + com.sunsetbeach.mapper.PriceFormat.baht(total) + ")");
         }
         return tendered;
+    }
+
+    /** The cashier confirmed a sum; if the order costs something else by now, nobody agreed to the new one. */
+    static void requireExpectedTotal(CloseOrderInput input, BigDecimal total) {
+        if (input.getExpectedTotal() == null) {
+            return;
+        }
+        BigDecimal expected = MoneyText.parse("expectedTotal", input.getExpectedTotal());
+        if (expected.compareTo(total) != 0) {
+            throw new ConflictException("The order changed: the total was " + com.sunsetbeach.mapper.PriceFormat.baht(expected) + " and is now "
+                    + com.sunsetbeach.mapper.PriceFormat.baht(total) + ". Nothing was charged - check the items and close it again.");
+        }
     }
 
     /** 1 to {@link #OrderService.MAX_LINE_QUANTITY}; the same rule as the spec's {@code OrderItemInput.quantity}, here for a merged line and for callers that skip Bean Validation. */

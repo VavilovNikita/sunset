@@ -361,6 +361,49 @@ public class EmailService {
         return true;
     }
 
+    /**
+     * A message typed on the site's Contact page, to the same people as a new booking. Unlike the
+     * other emails here this one <em>is</em> the operation, not something accompanying it: false
+     * means nobody will read the message, and the guest has to be told so. Never logs the message.
+     */
+    public boolean sendContactMessage(String name, String email, String message) {
+        try {
+            List<String> to = userRepository.findByRoleIn(List.of(Role.ADMIN, Role.MANAGER)).stream()
+                    .filter(com.sunsetbeach.entity.UserEntity::isActive)
+                    .map(u -> u.getEmail())
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+            if (to.isEmpty()) {
+                log.error("sendContactMessage: no active administrator or manager has an email address");
+                return false;
+            }
+            String subject = "Message from the website — " + name.replaceAll("\\p{Cntrl}+", " ");
+            String html = "<p>A message was sent from the Contact page. Reply to this email to answer the guest.</p>"
+                    + "<ul><li>Name: " + esc(name) + "</li><li>Email: " + esc(email) + "</li></ul>"
+                    + "<p>" + esc(message).replace("\n", "<br>") + "</p>";
+            if (resendApiKey == null || resendApiKey.isBlank()) {
+                send(to, "Message from the website", html);
+                return false;
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("from", from);
+            body.put("to", to);
+            body.put("reply_to", email);
+            body.put("subject", subject);
+            body.put("html", html);
+            restClient.post()
+                    .uri("/emails")
+                    .header("Authorization", "Bearer " + resendApiKey)
+                    .body(body)
+                    .retrieve()
+                    .toBodilessEntity();
+            return true;
+        } catch (Exception e) {
+            log.error("sendContactMessage failed:", e);
+            return false;
+        }
+    }
+
     private void send(List<String> to, String subject, String html) {
         if (resendApiKey == null || resendApiKey.isBlank()) {
             // Deliberately does not log `to` or `html`: both can carry guest personal data

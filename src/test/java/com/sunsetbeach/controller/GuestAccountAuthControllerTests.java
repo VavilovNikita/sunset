@@ -195,7 +195,7 @@ class GuestAccountAuthControllerTests {
 
     @Test
     void verify_validToken_returnsTokenAndAccount() throws Exception {
-        when(guestAccountService.verify("good-token")).thenReturn(verifiedAccount());
+        when(guestAccountService.verify("good-token", null)).thenReturn(verifiedAccount());
 
         mockMvc.perform(post("/guest-auth/verify")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -207,7 +207,7 @@ class GuestAccountAuthControllerTests {
 
     @Test
     void verify_expiredOrWrongToken_isBadRequest() throws Exception {
-        when(guestAccountService.verify("bad-token")).thenThrow(new BadRequestException("Invalid or expired verification token"));
+        when(guestAccountService.verify("bad-token", null)).thenThrow(new BadRequestException("Invalid or expired verification token"));
 
         mockMvc.perform(post("/guest-auth/verify")
                         .contentType(MediaType.APPLICATION_JSON)

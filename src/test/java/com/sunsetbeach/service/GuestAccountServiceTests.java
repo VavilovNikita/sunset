@@ -168,11 +168,23 @@ class GuestAccountServiceTests extends AbstractIntegrationTest {
         GuestAccountEntity existing = persistAccount(email, "password1234", null);
         String token = existing.getEmailVerificationToken();
 
-        GuestAccountEntity verified = guestAccountService.verify(token);
+        GuestAccountEntity verified = guestAccountService.verify(token, null);
 
         assertThat(verified.getEmailVerifiedAt()).isNotNull();
         assertThat(verified.getEmailVerificationToken()).isNull();
         assertThat(verified.getEmailVerificationExpiresAt()).isNull();
+    }
+
+    /** Anybody can register somebody else's address; only the emailed link proves whose mailbox it is. */
+    @Test
+    void verify_withAPassword_replacesTheOneTypedAtRegistration() {
+        String email = "preregistered-" + UUID.randomUUID() + "@example.com";
+        GuestAccountEntity existing = persistAccount(email, "strangers-password1", null);
+
+        guestAccountService.verify(existing.getEmailVerificationToken(), "owners-password1");
+
+        assertThat(guestAccountService.login(email, "owners-password1").getId()).isEqualTo(existing.getId());
+        assertThatThrownBy(() -> guestAccountService.login(email, "strangers-password1")).isInstanceOf(UnauthorizedException.class);
     }
 
     @Test
@@ -182,14 +194,14 @@ class GuestAccountServiceTests extends AbstractIntegrationTest {
         existing.setEmailVerificationExpiresAt(TimestampFormat.nowUtc(clock).minusHours(1));
         guestAccountRepository.saveAndFlush(existing);
 
-        assertThatThrownBy(() -> guestAccountService.verify(existing.getEmailVerificationToken()))
+        assertThatThrownBy(() -> guestAccountService.verify(existing.getEmailVerificationToken(), null))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("Invalid or expired verification token");
     }
 
     @Test
     void verify_wrongToken_isRejected() {
-        assertThatThrownBy(() -> guestAccountService.verify("not-a-real-token"))
+        assertThatThrownBy(() -> guestAccountService.verify("not-a-real-token", null))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessage("Invalid or expired verification token");
     }

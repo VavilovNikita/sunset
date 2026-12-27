@@ -95,6 +95,13 @@ class ReportForecastTests extends AbstractIntegrationTest {
      * </ul>
      */
     @Test
+    void aPeriodLongerThanAYear_isRefused_notComputed() {
+        assertThat(reportService.forecast("2033-01-01", "2034-01-01").getDays()).hasSize(366);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> reportService.forecast("2033-01-01", "9999-12-31"))
+                .isInstanceOf(com.sunsetbeach.error.ValidationException.class);
+    }
+
+    @Test
     void forecast_matchesHandComputedFigures_perRoomTypeAndDate() {
         persistStay(roomA, a1, "2033-12-20", "2033-12-22");
         persistStay(roomA, a2, "2033-12-18", "2033-12-20");

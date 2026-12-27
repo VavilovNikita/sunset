@@ -548,7 +548,7 @@ class BookingTrackerTests extends AbstractIntegrationTest {
         b.setAdults(2);
         bookingRepository.saveAndFlush(b);
 
-        var set = bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).breakfastGuests(2).breakfastRate(BreakfastRate.NUMBER_350));
+        var set = bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).breakfastGuests(2).breakfastRate(BreakfastRate.NUMBER_350));
         assertThat(set.getBreakfastGuests().get()).isEqualTo(2);
         assertThat(set.getBreakfastRate().get()).isEqualTo(BreakfastRate.NUMBER_350);
         assertThat(bookingRepository.findById(b.getId()).orElseThrow().getBreakfastRate()).isEqualTo(350);
@@ -557,20 +557,20 @@ class BookingTrackerTests extends AbstractIntegrationTest {
         assertThat(audit.get(0).getSummary()).contains("Breakfast changed from none to 2 guests at ฿350 per night");
 
         // Omitted leaves it; an unchanged value writes no entry.
-        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).breakfastGuests(2));
-        bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).adults(2));
+        bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).breakfastGuests(2));
+        bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).adults(2));
         assertThat(bookingRepository.findById(b.getId()).orElseThrow().getBreakfastRate()).isEqualTo(350);
         assertThat(bookingAudits(b.getId())).hasSize(1);
 
         // More than the party, or guests without a rate, is refused.
-        assertThatThrownBy(() -> bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).breakfastGuests(3)))
+        assertThatThrownBy(() -> bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).breakfastGuests(3)))
                 .isInstanceOf(ValidationException.class);
         BookingEntity other = stay("2037-11-14", "2037-11-15", BookingChannel.DIRECT, BookingStatus.CONFIRMED, 1, "1000.00");
-        assertThatThrownBy(() -> bookingService.updateStatus(other.getId(), new BookingStatusInput(BookingStatus.CONFIRMED).breakfastGuests(1)))
+        assertThatThrownBy(() -> bookingService.updateStatus(other.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED).breakfastGuests(1)))
                 .isInstanceOf(ValidationException.class);
 
         // null clears both.
-        var cleared = bookingService.updateStatus(b.getId(), new BookingStatusInput(BookingStatus.CONFIRMED)
+        var cleared = bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.CONFIRMED)
                 .breakfastGuests(null).breakfastRate(null));
         assertThat(cleared.getBreakfastGuests().isPresent() ? cleared.getBreakfastGuests().get() : null).isNull();
         assertThat(bookingRepository.findById(b.getId()).orElseThrow().getBreakfastGuests()).isNull();

@@ -28,6 +28,8 @@ public class CloseOrderInput {
 
   private String amountTendered;
 
+  private String expectedTotal;
+
   public CloseOrderInput() {
     super();
   }
@@ -96,6 +98,25 @@ public class CloseOrderInput {
     this.amountTendered = amountTendered;
   }
 
+  public CloseOrderInput expectedTotal(String expectedTotal) {
+    this.expectedTotal = expectedTotal;
+    return this;
+  }
+
+  /**
+   * Optional: the `Order.total` the cashier was looking at when they confirmed. Never what is charged. When the order's total is something else by now (a waiter added or voided a line meanwhile) nothing is charged and the answer is a 409 naming both sums, so the guest is never charged an amount nobody saw. Omitted = no check. 
+   * @return expectedTotal
+   */
+  @Pattern(regexp = "^\\d{1,8}(\\.\\d+)?$") 
+  @JsonProperty("expectedTotal")
+  public String getExpectedTotal() {
+    return expectedTotal;
+  }
+
+  public void setExpectedTotal(String expectedTotal) {
+    this.expectedTotal = expectedTotal;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -107,12 +128,13 @@ public class CloseOrderInput {
     CloseOrderInput closeOrderInput = (CloseOrderInput) o;
     return Objects.equals(this.method, closeOrderInput.method) &&
         Objects.equals(this.bookingId, closeOrderInput.bookingId) &&
-        Objects.equals(this.amountTendered, closeOrderInput.amountTendered);
+        Objects.equals(this.amountTendered, closeOrderInput.amountTendered) &&
+        Objects.equals(this.expectedTotal, closeOrderInput.expectedTotal);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(method, bookingId, amountTendered);
+    return Objects.hash(method, bookingId, amountTendered, expectedTotal);
   }
 
   @Override
@@ -122,6 +144,7 @@ public class CloseOrderInput {
     sb.append("    method: ").append(toIndentedString(method)).append("\n");
     sb.append("    bookingId: ").append(toIndentedString(bookingId)).append("\n");
     sb.append("    amountTendered: ").append(toIndentedString(amountTendered)).append("\n");
+    sb.append("    expectedTotal: ").append(toIndentedString(expectedTotal)).append("\n");
     sb.append("}");
     return sb.toString();
   }

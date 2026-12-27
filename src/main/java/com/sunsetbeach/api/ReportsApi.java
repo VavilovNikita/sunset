@@ -149,7 +149,7 @@ public interface ReportsApi {
      * @param from Inclusive start date (Asia/Bangkok). (required)
      * @param to Inclusive end date (Asia/Bangkok). (required)
      * @return The .xlsx workbook (Summary, POS payments, Room charge settlements, Paid bookings (info)). (status code 200)
-     *         or &#x60;from&#x60;/&#x60;to&#x60; missing, not a valid date, or &#x60;from&#x60; after &#x60;to&#x60;. (status code 400)
+     *         or &#x60;from&#x60;/&#x60;to&#x60; missing, not a valid date, &#x60;from&#x60; after &#x60;to&#x60;, or more than 366 days. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      */
@@ -246,7 +246,7 @@ public interface ReportsApi {
      * @param from First date of the forecast, inclusive (Asia/Bangkok). Usually today or later. (required)
      * @param to Last date of the forecast, inclusive (Asia/Bangkok). (required)
      * @return The forecast. (status code 200)
-     *         or &#x60;from&#x60;/&#x60;to&#x60; missing, not a valid date, or &#x60;from&#x60; after &#x60;to&#x60;. (status code 400)
+     *         or &#x60;from&#x60;/&#x60;to&#x60; missing, not a valid date, &#x60;from&#x60; after &#x60;to&#x60;, or more than 366 days. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      */

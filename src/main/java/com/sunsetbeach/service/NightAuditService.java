@@ -63,6 +63,7 @@ public class NightAuditService {
     private final AuditLogService auditLogService;
     private final BookingFolioCalculator folioCalculator;
     private final OverstayRule overstayRule;
+    private final OpenBookingOrders openBookingOrders;
     private final Clock clock;
 
     public NightAuditService(
@@ -76,8 +77,10 @@ public class NightAuditService {
             AuditLogService auditLogService,
             BookingFolioCalculator folioCalculator,
             OverstayRule overstayRule,
+            OpenBookingOrders openBookingOrders,
             Clock clock) {
         this.overstayRule = overstayRule;
+        this.openBookingOrders = openBookingOrders;
         this.folioCalculator = folioCalculator;
         this.bookingRepository = bookingRepository;
         this.nightAuditRepository = nightAuditRepository;
@@ -105,7 +108,8 @@ public class NightAuditService {
                 toBookingDtos(missedDepartures(day), day, true),
                 unpaidBalances(day),
                 reportService.occupancy(iso, iso).getTotal(),
-                nightAuditRepository.findByDate(day).map(this::toClosureDto).orElse(null));
+                nightAuditRepository.findByDate(day).map(this::toClosureDto).orElse(null))
+                .unpaidOrders(openBookingOrders.withoutAGuestInHouse());
     }
 
     /**

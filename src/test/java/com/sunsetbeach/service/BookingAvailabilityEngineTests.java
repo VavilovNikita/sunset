@@ -199,7 +199,7 @@ class BookingAvailabilityEngineTests extends AbstractIntegrationTest {
         LocalDate checkOut = checkIn.plusDays(2);
 
         Booking first = bookingService.createBooking(bookingInput(room.getId(), checkIn, checkOut));
-        bookingService.updateStatus(first.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(first.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         Booking second = bookingService.createBooking(bookingInput(room.getId(), checkIn, checkOut));
         assertThat(second.getId()).isNotNull();

@@ -47,7 +47,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @WebMvcTest(controllers = {RoomController.class, UserController.class, PublicController.class})
 @Import({SecurityConfig.class, JwtService.class, com.sunsetbeach.security.GuestJwtService.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class, RoomImageService.class,
-        com.sunsetbeach.security.PublicQuoteRateLimiter.class})
+        com.sunsetbeach.security.PublicQuoteRateLimiter.class, com.sunsetbeach.security.ContactRateLimiter.class})
 class PublicAndStaffAccessTests {
 
     private static final String JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long!!";
@@ -63,6 +63,9 @@ class PublicAndStaffAccessTests {
     // the slice's context needs the bean to start.
     @MockitoBean
     private com.sunsetbeach.service.BookingService bookingService;
+
+    @MockitoBean
+    private com.sunsetbeach.service.EmailService emailService;
 
     @MockitoBean
     private RoomService roomService;
@@ -121,6 +124,25 @@ class PublicAndStaffAccessTests {
     void publicRoomsList_withoutToken_isOk() throws Exception {
         when(roomService.list()).thenReturn(List.of(sampleRoom()));
         mockMvc.perform(get("/public/rooms")).andExpect(status().isOk());
+    }
+
+    /** One test, because the limiter's bucket is shared by the whole class: a lost message is never reported as sent. */
+    @Test
+    void contactMessage_saysWhetherItWasSent_andIsLimitedPerAddress() throws Exception {
+        String body = "{\"name\":\" Ann \",\"email\":\"ann@example.com\",\"message\":\"Hello\"}";
+        when(emailService.sendContactMessage("Ann", "ann@example.com", "Hello")).thenReturn(true, false);
+
+        mockMvc.perform(contact("{\"name\":\" \",\"email\":\"ann@example.com\",\"message\":\"Hello\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(contact("{\"name\":\"Ann\",\"email\":\"nobody\",\"message\":\"Hello\"}")).andExpect(status().isBadRequest());
+        mockMvc.perform(contact(body)).andExpect(status().isOk());
+        for (int i = 0; i < 4; i++) {
+            mockMvc.perform(contact(body)).andExpect(status().isServiceUnavailable());
+        }
+        mockMvc.perform(contact(body)).andExpect(status().isTooManyRequests());
+    }
+
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder contact(String body) {
+        return post("/public/contact").contentType("application/json").content(body);
     }
 
     /**

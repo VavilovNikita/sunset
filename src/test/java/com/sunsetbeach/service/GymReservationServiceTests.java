@@ -367,7 +367,7 @@ class GymReservationServiceTests extends AbstractIntegrationTest {
         GymReservation second = service.createForStaff(new GymReservationCreateInput(bookingNotArrived.getId(), "2031-06-17", "15:00", 60), staff.getId());
         GymGuestReservation theirs = service.createForGuest(guestB.getId(), guestInput(null, TOMORROW, "14:00", 60));
 
-        bookingService.updateStatus(bookingNotArrived.getId(), new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(bookingNotArrived.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
         for (String id : List.of(first.getId(), second.getId())) {
             assertThat(reservations.findById(id).orElseThrow().getStatus()).isEqualTo(GymReservationStatus.CANCELLED);

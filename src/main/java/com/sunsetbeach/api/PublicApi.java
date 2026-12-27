@@ -6,6 +6,8 @@
 package com.sunsetbeach.api;
 
 import com.sunsetbeach.model.BookingScheduleQuote;
+import com.sunsetbeach.model.ContactMessageInput;
+import com.sunsetbeach.model.ContactMessageResult;
 import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.PricingResponse;
 import com.sunsetbeach.model.PublicAvailabilityResponse;
@@ -283,6 +285,55 @@ public interface PublicApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "[ { \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"activeUnitCount\" : 0, \"images\" : [ \"images\", \"images\" ], \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"capacity\" : 0, \"basePrice\" : \"basePrice\" }, { \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"activeUnitCount\" : 0, \"images\" : [ \"images\", \"images\" ], \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"capacity\" : 0, \"basePrice\" : \"basePrice\" } ]";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * POST /public/contact : Send a message from the site&#39;s Contact page to the hotel (public)
+     * Unauthenticated. Emails the message to the active &#x60;ADMIN&#x60; and &#x60;MANAGER&#x60; accounts that have an email - the audience of the new-booking email - with the guest&#39;s address as the reply-to. Nothing is stored. A 200 means the mail provider accepted the message; when it could not be sent the answer is a 503, so the page never tells a guest that a lost message was sent. Rate limited per caller address (&#x60;ContactRateLimiter&#x60;). 
+     *
+     * @param contactMessageInput  (required)
+     * @return Handed to the mail provider. (status code 200)
+     *         or A field is missing, too long, or the email is not an address. (status code 400)
+     *         or Too many messages from this address recently. (status code 429)
+     *         or The message could not be sent. (status code 503)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/public/contact",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<ContactMessageResult> sendContactMessage(
+         @Valid @RequestBody ContactMessageInput contactMessageInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"sent\" : true }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

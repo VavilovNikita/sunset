@@ -116,12 +116,12 @@ class LedgerBookingSettlementRaceTests extends AbstractIntegrationTest {
                     executor.submit(() -> {
                         signIn();
                         barrier.await();
-                        return bookingService.updateStatus(bookingId, new BookingStatusInput(BookingStatus.PAID).payment(payment));
+                        return bookingService.updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.PAID).payment(payment));
                     }),
                     executor.submit(() -> {
                         signIn();
                         barrier.await();
-                        return bookingService.updateStatus(bookingId, new BookingStatusInput(BookingStatus.PAID).payment(payment));
+                        return bookingService.updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.PAID).payment(payment));
                     }));
             for (Future<?> future : futures) {
                 future.get();

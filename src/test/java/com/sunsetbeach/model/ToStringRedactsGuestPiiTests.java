@@ -83,7 +83,7 @@ class ToStringRedactsGuestPiiTests {
 
     @Test
     void bookingStatusInput_toStringDoesNotContainPaymentNote() {
-        BookingStatusInput input = new BookingStatusInput(BookingStatus.CANCELLED).paymentNote(REAL_PAYMENT_NOTE);
+        BookingStatusInput input = new BookingStatusInput().status(BookingStatus.CANCELLED).paymentNote(REAL_PAYMENT_NOTE);
 
         String rendered = input.toString();
 

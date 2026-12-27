@@ -145,6 +145,24 @@ class OrderCloseAndShiftGuardTests extends AbstractIntegrationTest {
         assertThat(payment.getAmount()).isEqualByComparingTo(new BigDecimal("300.00"));
     }
 
+    /** A waiter added a line while the card dialog was open: the guest agreed to 100, not to 300. */
+    @Test
+    void closeOrder_whenTheTotalChangedSinceItWasShown_chargesNothing() {
+        shiftService.open(cashier.getId(), new ShiftOpenInput());
+        Order order = openOrderWithOneItem(1);
+        String shown = order.getTotal();
+        orderService.addItems(order.getId(), List.of(new OrderItemInput(menuItem.getId(), 2)));
+
+        assertThatThrownBy(() -> orderService.close(order.getId(), new CloseOrderInput(PaymentMethod.CARD).expectedTotal(shown), cashier.getId()))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("100")
+                .hasMessageContaining("300");
+        assertThat(paymentRepository.findAll()).noneMatch(p -> p.getOrderId().equals(order.getId()));
+
+        Order closed = orderService.close(order.getId(), new CloseOrderInput(PaymentMethod.CARD).expectedTotal("300"), cashier.getId());
+        assertThat(closed.getStatus()).isEqualTo(OrderStatus.PAID);
+    }
+
     // --- Issue 6: adding items is allowed on SENT, editing/removing existing lines is not ---
 
     @Test

@@ -645,7 +645,7 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
         String reference = newReference();
         String bookingId = importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, roomType)).getBookingId().orElse(null);
         actAs(staffAuthentication());
-        bookingService.updateStatus(bookingId, new BookingStatusInput(BookingStatus.CANCELLED));
+        bookingService.updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.CANCELLED));
         actAs(siteMinderAuthentication());
 
         SiteMinderImportResult result = importService.importReservation(reservation(reference, SiteMinderReservationStatus.BOOKED, roomType));
@@ -655,19 +655,29 @@ class SiteMinderImportServiceTests extends AbstractIntegrationTest {
     }
 
     @Test
-    void modifiedOrCancelled_forAReservationNeverImported_isSkipped() {
+    void modified_forAReservationNeverImported_createsTheBooking() {
+        // Changed by the guest before the first poll saw it: it never arrives as BOOKED.
         String roomType = mapped(room(2));
         String modifiedRef = newReference();
-        String cancelledRef = newReference();
 
         SiteMinderImportResult modified = importService.importReservation(reservation(modifiedRef, SiteMinderReservationStatus.MODIFIED, roomType));
+        SiteMinderImportResult again = importService.importReservation(reservation(modifiedRef, SiteMinderReservationStatus.MODIFIED, roomType));
+
+        assertThat(modified.getAction()).isEqualTo(SiteMinderImportAction.CREATED);
+        assertThat(bookingFor(modifiedRef).getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        assertThat(again.getAction()).isEqualTo(SiteMinderImportAction.UNCHANGED);
+        assertThat(bookingsWithReference(modifiedRef)).isEqualTo(1);
+    }
+
+    @Test
+    void cancelled_forAReservationNeverImported_isSkipped() {
+        String roomType = mapped(room(2));
+        String cancelledRef = newReference();
+
         SiteMinderImportResult cancelled = importService.importReservation(reservation(cancelledRef, SiteMinderReservationStatus.CANCELLED, roomType));
 
-        assertThat(modified.getAction()).isEqualTo(SiteMinderImportAction.SKIPPED);
-        assertThat(modified.getBookingId().orElse(null)).isNull();
-        assertThat(modified.getMessage().orElse(null)).contains(modifiedRef);
         assertThat(cancelled.getAction()).isEqualTo(SiteMinderImportAction.SKIPPED);
-        assertThat(bookingsWithReference(modifiedRef) + bookingsWithReference(cancelledRef)).isZero();
+        assertThat(bookingsWithReference(cancelledRef)).isZero();
     }
 
     // --- Rejections ---------------------------------------------------------------------------

@@ -98,7 +98,7 @@ class PaidPaymentAtomicityTests extends AbstractIntegrationTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(new StaffPrincipal(user.getId(), user.getEmail(), Role.CASHIER), null, List.of()));
 
-        BookingStatusInput request = new BookingStatusInput(BookingStatus.PAID)
+        BookingStatusInput request = new BookingStatusInput().status(BookingStatus.PAID)
                 .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "2000.00"))
                 .paymentNote("4111 1111 1111 1111");
 
