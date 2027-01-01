@@ -135,7 +135,7 @@ public class MenuItemInput {
   }
 
   /**
-   * Get price
+   * At most 99999999.99 (400 on `price`), two decimals.
    * minimum: 0
    * @return price
    */

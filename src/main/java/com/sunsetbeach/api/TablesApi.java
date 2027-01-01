@@ -43,6 +43,7 @@ public interface TablesApi {
      *         or Body failed validation. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Another table of this zone already has this label (letter case and spacing ignored). (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.POST,
@@ -63,6 +64,11 @@ public interface TablesApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -232,7 +238,7 @@ public interface TablesApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Table not found. (status code 404)
-     *         or The table has an open order or booked treatments that the change would hide. (status code 409)
+     *         or The table has an open order or booked treatments that the change would hide, or the new label is already taken in the zone (asked only when the label or the zone changes).  (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,

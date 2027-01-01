@@ -9,6 +9,7 @@ import com.sunsetbeach.model.StaffAreaCoverageRule;
 import com.sunsetbeach.model.StaffAreaCoverageRuleInput;
 import com.sunsetbeach.repository.StaffAreaCoverageRuleRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.UserNames;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -40,11 +41,11 @@ public class StaffAreaCoverageRuleService {
     @Transactional(readOnly = true)
     public List<StaffAreaCoverageRule> list() {
         List<StaffAreaCoverageRuleEntity> entities = staffAreaCoverageRuleRepository.findAll();
-        Map<String, String> emails = userRepository
+        Map<String, UserEntity> users = userRepository
                 .findAllById(entities.stream().map(StaffAreaCoverageRuleEntity::getUpdatedByUserId).distinct().toList())
                 .stream()
-                .collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
-        return entities.stream().map(e -> toDto(e, emails.get(e.getUpdatedByUserId()))).toList();
+                .collect(Collectors.toMap(UserEntity::getId, u -> u));
+        return entities.stream().map(e -> toDto(e, users.get(e.getUpdatedByUserId()))).toList();
     }
 
     @Transactional
@@ -62,11 +63,13 @@ public class StaffAreaCoverageRuleService {
                 staffArea.name(),
                 "Minimum working for " + staffArea.getValue() + " set to " + saved.getMinimumWorking());
 
-        return toDto(saved, actor.getEmail());
+        return toDto(saved, actor);
     }
 
-    private static StaffAreaCoverageRule toDto(StaffAreaCoverageRuleEntity e, String updatedByEmail) {
+    private static StaffAreaCoverageRule toDto(StaffAreaCoverageRuleEntity e, UserEntity updatedBy) {
         return new StaffAreaCoverageRule(
-                e.getStaffArea(), e.getMinimumWorking(), updatedByEmail, com.sunsetbeach.mapper.TimestampFormat.toUtc(e.getUpdatedAt()));
+                e.getStaffArea(), e.getMinimumWorking(), updatedBy == null ? null : updatedBy.getEmail(),
+                com.sunsetbeach.mapper.TimestampFormat.toUtc(e.getUpdatedAt()))
+                .updatedByName(updatedBy == null ? null : UserNames.of(updatedBy));
     }
 }

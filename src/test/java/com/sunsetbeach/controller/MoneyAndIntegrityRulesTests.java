@@ -605,7 +605,11 @@ class MoneyAndIntegrityRulesTests extends AbstractIntegrationTest {
 
         postJson(url, null, "[{\"menuItemId\":\"" + beer.getId() + "\",\"quantity\":100}]").andExpect(status().isBadRequest());
         postJson(url, null, "[{\"menuItemId\":\"" + beer.getId() + "\",\"quantity\":99}]").andExpect(status().isCreated());
-        postJson(url, null, "[{\"menuItemId\":\"" + beer.getId() + "\",\"quantity\":1}]").andExpect(status().isBadRequest());
+        // What was sent is on paper: one more is a line (and a ticket) of its own, never a hundredth on the same line.
+        postJson(url, null, "[{\"menuItemId\":\"" + beer.getId() + "\",\"quantity\":1}]").andExpect(status().isCreated());
+        // In one request the two would be one line, and that is refused.
+        String both = "{\"menuItemId\":\"" + beer.getId() + "\",\"quantity\":60}";
+        postJson(url, null, "[" + both + "," + both + "]").andExpect(status().isBadRequest());
     }
 
     // --- 5. Exports ---------------------------------------------------------------------------------

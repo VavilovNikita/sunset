@@ -1,8 +1,6 @@
 package com.sunsetbeach.service;
 
-import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.entity.BookingEntity;
-import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.entity.OrderEntity;
 import com.sunsetbeach.entity.OrderItemEntity;
@@ -18,6 +16,8 @@ import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.mapper.GuestOrderMapper;
 import com.sunsetbeach.mapper.OrderMapper;
+import com.sunsetbeach.mapper.PriceFormat;
+import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.BookingStatus;
@@ -51,6 +51,7 @@ import com.sunsetbeach.repository.SpaAppointmentOrderRepository;
 import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.UserNames;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -90,7 +91,7 @@ public class OrderService {
 
     /** Most units of one item on one line. A typo ("100" for "10") is a wasted ticket and a wrong bill. */
     static final int MAX_LINE_QUANTITY = 99;
-    /** {@link #resolveEmail}'s label for a room-service order - see {@code Order.openedByUserId}'s own openapi.yaml description for why this id is null in the first place. */
+    /** The opener of a room-service order - see {@code Order.openedByUserId}'s own openapi.yaml description for why this id is null in the first place. */
     private static final String GUEST_ROOM_SERVICE_LABEL = "Guest (room service)";
     private static final List<SpaAppointmentStatus> LINKABLE_SPA_APPOINTMENT_STATUSES =
             List.of(SpaAppointmentStatus.BOOKED, SpaAppointmentStatus.COMPLETED);
@@ -193,6 +194,9 @@ public class OrderService {
         if (tableId != null && !tableRepository.existsById(tableId)) {
             throw new NotFoundException("Table not found");
         }
+        if (tableId != null && Boolean.TRUE.equals(input.getOnlyIfTableFree())) {
+            requireTableFree(tableId);
+        }
         String bookingId = input.getBookingId().orElse(null);
         if (bookingId != null && !bookingRepository.existsById(bookingId)) {
             throw new NotFoundException("Booking not found");
@@ -233,6 +237,23 @@ public class OrderService {
         }
 
         return toDto(saved, List.of());
+    }
+
+    /**
+     * {@code OrderCreateInput.onlyIfTableFree}: the board both waiters tapped from showed a free table. The table row is
+     * locked until this order commits, so of two opening it at once the second sees the first one's order and its screen
+     * asks; a deliberate separate bill comes without the flag.
+     */
+    private void requireTableFree(String tableId) {
+        TableEntity table = tableRepository.findByIdForUpdate(tableId).orElseThrow(() -> new NotFoundException("Table not found"));
+        List<OrderEntity> open = orderRepository.findByTableIdAndStatusInOrderByNumberAsc(tableId, ADDABLE_STATUSES);
+        if (open.isEmpty()) {
+            return;
+        }
+        String orders = open.stream()
+                .map(o -> "#" + o.getNumber() + (o.getGuestName() == null ? "" : " (" + o.getGuestName() + ")"))
+                .collect(Collectors.joining(", "));
+        throw new ConflictException("Table " + table.getLabel() + " already has " + (open.size() == 1 ? "order " : "orders ") + orders + ". Nothing was added.");
     }
 
     private boolean isSpaTable(String tableId) {
@@ -438,6 +459,15 @@ public class OrderService {
 
     @Transactional
     public Order addItems(String id, List<OrderItemInput> inputs) {
+        return addItems(id, inputs, false);
+    }
+
+    /**
+     * {@code guestRound}: what a guest sent from the table's QR code. Nobody presses Send for it, so its lines go to the
+     * kitchen/bar at once even on an order the waiter is still taking - as lines of their own, never merged into the
+     * waiter's unsent ones, so nothing of theirs is printed with it and their Send later prints only what is still unsent.
+     */
+    private Order addItems(String id, List<OrderItemInput> inputs, boolean guestRound) {
         OrderEntity order = lockOrThrow(id);
         // Unlike updateItem/deleteItem, adding new lines is allowed on a SENT order too - a
         // guest ordering another round after the ticket went to the kitchen is normal, and it's
@@ -447,7 +477,7 @@ public class OrderService {
             throw new ConflictException("Order is not open or sent");
         }
 
-        List<OrderItemEntity> existing = orderItemRepository.findByOrderId(id);
+        List<OrderItemEntity> existing = guestRound ? new ArrayList<>() : orderItemRepository.findByOrderId(id);
         for (OrderItemInput input : inputs) {
             MenuItemEntity menuItem = menuItemRepository
                     .findById(input.getMenuItemId())
@@ -457,11 +487,13 @@ public class OrderService {
 
             // Only merge into a line that hasn't gone out yet (sentAt == null) - a line already
             // on a printed ticket must never have its quantity silently bumped on-screen with no
-            // matching change on the paper the kitchen is holding.
+            // matching change on the paper the kitchen is holding. Nor into one at another price: the
+            // menu changed in between, and one line can't say what each unit costs.
             OrderItemEntity mergeTarget = existing.stream()
                     .filter(i -> i.getSentAt() == null)
                     .filter(i -> i.getMenuItemId().equals(menuItem.getId()))
                     .filter(i -> Objects.equals(OrderInputRules.normalizeNote(i.getNote()), note))
+                    .filter(i -> i.getUnitPrice().compareTo(menuItem.getPrice()) == 0)
                     .findFirst()
                     .orElse(null);
 
@@ -481,7 +513,7 @@ public class OrderService {
         }
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
-        order.setTotal(OrderInputRules.sumTotal(items));
+        order.setTotal(OrderInputRules.requireFits(OrderInputRules.sumTotal(items)));
         OrderEntity saved = orderRepository.saveAndFlush(order);
 
         // The earliest point an order can actually be a candidate for the spa auto-link's table
@@ -496,6 +528,9 @@ public class OrderService {
         if (saved.getStatus() == OrderStatus.SENT) {
             printWarning = dispatchUnsentTickets(saved);
             items = orderItemRepository.findByOrderId(id);
+        } else if (guestRound) {
+            printWarning = dispatchTickets(saved, existing);
+            items = orderItemRepository.findByOrderId(id);
         }
 
         return toDto(saved, items).printWarning(printWarning);
@@ -509,13 +544,14 @@ public class OrderService {
         OrderItemEntity item = orderItemRepository
                 .findByIdAndOrderId(itemId, id)
                 .orElseThrow(() -> new NotFoundException("Line item not found"));
+        requireNotSent(item);
         OrderInputRules.requireLineQuantity(input.getQuantity());
         item.setQuantity(input.getQuantity());
         item.setNote(input.getNote().orElse(null));
         orderItemRepository.save(item);
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
-        order.setTotal(OrderInputRules.sumTotal(items));
+        order.setTotal(OrderInputRules.requireFits(OrderInputRules.sumTotal(items)));
         OrderEntity saved = orderRepository.saveAndFlush(order);
         return toDto(saved, items);
     }
@@ -528,6 +564,7 @@ public class OrderService {
         OrderItemEntity item = orderItemRepository
                 .findByIdAndOrderId(itemId, id)
                 .orElseThrow(() -> new NotFoundException("Line item not found"));
+        requireNotSent(item);
         orderItemRepository.delete(item);
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
@@ -889,15 +926,17 @@ public class OrderService {
     private String dispatchUnsentTickets(OrderEntity order) {
         List<OrderItemEntity> unsent =
                 orderItemRepository.findByOrderId(order.getId()).stream().filter(i -> i.getSentAt() == null).toList();
-        if (unsent.isEmpty()) {
-            return null;
-        }
-        Set<PrinterDepartment> withoutPrinter = orderPrintingService.printTickets(order, unsent);
+        return unsent.isEmpty() ? null : dispatchTickets(order, unsent);
+    }
+
+    /** {@code lines} must be unsent: prints them by station and marks them {@code sentAt}. */
+    private String dispatchTickets(OrderEntity order, List<OrderItemEntity> lines) {
+        Set<PrinterDepartment> withoutPrinter = orderPrintingService.printTickets(order, lines);
         LocalDateTime now = TimestampFormat.nowUtc(clock);
-        for (OrderItemEntity item : unsent) {
+        for (OrderItemEntity item : lines) {
             item.setSentAt(now);
         }
-        orderItemRepository.saveAll(unsent);
+        orderItemRepository.saveAllAndFlush(lines);
         return printWarning(withoutPrinter);
     }
 
@@ -959,7 +998,7 @@ public class OrderService {
     }
 
     /**
-     * Delegates straight into {@link #addItems} - never a second implementation of its merge/print-dispatch logic. A
+     * Goes through the staff's own {@link #addItems} as a guest round (see there) - never a second implementation of it. A
      * repeat of a request already carried out ({@code requestKey}, see {@link GuestRequestService}) adds nothing.
      */
     @Transactional
@@ -976,8 +1015,20 @@ public class OrderService {
         }
         guestRequests.madeOrder(requestKey, orderId);
         requirePubliclyOrderable(inputs);
-        addItems(orderId, inputs);
-        return getGuestOrderView(orderId, token);
+        String printWarning = addItems(orderId, inputs, true).getPrintWarning();
+        return getGuestOrderView(orderId, token).staffNotice(guestNotice(printWarning));
+    }
+
+    /** {@code Order.printWarning} in the guest's words: the order is taken, but no printer told anybody about it. Null when all is well. */
+    static String guestNotice(String printWarning) {
+        return printWarning == null ? null : "Your order is saved, but it could not be printed for the kitchen or bar. Please tell a member of staff.";
+    }
+
+    /** On an order still {@code OPEN}, what a guest sent from the QR code is already on paper (see {@link #addGuestItems}). */
+    private static void requireNotSent(OrderItemEntity item) {
+        if (item.getSentAt() != null) {
+            throw new ConflictException("This line is already with the kitchen or bar. A manager can void it.");
+        }
     }
 
     private void requireOpen(OrderEntity order) {
@@ -1015,9 +1066,9 @@ public class OrderService {
         Map<String, String> spaAppointmentIdByOrderId = spaAppointmentIdsByOrderId(orderIds);
         Map<String, String> roomLabelByOrderId = orderRooms.labelsByOrderId(orders);
         // Room-service orders (Order.openedByUserId == null - see that field's own openapi.yaml
-        // description) are filtered out in emailsFor: JpaRepository#findAllById rejects a null id
+        // description) are filtered out in peopleFor: JpaRepository#findAllById rejects a null id
         // in the list outright, and there's no row to look up for one anyway.
-        Map<String, String> emailsById = emailsFor(Stream.concat(
+        People people = peopleFor(Stream.concat(
                 orders.stream().map(OrderEntity::getOpenedByUserId),
                 voidsByOrderId.values().stream().flatMap(List::stream).map(OrderItemVoidEntity::getVoidedByUserId)));
         return orders.stream()
@@ -1027,10 +1078,12 @@ public class OrderService {
                         new OrderMapper.Extras(
                                 o.getOpenedByUserId() == null
                                         ? GUEST_ROOM_SERVICE_LABEL
-                                        : emailsById.getOrDefault(o.getOpenedByUserId(), o.getOpenedByUserId()),
+                                        : people.email(o.getOpenedByUserId()),
+                                o.getOpenedByUserId() == null ? GUEST_ROOM_SERVICE_LABEL : people.name(o.getOpenedByUserId()),
                                 paymentByOrderId.get(o.getId()),
                                 voidsByOrderId.getOrDefault(o.getId(), List.of()),
-                                emailsById,
+                                people::email,
+                                people::name,
                                 spaAppointmentIdByOrderId.get(o.getId()),
                                 roomLabelByOrderId.get(o.getId()))))
                 .toList();
@@ -1040,24 +1093,40 @@ public class OrderService {
     private Order toDto(OrderEntity order, List<OrderItemEntity> items) {
         PaymentEntity payment = paymentRepository.findByOrderId(order.getId()).orElse(null);
         List<OrderItemVoidEntity> voids = orderItemVoidRepository.findByOrderIdOrderByVoidedAtAsc(order.getId());
+        String openedBy = order.getOpenedByUserId();
+        People people = peopleFor(Stream.concat(Stream.ofNullable(openedBy), voids.stream().map(OrderItemVoidEntity::getVoidedByUserId)));
         return orderMapper.toDto(
                 order,
                 items,
                 new OrderMapper.Extras(
-                        resolveEmail(order.getOpenedByUserId()),
+                        openedBy == null ? GUEST_ROOM_SERVICE_LABEL : people.email(openedBy),
+                        openedBy == null ? GUEST_ROOM_SERVICE_LABEL : people.name(openedBy),
                         payment,
                         voids,
-                        emailsFor(voids.stream().map(OrderItemVoidEntity::getVoidedByUserId)),
+                        people::email,
+                        people::name,
                         spaAppointmentIdsByOrderId(List.of(order.getId())).get(order.getId()),
                         orderRooms.labelOf(order).orElse(null)));
     }
 
-    private Map<String, String> emailsFor(Stream<String> userIds) {
-        List<String> ids = userIds.filter(Objects::nonNull).distinct().toList();
-        if (ids.isEmpty()) {
-            return Map.of();
+    /** Accounts by id. A user since deleted (or, for the email, without one) falls back to the raw id - same as the printed waiter line. */
+    private record People(Map<String, UserEntity> byId) {
+        String email(String id) {
+            UserEntity user = byId.get(id);
+            return user == null || user.getEmail() == null ? id : user.getEmail();
         }
-        return userRepository.findAllById(ids).stream().collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
+
+        String name(String id) {
+            UserEntity user = byId.get(id);
+            return user == null ? id : UserNames.of(user);
+        }
+    }
+
+    private People peopleFor(Stream<String> userIds) {
+        List<String> ids = userIds.filter(Objects::nonNull).distinct().toList();
+        return new People(ids.isEmpty()
+                ? Map.of()
+                : userRepository.findAllById(ids).stream().collect(Collectors.toMap(UserEntity::getId, u -> u)));
     }
 
     /** {@code Order.spaAppointmentId}. Should more than one appointment ever point at one order, the first wins. */
@@ -1072,19 +1141,4 @@ public class OrderService {
         }
         return result;
     }
-
-    /**
-     * Falls back to the raw id if the user was since deleted - same convention as {@code
-     * OrderPrintingService.resolveWaiterLabel}. {@code null} exactly for a room-service order
-     * (see {@code Order.openedByUserId}'s own openapi.yaml description) - a guest has no
-     * {@code User} row to look up, so this returns a fixed human label instead of calling the
-     * repository with a null id (which {@code JpaRepository#findById} rejects outright).
-     */
-    private String resolveEmail(String userId) {
-        if (userId == null) {
-            return GUEST_ROOM_SERVICE_LABEL;
-        }
-        return userRepository.findById(userId).map(UserEntity::getEmail).orElse(userId);
-    }
-
 }

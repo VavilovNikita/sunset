@@ -2,6 +2,7 @@ package com.sunsetbeach.service;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,7 +19,10 @@ public class PrinterClient {
 
     private final int connectTimeoutMillis;
 
-    public PrinterClient(@Value("${app.printing.connect-timeout-ms:2000}") int connectTimeoutMillis) {
+    private final PrinterAddressGuard addressGuard;
+
+    public PrinterClient(@Value("${app.printing.connect-timeout-ms:2000}") int connectTimeoutMillis, PrinterAddressGuard addressGuard) {
+        this.addressGuard = addressGuard;
         this.connectTimeoutMillis = connectTimeoutMillis;
     }
 
@@ -32,10 +36,18 @@ public class PrinterClient {
      * ("hung") - a genuinely wedged peer that also fills the send buffer would still block past
      * this timeout, which is a known, accepted residual risk rather than something this method
      * silently claims to solve.
+     *
+     * <p>The address is checked on every send, a saved one included, and the connection goes to the address checked.
      */
     public void send(String host, int port, byte[] payload) throws IOException {
+        InetAddress address;
+        try {
+            address = addressGuard.resolve(host);
+        } catch (PrinterAddressGuard.RefusedHostException e) {
+            throw new IOException(e.getMessage());
+        }
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), connectTimeoutMillis);
+            socket.connect(new InetSocketAddress(address, port), connectTimeoutMillis);
             socket.setSoTimeout(connectTimeoutMillis);
             OutputStream out = socket.getOutputStream();
             out.write(payload);

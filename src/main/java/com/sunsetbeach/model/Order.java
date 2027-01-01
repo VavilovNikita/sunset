@@ -54,6 +54,8 @@ public class Order {
 
   private String openedByEmail;
 
+  private String openedByName;
+
   private String total;
 
   private JsonNullable<String> note = JsonNullable.<String>undefined();
@@ -320,6 +322,25 @@ public class Order {
     this.openedByEmail = openedByEmail;
   }
 
+  public Order openedByName(String openedByName) {
+    this.openedByName = openedByName;
+    return this;
+  }
+
+  /**
+   * The opener's name (their email when the account has no name) - what screens show.
+   * @return openedByName
+   */
+  
+  @JsonProperty("openedByName")
+  public String getOpenedByName() {
+    return openedByName;
+  }
+
+  public void setOpenedByName(String openedByName) {
+    this.openedByName = openedByName;
+  }
+
   public Order total(String total) {
     this.total = total;
     return this;
@@ -519,6 +540,7 @@ public class Order {
         Objects.equals(this.status, order.status) &&
         Objects.equals(this.openedByUserId, order.openedByUserId) &&
         Objects.equals(this.openedByEmail, order.openedByEmail) &&
+        Objects.equals(this.openedByName, order.openedByName) &&
         Objects.equals(this.total, order.total) &&
         Objects.equals(this.note, order.note) &&
         Objects.equals(this.items, order.items) &&
@@ -532,7 +554,7 @@ public class Order {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, number, closedAt, spaAppointmentId, voids, tableId, bookingId, guestName, status, openedByUserId, openedByEmail, total, note, items, createdAt, updatedAt, paymentMethod, roomLabel, printWarning, guestAccessToken);
+    return Objects.hash(id, number, closedAt, spaAppointmentId, voids, tableId, bookingId, guestName, status, openedByUserId, openedByEmail, openedByName, total, note, items, createdAt, updatedAt, paymentMethod, roomLabel, printWarning, guestAccessToken);
   }
 
   @Override
@@ -550,6 +572,7 @@ public class Order {
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
     sb.append("    openedByUserId: ").append(toIndentedString(openedByUserId)).append("\n");
     sb.append("    openedByEmail: ").append(toIndentedString(openedByEmail)).append("\n");
+    sb.append("    openedByName: ").append(toIndentedString(openedByName)).append("\n");
     sb.append("    total: ").append(toIndentedString(total)).append("\n");
     sb.append("    note: ").append(toIndentedString(note)).append("\n");
     sb.append("    items: ").append(toIndentedString(items)).append("\n");

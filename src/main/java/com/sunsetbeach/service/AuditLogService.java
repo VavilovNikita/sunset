@@ -1,6 +1,7 @@
 package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.AuditLogEntity;
+import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.mapper.AuditLogMapper;
@@ -10,15 +11,20 @@ import com.sunsetbeach.model.AuditLogEntry;
 import com.sunsetbeach.model.AuditLogPage;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.repository.AuditLogRepository;
+import com.sunsetbeach.repository.UserRepository;
 import com.sunsetbeach.security.IntegrationPrincipal;
 import com.sunsetbeach.security.StaffPrincipal;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -127,10 +133,12 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
     private final AuditLogMapper auditLogMapper;
+    private final UserRepository userRepository;
 
     private final java.time.Clock clock;
 
-    public AuditLogService(AuditLogRepository auditLogRepository, AuditLogMapper auditLogMapper, java.time.Clock clock) {
+    public AuditLogService(AuditLogRepository auditLogRepository, AuditLogMapper auditLogMapper, UserRepository userRepository, java.time.Clock clock) {
+        this.userRepository = userRepository;
         this.auditLogRepository = auditLogRepository;
         this.auditLogMapper = auditLogMapper;
         this.clock = clock;
@@ -319,7 +327,16 @@ public class AuditLogService {
         Page<AuditLogEntity> result =
                 auditLogRepository.findAll(spec, PageRequest.of(pageNumber, size, Sort.by(Sort.Direction.DESC, "createdAt")));
 
-        List<AuditLogEntry> items = result.getContent().stream().map(auditLogMapper::toDto).toList();
+        // The name as it is now, for reading; who it was then stays recorded in actorEmail.
+        Map<String, String> names = new HashMap<>();
+        userRepository
+                .findAllById(result.getContent().stream().map(AuditLogEntity::getActorUserId).distinct().toList())
+                .stream()
+                .filter(u -> u.getName() != null && !u.getName().isBlank())
+                .forEach(u -> names.put(u.getId(), u.getName().trim()));
+        List<AuditLogEntry> items = result.getContent().stream()
+                .map(e -> auditLogMapper.toDto(e).actorName(names.get(e.getActorUserId())))
+                .toList();
         return new AuditLogPage(items, pageNumber, size, (int) result.getTotalElements());
     }
 
@@ -328,7 +345,12 @@ public class AuditLogService {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (actorEmail != null && !actorEmail.isBlank()) {
-                predicates.add(cb.like(cb.lower(root.get("actorEmail")), "%" + actorEmail.toLowerCase(Locale.ROOT) + "%"));
+                // The screen shows names, so a typed name finds the person's entries as well as their address does.
+                String pattern = "%" + actorEmail.trim().toLowerCase(Locale.ROOT) + "%";
+                Subquery<String> named = query.subquery(String.class);
+                Root<UserEntity> user = named.from(UserEntity.class);
+                named.select(user.get("id")).where(cb.like(cb.lower(user.get("name")), pattern));
+                predicates.add(cb.or(cb.like(cb.lower(root.get("actorEmail")), pattern), root.get("actorUserId").in(named)));
             }
             if (action != null) {
                 predicates.add(cb.equal(root.get("action"), action));

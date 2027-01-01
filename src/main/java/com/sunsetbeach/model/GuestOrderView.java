@@ -7,9 +7,11 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.sunsetbeach.model.GuestOrderItem;
 import com.sunsetbeach.model.OrderStatus;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.openapitools.jackson.nullable.JsonNullable;
 import java.time.OffsetDateTime;
 import jakarta.validation.Valid;
@@ -36,6 +38,13 @@ public class GuestOrderView {
   private List<@Valid GuestOrderItem> items = new ArrayList<>();
 
   private String total;
+
+  private Long number;
+
+  @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+  private OffsetDateTime createdAt;
+
+  private String staffNotice;
 
   public GuestOrderView() {
     super();
@@ -155,6 +164,63 @@ public class GuestOrderView {
     this.total = total;
   }
 
+  public GuestOrderView number(Long number) {
+    this.number = number;
+    return this;
+  }
+
+  /**
+   * The order number printed on every ticket and receipt (`Order.number`).
+   * @return number
+   */
+  
+  @JsonProperty("number")
+  public Long getNumber() {
+    return number;
+  }
+
+  public void setNumber(Long number) {
+    this.number = number;
+  }
+
+  public GuestOrderView createdAt(OffsetDateTime createdAt) {
+    this.createdAt = createdAt;
+    return this;
+  }
+
+  /**
+   * When the order was opened.
+   * @return createdAt
+   */
+  @Valid 
+  @JsonProperty("createdAt")
+  public OffsetDateTime getCreatedAt() {
+    return createdAt;
+  }
+
+  public void setCreatedAt(OffsetDateTime createdAt) {
+    this.createdAt = createdAt;
+  }
+
+  public GuestOrderView staffNotice(String staffNotice) {
+    this.staffNotice = staffNotice;
+    return this;
+  }
+
+  /**
+   * Only on the answer to a request that had to print: a sentence for the guest when a station has no active printer, so nobody was told about the order by the system (the staff's `Order.printWarning`, in the guest's words). Absent otherwise. 
+   * @return staffNotice
+   */
+  
+  @JsonProperty("staffNotice")
+  public String getStaffNotice() {
+    return staffNotice;
+  }
+
+  public void setStaffNotice(String staffNotice) {
+    this.staffNotice = staffNotice;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -168,12 +234,15 @@ public class GuestOrderView {
         Objects.equals(this.status, guestOrderView.status) &&
         Objects.equals(this.locationLabel, guestOrderView.locationLabel) &&
         Objects.equals(this.items, guestOrderView.items) &&
-        Objects.equals(this.total, guestOrderView.total);
+        Objects.equals(this.total, guestOrderView.total) &&
+        Objects.equals(this.number, guestOrderView.number) &&
+        Objects.equals(this.createdAt, guestOrderView.createdAt) &&
+        Objects.equals(this.staffNotice, guestOrderView.staffNotice);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, status, locationLabel, items, total);
+    return Objects.hash(id, status, locationLabel, items, total, number, createdAt, staffNotice);
   }
 
   @Override
@@ -185,6 +254,9 @@ public class GuestOrderView {
     sb.append("    locationLabel: ").append(toIndentedString(locationLabel)).append("\n");
     sb.append("    items: ").append(toIndentedString(items)).append("\n");
     sb.append("    total: ").append(toIndentedString(total)).append("\n");
+    sb.append("    number: ").append(toIndentedString(number)).append("\n");
+    sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
+    sb.append("    staffNotice: ").append(toIndentedString(staffNotice)).append("\n");
     sb.append("}");
     return sb.toString();
   }
