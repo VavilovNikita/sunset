@@ -2,6 +2,8 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.RoomEntity;
+import com.sunsetbeach.mapper.DateText;
+import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.repository.GuestRepository;
@@ -149,7 +151,7 @@ public class EmailService {
     }
 
     public void sendGuestStatusEmail(BookingEntity booking, RoomEntity room) {
-        if (booking.getStatus() != BookingStatus.PAID && booking.getStatus() != BookingStatus.CANCELLED) {
+        if (booking.getStatus() == BookingStatus.NEW) {
             return;
         }
         // A walk-in booking (POST /bookings/staff without contact info) legitimately has no
@@ -162,6 +164,10 @@ public class EmailService {
             return;
         }
         try {
+            if (booking.getStatus() == BookingStatus.CONFIRMED) {
+                send(List.of(to), "Your booking is confirmed — " + room.getName(), confirmedText(booking, room));
+                return;
+            }
             String stay = esc(room.getName()) + " (" + booking.getCheckIn() + " → " + booking.getCheckOut() + ")";
             String subject = booking.getStatus() == BookingStatus.PAID
                     ? "Your booking is confirmed & paid — " + room.getName()
@@ -176,6 +182,13 @@ public class EmailService {
         } catch (Exception e) {
             log.error("sendGuestStatusEmail failed:", e);
         }
+    }
+
+    static String confirmedText(BookingEntity booking, RoomEntity room) {
+        return "<p>Hi " + escapeName(booking.getGuestName()) + ",</p><p>Your booking is confirmed: " + esc(room.getName()) + ", "
+                + DateText.date(booking.getCheckIn()) + " to " + DateText.date(booking.getCheckOut()) + ", "
+                + PriceFormat.baht(booking.getTotalPrice()) + " for the stay.</p>"
+                + "<p>If anything needs changing, just reply to this email. We look forward to welcoming you!</p>";
     }
 
     /**

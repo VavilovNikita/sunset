@@ -208,6 +208,10 @@ class StaffBookingFormSupportTests extends AbstractIntegrationTest {
                 .extracting(Booking::getId).containsExactly(mia.getId());
         assertThat(bookingService.search(zed.getId().substring(0, 13), null, null, null, null, null, 0, 50).getItems())
                 .extracting(Booking::getId).contains(zed.getId());
+        // The number the guest was given is the end of the id, with a "#"; the staff lists show its start.
+        String id = zed.getId();
+        assertThat(bookingService.search("#" + id.substring(id.length() - 8).toUpperCase(), null, null, null, null, null, 0, 50).getItems())
+                .extracting(Booking::getId).contains(id);
         assertThat(bookingService.search(token, null, null, BookingStatus.CANCELLED, null, null, 0, 50).getTotalCount()).isZero();
     }
 

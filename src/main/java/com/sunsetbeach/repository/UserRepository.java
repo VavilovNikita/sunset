@@ -10,7 +10,16 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface UserRepository extends JpaRepository<UserEntity, String> {
 
-    Optional<UserEntity> findByEmail(String email);
+    List<UserEntity> findByEmailIgnoreCase(String email);
+
+    /**
+     * The account an email signs in to, whatever its letter case. Addresses are stored in lower case now; older rows may
+     * not be, and two of those could differ by case only - then just the exact spelling counts.
+     */
+    default Optional<UserEntity> findForLogin(String email) {
+        List<UserEntity> found = findByEmailIgnoreCase(email);
+        return found.size() == 1 ? Optional.of(found.get(0)) : found.stream().filter(u -> u.getEmail().equals(email)).findFirst();
+    }
 
     List<UserEntity> findByRoleIn(Collection<Role> roles);
 

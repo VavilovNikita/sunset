@@ -13,6 +13,7 @@ import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.error.ValidationException;
+import com.sunsetbeach.mapper.BookingMapper;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingPurpose;
@@ -23,6 +24,8 @@ import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.BookingSegmentNightlyRateRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.OverstayChargeRepository;
+import com.sunsetbeach.repository.CheckOutReleasedNightRepository;
+import com.sunsetbeach.entity.CheckOutReleasedNightEntity;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
@@ -141,6 +144,8 @@ public class BookingWriter {
     private final GuestRequestService guestRequests;
     private final Clock clock;
 
+    private final CheckOutReleasedNightRepository releasedNightRepository;
+
     public BookingWriter(
             RoomRepository roomRepository,
             RoomUnitRepository roomUnitRepository,
@@ -152,7 +157,9 @@ public class BookingWriter {
             OverstayRule overstayRule,
             OverstayChargeRepository overstayChargeRepository,
             GuestRequestService guestRequests,
+            CheckOutReleasedNightRepository releasedNightRepository,
             Clock clock) {
+        this.releasedNightRepository = releasedNightRepository;
         this.guestRequests = guestRequests;
         this.clock = clock;
         this.overstayRule = overstayRule;
@@ -2589,6 +2596,106 @@ public class BookingWriter {
     }
 
     /** A segment's already-agreed nightly prices, keyed by date - what {@link #priceNightsAtCurrentRate} deliberately never looks at. */
+    /** The stay's nights from {@code from} on as they are now: read before an early check-out takes them off. */
+    @Transactional(readOnly = true)
+    public List<CheckOutReleasedNightEntity> nightsFrom(String bookingId, LocalDate from) {
+        List<CheckOutReleasedNightEntity> nights = new ArrayList<>();
+        for (BookingSegmentEntity part : segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId)) {
+            Map<LocalDate, BigDecimal> prices = existingRatesByDate(part.getId());
+            for (LocalDate night : DateRangeUtil.getNights(part.getCheckIn(), part.getCheckOut())) {
+                if (!night.isBefore(from)) {
+                    nights.add(new CheckOutReleasedNightEntity(part, night, prices.getOrDefault(night, BigDecimal.ZERO)));
+                }
+            }
+        }
+        return nights;
+    }
+
+    /**
+     * Puts a guest checked out today by mistake back in the house: the nights that check-out released return to the stay
+     * in their own rooms and at their own prices, the early-departure fee goes, and the guest is checked in again. All in
+     * one SERIALIZABLE transaction, because the nights and the room have been on sale since. The caller has locked nothing.
+     */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public BookingEntity undoCheckOut(String bookingId) {
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        if (booking.getOccupancyStatus() != OccupancyStatus.CHECKED_OUT) {
+            throw new ConflictException("This booking is not checked out.");
+        }
+        if (BookingMapper.occupancyUndo(booking, clock).isEmpty()) {
+            throw new ConflictException("A check-out can only be undone on the same day.");
+        }
+        List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        BookingSegmentEntity last = segments.get(segments.size() - 1);
+        List<CheckOutReleasedNightEntity> nights = releasedNightRepository.findByBookingIdOrderByDateAsc(bookingId);
+        for (int i = 0; i < nights.size(); ) {
+            CheckOutReleasedNightEntity first = nights.get(i);
+            Map<LocalDate, BigDecimal> prices = new java.util.TreeMap<>();
+            for (; i < nights.size() && samePart(first, nights.get(i)); i++) {
+                prices.put(nights.get(i).getDate(), nights.get(i).getPrice());
+            }
+            LocalDate until = first.getDate().plusDays(prices.size());
+            requireNightsStillFree(bookingId, first, until);
+            if (last.getRoomId().equals(first.getRoomId()) && Objects.equals(last.getRoomUnitId(), first.getRoomUnitId())
+                    && last.isHotelRate() == first.isHotelRate()) {
+                // A part may keep rows of later nights an earlier move left behind (see splitAt); these replace them.
+                nightlyRateRepository.deleteBySegmentIdAndDateIn(last.getId(), List.copyOf(prices.keySet()));
+                nightlyRateRepository.flush();
+                saveNightlyRates(last.getId(), prices);
+                last.setCheckOut(until);
+                last.setTotalPrice(last.getTotalPrice().add(sumPrices(prices)));
+            } else {
+                last = saveSegment(bookingId, first.getRoomId(), first.getRoomUnitId(), first.getDate(), until, prices);
+                last.setHotelRate(first.isHotelRate());
+            }
+            segmentRepository.saveAndFlush(last);
+        }
+        releasedNightRepository.deleteOfBooking(bookingId);
+
+        booking.setEarlyDepartureFee(BigDecimal.ZERO);
+        booking.setOccupancyStatus(OccupancyStatus.CHECKED_IN);
+        booking.setCheckedOutAt(null);
+        List<BookingSegmentEntity> restored = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        syncBookingFromSegments(booking, restored);
+        assertContinuity(booking, restored);
+
+        LocalDate today = LocalDate.now(clock);
+        String unitId = OverstayRule.unitOn(booking, restored, today, clock);
+        if (unitId != null) {
+            // Locked and rewritten like a check-in's: a check-in into this room running right now must not miss this guest.
+            RoomUnitEntity unit = roomUnitRepository.findByIdForUpdate(unitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
+            overstayRule.otherGuestIn(unitId, bookingId).ifPresent(other -> {
+                throw new ConflictException(OverstayRule.occupiedMessage(unit.getLabel(), other, "The check-out can't be undone until they are moved or checked out."));
+            });
+            if (OverstayRule.sleepsPastCheckOut(booking.getCheckOut(), today)) {
+                failIfUnassignable(soldTonightConflict(booking, unit, Set.of(), "Give that booking another room first."));
+            }
+            roomUnitRepository.markUsed(unitId);
+        }
+        return bookingRepository.saveAndFlush(booking);
+    }
+
+    private static boolean samePart(CheckOutReleasedNightEntity a, CheckOutReleasedNightEntity b) {
+        return a.getRoomId().equals(b.getRoomId()) && Objects.equals(a.getRoomUnitId(), b.getRoomUnitId()) && a.isHotelRate() == b.isHotelRate();
+    }
+
+    private void requireNightsStillFree(String bookingId, CheckOutReleasedNightEntity first, LocalDate until) {
+        String why = "The check-out can't be undone: ";
+        if (first.getRoomUnitId() != null) {
+            RoomUnitEntity unit =
+                    roomUnitRepository.findById(first.getRoomUnitId()).orElseThrow(() -> new NotFoundException("Room unit not found"));
+            UnitConflict taken = checkUnitAssignable(unit, first.getRoomId(), first.getDate(), until, bookingId);
+            if (taken != null) {
+                throw new ConflictException(why + taken.message() + ".");
+            }
+        }
+        int units = (int) roomUnitRepository.countByRoomIdAndIsActiveTrue(first.getRoomId());
+        if (!isRangeAvailable(first.getRoomId(), units, first.getDate(), until, bookingId)) {
+            throw new ConflictException(why + "the nights from " + DateText.date(first.getDate()) + " to " + DateText.date(until)
+                    + " have been sold since.");
+        }
+    }
+
     private Map<LocalDate, BigDecimal> existingRatesByDate(String segmentId) {
         return nightlyRateRepository.findBySegmentIdOrderByDateAsc(segmentId).stream()
                 .collect(Collectors.toMap(BookingSegmentNightlyRateEntity::getDate, BookingSegmentNightlyRateEntity::getPrice));

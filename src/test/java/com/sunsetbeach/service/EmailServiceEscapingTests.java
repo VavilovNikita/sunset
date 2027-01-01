@@ -17,4 +17,17 @@ class EmailServiceEscapingTests {
     void aMissingValue_isEmpty_notTheWordNull() {
         assertThat(EmailService.esc(null)).isEmpty();
     }
+
+    @Test
+    void theConfirmation_namesTheStayAndItsPrice() {
+        com.sunsetbeach.entity.BookingEntity booking = new com.sunsetbeach.entity.BookingEntity();
+        booking.setGuestName("Ann <b>");
+        booking.setCheckIn(java.time.LocalDate.parse("2034-03-10"));
+        booking.setCheckOut(java.time.LocalDate.parse("2034-03-12"));
+        booking.setTotalPrice(new java.math.BigDecimal("7000.00"));
+        com.sunsetbeach.entity.RoomEntity room = new com.sunsetbeach.entity.RoomEntity();
+        room.setName("Sea View");
+
+        assertThat(EmailService.confirmedText(booking, room)).contains("Sea View, 10 Mar 2034 to 12 Mar 2034, ฿7,000 for the stay").doesNotContain("<b>");
+    }
 }

@@ -2,12 +2,14 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
+import com.sunsetbeach.entity.CheckOutReleasedNightEntity;
 import com.sunsetbeach.entity.GuestEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.NotFoundException;
+import com.sunsetbeach.error.SqlStates;
 import com.sunsetbeach.mapper.BookingMapper;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.mapper.PriceFormat;
@@ -34,6 +36,7 @@ import com.sunsetbeach.model.TodayBoardEntry;
 import com.sunsetbeach.model.TodayBoardRoomOccupant;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
+import com.sunsetbeach.repository.CheckOutReleasedNightRepository;
 import com.sunsetbeach.repository.GuestRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
@@ -48,8 +51,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -89,6 +94,7 @@ public class BookingOccupancyService {
     private final OverstayRule overstayRule;
     private final BookingFolioCalculator folioCalculator;
     private final OpenBookingOrders openBookingOrders;
+    private final CheckOutReleasedNightRepository releasedNightRepository;
     private final TransactionTemplate checkOutTransaction;
     private final Clock clock;
     /** One check-out of a booking at a time (by booking id, striped): see {@link #checkOut}. One server, so a lock in memory is enough. */
@@ -109,8 +115,10 @@ public class BookingOccupancyService {
             OverstayRule overstayRule,
             BookingFolioCalculator folioCalculator,
             OpenBookingOrders openBookingOrders,
+            CheckOutReleasedNightRepository releasedNightRepository,
             PlatformTransactionManager transactionManager,
             Clock clock) {
+        this.releasedNightRepository = releasedNightRepository;
         this.gymReservations = gymReservations;
         this.overstayChargeService = overstayChargeService;
         this.overstayRule = overstayRule;
@@ -237,12 +245,14 @@ public class BookingOccupancyService {
         // (a move that took effect today puts them in the new room, which the shortened stay forgets).
         String currentRoomUnitId = currentRoomUnitId(before);
         BookingService.PaidSnapshot paid = bookingService.paidSnapshot(bookingId);
+        List<CheckOutReleasedNightEntity> releasedNights = List.of();
         if (shorten) {
             EarlyDeparture plan = planEarlyDeparture(before);
             if (plan != null) {
                 if (!plan.quote().available()) {
                     throw new ConflictException(plan.quote().reason());
                 }
+                releasedNights = bookingWriter.nightsFrom(bookingId, plan.shortenedCheckOut());
                 BookingScheduleInput schedule = new BookingScheduleInput(before.getCheckIn().toString(), plan.shortenedCheckOut().toString())
                         .roomUnitId(plan.roomUnitId());
                 Booking shortened = bookingService.updateSchedule(bookingId, schedule, true);
@@ -250,8 +260,71 @@ public class BookingOccupancyService {
             }
         }
         BigDecimal releasedAmount = released;
+        List<CheckOutReleasedNightEntity> toRemember = releasedNights;
         BigDecimal fee = chargeUnused ? released : BigDecimal.ZERO;
-        return checkOutTransaction.execute(status -> completeCheckOut(bookingId, originalCheckOut, releasedAmount, fee, currentRoomUnitId, paid));
+        return checkOutTransaction.execute(status -> {
+            releasedNightRepository.deleteOfBooking(bookingId);
+            releasedNightRepository.saveAll(toRemember);
+            return completeCheckOut(bookingId, originalCheckOut, releasedAmount, fee, currentRoomUnitId, paid);
+        });
+    }
+
+    /**
+     * {@code POST /bookings/{id}/check-in/undo} (MANAGER+, owner's decision): a guest checked in by mistake is expected
+     * again, on the day of the check-in only. Nothing else about the booking changes - what was charged to the room
+     * meanwhile stays on it and is owed.
+     */
+    @Transactional
+    public Booking undoCheckIn(String bookingId) {
+        BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        requireCheckedIn(booking);
+        if (BookingMapper.occupancyUndo(booking, clock).isEmpty()) {
+            throw new ConflictException("A check-in can only be undone on the same day. Check the guest out instead.");
+        }
+        booking.setOccupancyStatus(OccupancyStatus.EXPECTED);
+        booking.setCheckedInAt(null);
+        BookingEntity saved = bookingRepository.saveAndFlush(booking);
+        auditLogService.record(
+                AuditAction.BOOKING_CHECK_IN_UNDONE, AuditEntityType.BOOKING, saved.getId(),
+                "Check-in of " + saved.getGuestName() + " undone - expected again");
+        return toDto(saved);
+    }
+
+    /**
+     * {@code POST /bookings/{id}/check-out/undo} (MANAGER+, owner's decision), on the day of the check-out only:
+     * {@link BookingWriter#undoCheckOut}, then what follows from the guest being in the house again - tonight's overstay
+     * night, if they are past check-out, and a room paid at the shorter price.
+     */
+    public Booking undoCheckOut(String bookingId) {
+        ReentrantLock lock = checkOutLocks[Math.floorMod(bookingId.hashCode(), checkOutLocks.length)];
+        lock.lock();
+        try {
+            BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+            LocalDate shortenedTo = before.getCheckOut();
+            BookingService.PaidSnapshot paid = bookingService.paidSnapshot(bookingId);
+            BookingEntity back;
+            try {
+                back = bookingWriter.undoCheckOut(bookingId);
+            } catch (DataAccessException | TransactionSystemException e) {
+                if (SqlStates.is(e, SqlStates.SERIALIZATION_FAILURE)) {
+                    throw new ConflictException("Someone just changed this room - please try again.");
+                }
+                throw e;
+            }
+            LocalDate checkOut = back.getCheckOut();
+            return checkOutTransaction.execute(status -> {
+                overstayChargeService.reconcile(bookingId);
+                bookingService.settleAgain(bookingId, paid, "the check-out was undone");
+                BookingEntity saved = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+                auditLogService.record(
+                        AuditAction.BOOKING_CHECK_OUT_UNDONE, AuditEntityType.BOOKING, bookingId,
+                        "Check-out of " + saved.getGuestName() + " undone - in the house again"
+                                + (checkOut.equals(shortenedTo) ? "" : "; stay back to " + DateText.date(checkOut) + " at the agreed prices"));
+                return toDto(saved);
+            });
+        } finally {
+            lock.unlock();
+        }
     }
 
     /** {@link OverstayRule#unitOn} for a booking's stored segments, today. */

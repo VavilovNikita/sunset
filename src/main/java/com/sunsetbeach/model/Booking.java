@@ -13,6 +13,7 @@ import com.sunsetbeach.model.BreakfastRate;
 import com.sunsetbeach.model.CheckInRoomNeeded;
 import com.sunsetbeach.model.Guest;
 import com.sunsetbeach.model.OccupancyStatus;
+import com.sunsetbeach.model.OccupancyUndo;
 import com.sunsetbeach.model.PendingRoomMove;
 import com.sunsetbeach.model.Room;
 import com.sunsetbeach.model.RoomStillHeld;
@@ -128,6 +129,8 @@ public class Booking {
   private PendingRoomMove pendingRoomMove;
 
   private RoomStillHeld roomStillHeld;
+
+  private OccupancyUndo occupancyUndo;
 
   private String checkInClosedReason;
 
@@ -970,6 +973,25 @@ public class Booking {
     this.roomStillHeld = roomStillHeld;
   }
 
+  public Booking occupancyUndo(OccupancyUndo occupancyUndo) {
+    this.occupancyUndo = occupancyUndo;
+    return this;
+  }
+
+  /**
+   * Get occupancyUndo
+   * @return occupancyUndo
+   */
+  @Valid 
+  @JsonProperty("occupancyUndo")
+  public OccupancyUndo getOccupancyUndo() {
+    return occupancyUndo;
+  }
+
+  public void setOccupancyUndo(OccupancyUndo occupancyUndo) {
+    this.occupancyUndo = occupancyUndo;
+  }
+
   public Booking checkInClosedReason(String checkInClosedReason) {
     this.checkInClosedReason = checkInClosedReason;
     return this;
@@ -1153,6 +1175,7 @@ public class Booking {
         Objects.equals(this.roomSegmentId, booking.roomSegmentId) &&
         Objects.equals(this.pendingRoomMove, booking.pendingRoomMove) &&
         Objects.equals(this.roomStillHeld, booking.roomStillHeld) &&
+        Objects.equals(this.occupancyUndo, booking.occupancyUndo) &&
         Objects.equals(this.checkInClosedReason, booking.checkInClosedReason) &&
         Objects.equals(this.spaUnavailableReason, booking.spaUnavailableReason) &&
         Objects.equals(this.roomOccupant, booking.roomOccupant) &&
@@ -1168,7 +1191,7 @@ public class Booking {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomId, room, roomUnitId, roomUnit, guestName, guestEmail, guestPhone, guestId, guest, checkIn, checkOut, totalPrice, earlyDepartureFee, balanceDue, owes, status, channel, purpose, adults, children, paymentNote, hashCodeNullable(notes), occupancyStatus, stayStatus, settlement, creditBalance, checkedInAt, checkedOutAt, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(bookedAt), externalReference, externalChannel, cancellationReason, segments, currentSegmentId, checkInRoomNeeded, roomSegmentId, pendingRoomMove, roomStillHeld, checkInClosedReason, spaUnavailableReason, roomOccupant, createdAt, updatedAt, warning, roomMoveNote);
+    return Objects.hash(id, roomId, room, roomUnitId, roomUnit, guestName, guestEmail, guestPhone, guestId, guest, checkIn, checkOut, totalPrice, earlyDepartureFee, balanceDue, owes, status, channel, purpose, adults, children, paymentNote, hashCodeNullable(notes), occupancyStatus, stayStatus, settlement, creditBalance, checkedInAt, checkedOutAt, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(bookedAt), externalReference, externalChannel, cancellationReason, segments, currentSegmentId, checkInRoomNeeded, roomSegmentId, pendingRoomMove, roomStillHeld, occupancyUndo, checkInClosedReason, spaUnavailableReason, roomOccupant, createdAt, updatedAt, warning, roomMoveNote);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -1223,6 +1246,7 @@ public class Booking {
     sb.append("    roomSegmentId: ").append(toIndentedString(roomSegmentId)).append("\n");
     sb.append("    pendingRoomMove: ").append(toIndentedString(pendingRoomMove)).append("\n");
     sb.append("    roomStillHeld: ").append(toIndentedString(roomStillHeld)).append("\n");
+    sb.append("    occupancyUndo: ").append(toIndentedString(occupancyUndo)).append("\n");
     sb.append("    checkInClosedReason: ").append(toIndentedString(checkInClosedReason)).append("\n");
     sb.append("    spaUnavailableReason: ").append(toIndentedString(spaUnavailableReason)).append("\n");
     sb.append("    roomOccupant: ").append(toIndentedString(roomOccupant)).append("\n");

@@ -58,12 +58,17 @@ final class BookingListSpecs {
             return (root, query, cb) -> null;
         }
         String needle = q.trim().toLowerCase(Locale.ROOT);
+        // The booking number: the guest is given the last characters of the id ("#1a2b3c4d"), the staff lists show the
+        // first. The end is matched from four characters on, or a one-letter search would return a slice of everything.
+        String number = needle.startsWith("#") ? needle.substring(1) : needle;
+        String ending = number.length() >= 4 ? "%" + number : number;
         String contains = "%" + needle + "%";
         return (root, query, cb) -> cb.or(
                 cb.like(cb.lower(root.get("guestName")), contains),
                 cb.like(cb.lower(root.get("guestEmail")), contains),
                 cb.like(cb.lower(root.get("guestPhone")), contains),
                 cb.like(cb.lower(root.get("externalReference")), contains),
-                cb.like(root.get("id"), needle + "%"));
+                cb.like(root.get("id"), number.isEmpty() ? needle : number + "%"),
+                cb.like(root.get("id"), ending.isEmpty() ? needle : ending));
     }
 }

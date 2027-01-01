@@ -117,4 +117,15 @@ class UserEnrollmentNumberTests extends AbstractIntegrationTest {
     private static int uniqueNumber() {
         return Math.abs(UUID.randomUUID().hashCode()) % 1_000_000 + 1;
     }
+
+    /** A phone keyboard capitalises the first letter: the same address is the same account, at creation and at sign-in. */
+    @Test
+    void anEmail_isTheSameAccountWhateverItsCase() {
+        String local = "case-" + UUID.randomUUID();
+        User created = userService.create(new UserCreateInput("Case").email(" " + local.toUpperCase() + "@Example.com").password("irrelevant1"));
+
+        assertThat(userRepository.findForLogin(local + "@example.com").orElseThrow().getId()).isEqualTo(created.getId());
+        assertThatThrownBy(() -> userService.create(new UserCreateInput("Twin").email(local + "@EXAMPLE.com").password("irrelevant1")))
+                .isInstanceOf(ConflictException.class);
+    }
 }

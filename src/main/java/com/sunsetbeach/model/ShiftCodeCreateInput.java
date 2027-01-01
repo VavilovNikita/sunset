@@ -56,7 +56,7 @@ public class ShiftCodeCreateInput {
    * Constructor with only required parameters
    */
   public ShiftCodeCreateInput(String code, ShiftCodeKind kind, Boolean countsAsWorked, Boolean isPaid, String effectiveFrom) {
-    this.code = code;
+    this.code = com.sunsetbeach.util.NameText.strip(code);
     this.kind = kind;
     this.countsAsWorked = countsAsWorked;
     this.isPaid = isPaid;
@@ -83,7 +83,7 @@ public class ShiftCodeCreateInput {
   }
 
   public ShiftCodeCreateInput code(String code) {
-    this.code = code;
+    this.code = com.sunsetbeach.util.NameText.strip(code);
     return this;
   }
 
@@ -91,14 +91,14 @@ public class ShiftCodeCreateInput {
    * Get code
    * @return code
    */
-  @NotNull 
+  @NotNull @Size(min = 1) 
   @JsonProperty("code")
   public String getCode() {
     return code;
   }
 
   public void setCode(String code) {
-    this.code = code;
+    this.code = com.sunsetbeach.util.NameText.strip(code);
   }
 
   public ShiftCodeCreateInput kind(ShiftCodeKind kind) {
