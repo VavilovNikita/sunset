@@ -66,6 +66,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -212,6 +213,11 @@ public class ReportService {
         boolean isOverstay() {
             return overstayNightPrices != null;
         }
+
+        /** The dates behind {@link #nights}. */
+        Collection<LocalDate> nightDates() {
+            return overstayNightPrices != null ? overstayNightPrices.keySet() : from.datesUntil(toExclusive).toList();
+        }
     }
 
     /**
@@ -270,12 +276,12 @@ public class ReportService {
             BigDecimal revenue = charged.stream().map(OverstayChargeEntity::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
             Map<LocalDate, BigDecimal> nightPrices = new java.util.TreeMap<>();
             charged.forEach(c -> nightPrices.put(c.getDate(), c.getPrice()));
-            for (LocalDate d = from; d.isBefore(to); d = d.plusDays(1)) {
-                if (!chargedDates.contains(d)) {
-                    BigDecimal estimate = overstayRule.estimatedPrice(overstay.roomId(), d, d.plusDays(1));
-                    revenue = revenue.add(estimate);
-                    nightPrices.put(d, estimate);
-                }
+            List<LocalDate> uncharged = from.datesUntil(to).filter(d -> !chargedDates.contains(d)).toList();
+            Map<LocalDate, BigDecimal> estimates = overstayRule.estimatedPrices(overstay.roomId(), uncharged);
+            for (LocalDate night : uncharged) {
+                BigDecimal estimate = estimates.getOrDefault(night, BigDecimal.ZERO);
+                revenue = revenue.add(estimate);
+                nightPrices.put(night, estimate);
             }
             slices.add(new SegmentInRange(overstay.lastSegment(), inRange, revenue, from, to, nightPrices));
             handled.add(overstay.bookingId());
@@ -702,7 +708,12 @@ public class ReportService {
     }
 
     private Set<String> outOfOrderUnitIds(LocalDate night, Set<String> activeUnitIds) {
-        return blockRepository.findByFromDateLessThanEqualAndToDateGreaterThanEqual(night, night).stream()
+        return outOfOrderUnitIds(blockRepository.findByFromDateLessThanEqualAndToDateGreaterThanEqual(night, night), night, activeUnitIds);
+    }
+
+    private static Set<String> outOfOrderUnitIds(List<RoomUnitBlockEntity> blocks, LocalDate night, Set<String> activeUnitIds) {
+        return blocks.stream()
+                .filter(block -> !block.getFromDate().isAfter(night) && !block.getToDate().isBefore(night))
                 .map(RoomUnitBlockEntity::getRoomUnitId)
                 .filter(activeUnitIds::contains)
                 .collect(Collectors.toSet());
@@ -718,11 +729,10 @@ public class ReportService {
     // --- GET /reports/forecast ----------------------------------------------------------------
 
     /**
-     * The manager report's per-night figures, one date at a time and split by room type:
-     * occupied from {@link #segmentsInRange} over that one night, arrivals/departures from the
-     * manager report's own two booking queries, out-of-order from {@link #outOfOrderUnitIds}. A
-     * few queries per date - the per-night reuse is what keeps every date's {@code total} equal to
-     * the occupancy and manager reports for that night by construction.
+     * The manager report's per-night figures for every date of the range, split by room type: occupied from
+     * {@link #segmentsInRange}, arrivals/departures from the same bookings the manager report counts, out-of-order from
+     * {@link #outOfOrderUnitIds}'s own test. The same population, read once for the range and laid out by date, so each
+     * date's {@code total} equals the occupancy and manager reports for that night ({@code ReportForecastTests}).
      */
     @Transactional(readOnly = true)
     public ForecastReport forecast(String from, String to) {
@@ -731,44 +741,45 @@ public class ReportService {
         Map<String, Long> unitsByRoom = roomOfUnit.values().stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
         Map<String, String> roomNames = roomRepository.findAll().stream().collect(Collectors.toMap(RoomEntity::getId, RoomEntity::getName));
 
-        List<ForecastDay> days = new ArrayList<>();
-        for (LocalDate date = range.from(); !date.isAfter(range.to()); date = date.plusDays(1)) {
-            days.add(forecastDay(date, roomOfUnit, unitsByRoom, roomNames));
-        }
-        return new ForecastReport(range.from().toString(), range.to().toString(), days);
-    }
-
-    private ForecastDay forecastDay(LocalDate date, Map<String, String> roomOfUnit, Map<String, Long> unitsByRoom, Map<String, String> roomNames) {
-        Map<String, ForecastTally> byRoom = new HashMap<>();
-        unitsByRoom.forEach((roomId, units) -> byRoom.computeIfAbsent(roomId, k -> new ForecastTally()).totalRooms = units);
-
-        List<SegmentInRange> slices = segmentsInRange(ReportDateRange.night(date));
-        Map<String, String> roomOfArrivalNight = new HashMap<>();
-        for (SegmentInRange slice : slices) {
-            byRoom.computeIfAbsent(slice.segment().getRoomId(), k -> new ForecastTally()).occupied += slice.nights();
-            if (slice.segment().getCheckIn().equals(date)) {
-                roomOfArrivalNight.put(slice.segment().getBookingId(), slice.segment().getRoomId());
+        Map<LocalDate, Map<String, ForecastTally>> byDate = new LinkedHashMap<>();
+        range.from().datesUntil(range.to().plusDays(1)).forEach(date -> {
+            Map<String, ForecastTally> byRoom = new HashMap<>();
+            unitsByRoom.forEach((roomId, units) -> byRoom.computeIfAbsent(roomId, k -> new ForecastTally()).totalRooms = units);
+            byDate.put(date, byRoom);
+        });
+        for (SegmentInRange slice : segmentsInRange(range)) {
+            for (LocalDate night : slice.nightDates()) {
+                tally(byDate, night, slice.segment().getRoomId()).occupied++;
             }
         }
-        // An arrival's own first night is one of tonight's slices, unless it is a no-show (no slice, but still a booked arrival):
-        // then its first segment says the room type. The booking's own roomId is its last segment's.
-        List<BookingEntity> arrivals = bookingRepository.findByStatusNotAndCheckInIs(BookingStatus.CANCELLED, date);
-        List<String> withoutSlice = arrivals.stream().map(BookingEntity::getId).filter(id -> !roomOfArrivalNight.containsKey(id)).toList();
-        if (!withoutSlice.isEmpty()) {
-            segmentRepository.findByBookingIdIn(withoutSlice).stream()
-                    .filter(segment -> segment.getCheckIn().equals(date))
+        // An arrival is counted under the room type of its first night. The booking's own roomId is its last segment's.
+        List<BookingEntity> arrivals = bookingRepository.findByStatusNotAndCheckInBetween(BookingStatus.CANCELLED, range.from(), range.to());
+        Map<String, String> roomOfArrivalNight = new HashMap<>();
+        if (!arrivals.isEmpty()) {
+            Map<String, BookingEntity> byId = ReportFormatting.byId(arrivals, BookingEntity::getId);
+            segmentRepository.findByBookingIdIn(List.copyOf(byId.keySet())).stream()
+                    .filter(segment -> segment.getCheckIn().equals(byId.get(segment.getBookingId()).getCheckIn()))
                     .forEach(segment -> roomOfArrivalNight.put(segment.getBookingId(), segment.getRoomId()));
         }
         for (BookingEntity arrival : arrivals) {
-            byRoom.computeIfAbsent(roomOfArrivalNight.getOrDefault(arrival.getId(), arrival.getRoomId()), k -> new ForecastTally()).arrivals++;
+            tally(byDate, arrival.getCheckIn(), roomOfArrivalNight.getOrDefault(arrival.getId(), arrival.getRoomId())).arrivals++;
         }
-        for (BookingEntity departure : bookingRepository.findByStatusNotAndCheckOut(BookingStatus.CANCELLED, date)) {
-            byRoom.computeIfAbsent(departure.getRoomId(), k -> new ForecastTally()).departures++;
+        for (BookingEntity departure : bookingRepository.findByStatusNotAndCheckOutBetween(BookingStatus.CANCELLED, range.from(), range.to())) {
+            tally(byDate, departure.getCheckOut(), departure.getRoomId()).departures++;
         }
-        for (String unitId : outOfOrderUnitIds(date, roomOfUnit.keySet())) {
-            byRoom.get(roomOfUnit.get(unitId)).outOfOrder++;
-        }
+        List<RoomUnitBlockEntity> blocks = blockRepository.findByFromDateLessThanEqualAndToDateGreaterThanEqual(range.to(), range.from());
+        byDate.forEach((date, byRoom) ->
+                outOfOrderUnitIds(blocks, date, roomOfUnit.keySet()).forEach(unitId -> byRoom.get(roomOfUnit.get(unitId)).outOfOrder++));
 
+        List<ForecastDay> days = byDate.entrySet().stream().map(e -> forecastDay(e.getKey(), e.getValue(), roomNames)).toList();
+        return new ForecastReport(range.from().toString(), range.to().toString(), days);
+    }
+
+    private static ForecastTally tally(Map<LocalDate, Map<String, ForecastTally>> byDate, LocalDate date, String roomId) {
+        return byDate.get(date).computeIfAbsent(roomId, k -> new ForecastTally());
+    }
+
+    private static ForecastDay forecastDay(LocalDate date, Map<String, ForecastTally> byRoom, Map<String, String> roomNames) {
         ForecastTally total = new ForecastTally();
         byRoom.values().forEach(total::add);
         List<ForecastRow> rows = byRoom.entrySet().stream()

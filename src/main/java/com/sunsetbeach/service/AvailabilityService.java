@@ -15,9 +15,11 @@ import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
+import com.sunsetbeach.util.NaturalOrder;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -96,7 +98,8 @@ public class AvailabilityService {
         LocalDate monthStart = month.atDay(1);
         LocalDate monthEnd = month.atEndOfMonth();
 
-        List<RoomUnitEntity> activeUnits = roomUnitRepository.findByRoomIdAndIsActiveTrue(room.getId());
+        List<RoomUnitEntity> activeUnits = roomUnitRepository.findByRoomIdAndIsActiveTrue(room.getId()).stream()
+                .sorted(Comparator.comparing(RoomUnitEntity::getLabel, NaturalOrder.INSTANCE)).toList();
         List<String> unitIds = activeUnits.stream().map(RoomUnitEntity::getId).toList();
 
         List<RoomUnitBlockEntity> blocks = unitIds.isEmpty()

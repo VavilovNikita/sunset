@@ -439,6 +439,12 @@ Tokens carry a version. Changing a role or an email (`PATCH /users/{id}/email`, 
 
 **A new mutating service needs an explicit audit check, not an assumption it's covered.** `AttendanceDeviceService` and `MenuService` had zero audit coverage for their full CRUD lifecycle until this was caught by walking every DB-writing service against `AuditAction`/`AuditEntityType` by hand - there's no automated check that a new `@Transactional` write method calls `auditLogService.record(...)`, the way `EndpointCoverageTests` guarantees every `openapi.yaml` path has a `SecurityConfig` rule. When adding a new mutating service, follow `RoomUnitService`'s `ROOM_UNIT_CREATED`/`_UPDATED`/`_DELETED` shape as the closest working precedent instead of assuming CRUD-on-an-admin-entity is exempt.
 
+## Speed and order of lists
+
+**A list asks the database a fixed number of questions, whatever its length** (`ListQueryCountTests`: the same count for 2 guests and for 10). Bookings become DTOs through `BookingMapper#toDtos` (rooms, units, guests and folios read once), the Today board through `BoardFacts`, the property map through `BookingFolioCalculator#breakdowns`. Inside a loop over rows never call a repository, `folioCalculator.breakdown` or the single-booking `toDto`; a new screen that lists bookings gets a line in that test.
+
+**A list has an order of its own** (`util/NaturalOrder`: "A2" before "A10", case ignored). `findAll()` without one returns rows as they lie on the disk, and an updated row moves: a room jumped to the end of the map after each check-in.
+
 ## Failure handling
 
 **A print job is one row with an attempt counter; two identical-looking rows are two documents.** A retry (the sweep or `POST /print-jobs/{id}/retry`) updates the same `PrintJob` (`attempts`, `lastAttemptAt`), it never inserts. Identical summaries come from legitimately separate tickets ("Kitchen ticket - Order #12" for each round of items) - and, until `OrderService#update`/`#addItems` took the order row `FOR UPDATE`, from two "send" presses racing: both read the same unsent lines and each queued the ticket. The lock makes the second press find the order `SENT`.

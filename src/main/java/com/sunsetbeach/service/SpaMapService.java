@@ -17,6 +17,7 @@ import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.repository.SpaMapRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.security.StaffPrincipal;
+import com.sunsetbeach.util.NaturalOrder;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
@@ -24,6 +25,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -98,6 +100,7 @@ public class SpaMapService {
                 schedule.getAppointments().stream().collect(Collectors.groupingBy(SpaAppointment::getTableId));
 
         List<SpaMapTable> tableDtos = spaTables.stream()
+                .sorted(Comparator.comparing(TableEntity::getLabel, NaturalOrder.INSTANCE))
                 .map(t -> toMapTableDto(t, appointmentsByTableId.getOrDefault(t.getId(), List.of()), now))
                 .toList();
 

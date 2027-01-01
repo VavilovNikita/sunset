@@ -14,15 +14,18 @@ import com.sunsetbeach.model.MenuItemImageFromUrlInput;
 import com.sunsetbeach.model.MenuItemInput;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.util.NameText;
+import com.sunsetbeach.util.NaturalOrder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -199,12 +202,17 @@ public class MenuService {
 
     @Transactional(readOnly = true)
     public List<MenuItem> list() {
-        return menuItemRepository.findAll().stream().map(menuItemMapper::toDto).toList();
+        return inMenuOrder().map(menuItemMapper::toDto).toList();
     }
 
     @Transactional(readOnly = true)
     public MenuItem getById(String id) {
         return menuItemMapper.toDto(findOrThrow(id));
+    }
+
+    private Stream<MenuItemEntity> inMenuOrder() {
+        return menuItemRepository.findAll().stream()
+                .sorted(Comparator.comparing(MenuItemEntity::getCategory, NaturalOrder.INSTANCE).thenComparing(MenuItemEntity::getName, NaturalOrder.INSTANCE));
     }
 
     /**
@@ -215,7 +223,7 @@ public class MenuService {
      */
     @Transactional(readOnly = true)
     public List<MenuItem> listPublic() {
-        return menuItemRepository.findAll().stream()
+        return inMenuOrder()
                 .filter(MenuService::isPubliclyOrderable)
                 .map(menuItemMapper::toDto)
                 .toList();

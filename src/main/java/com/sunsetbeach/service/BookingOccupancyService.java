@@ -18,20 +18,18 @@ import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Booking;
-import java.util.Comparator;
-import java.util.ArrayList;
-import com.sunsetbeach.model.RoomConflictKind;
-import com.sunsetbeach.model.RoomConflict;
-import com.sunsetbeach.model.PendingRoomMove;
-import com.sunsetbeach.model.CheckInRoomNeeded;
+import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.CheckInResult;
-import com.sunsetbeach.model.BookingScheduleInput;
+import com.sunsetbeach.model.CheckInRoomNeeded;
 import com.sunsetbeach.model.CheckOutInput;
 import com.sunsetbeach.model.CheckOutPreview;
 import com.sunsetbeach.model.CheckOutResult;
 import com.sunsetbeach.model.HousekeepingStatus;
 import com.sunsetbeach.model.OccupancyStatus;
+import com.sunsetbeach.model.PendingRoomMove;
+import com.sunsetbeach.model.RoomConflict;
+import com.sunsetbeach.model.RoomConflictKind;
 import com.sunsetbeach.model.RoomStillHeld;
 import com.sunsetbeach.model.TodayBoard;
 import com.sunsetbeach.model.TodayBoardEntry;
@@ -50,9 +48,15 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -548,42 +552,74 @@ public class BookingOccupancyService {
     @Transactional(readOnly = true)
     public TodayBoard getTodayBoard() {
         LocalDate today = LocalDate.now(clock);
-        Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit = overstayRule.inHouseByRoomUnit();
-        List<TodayBoardEntry> arriving = new ArrayList<>();
+        LocalDate yesterday = today.minusDays(1);
         // A guest who lands late comes after midnight: until the hour a check-in still counts for the night before
         // (OverstayRule), yesterday's arrivals stay on the board. After it they are the night audit's.
-        if (LocalTime.now(clock).isBefore(OverstayRule.NIGHT_ARRIVAL_UNTIL)) {
-            LocalDate yesterday = today.minusDays(1);
-            for (BookingEntity late : expectedOn(yesterday)) {
-                arriving.add(arrivalEntry(late, today, inHouseByUnit).dueYesterday("Was due yesterday (" + DateText.date(yesterday) + ")"));
-            }
-        }
-        for (BookingEntity arrival : expectedOn(today)) {
-            arriving.add(arrivalEntry(arrival, today, inHouseByUnit));
-        }
+        List<BookingEntity> late = LocalTime.now(clock).isBefore(OverstayRule.NIGHT_ARRIVAL_UNTIL) ? expectedOn(yesterday) : List.of();
+        List<BookingEntity> expected = expectedOn(today);
         // On or before today, not only on it: a guest who should have left on an earlier day is
         // still due out (OverstayRule), and this list is where the desk's check-out button lives.
-        List<TodayBoardEntry> departing = bookingRepository
-                .findByOccupancyStatusAndStatusNotAndCheckOutLessThanEqual(OccupancyStatus.CHECKED_IN, BookingStatus.CANCELLED, today)
-                .stream()
-                .map(b -> toEntry(b, today, inHouseByUnit))
-                .toList();
-        List<TodayBoardEntry> inHouse = bookingRepository
-                .findByOccupancyStatusAndStatusNot(OccupancyStatus.CHECKED_IN, BookingStatus.CANCELLED)
-                .stream()
-                .map(b -> toEntry(b, today, inHouseByUnit))
-                .toList();
+        List<BookingEntity> leaving = bookingRepository
+                .findByOccupancyStatusAndStatusNotAndCheckOutLessThanEqual(OccupancyStatus.CHECKED_IN, BookingStatus.CANCELLED, today);
+        List<BookingEntity> staying = bookingRepository.findByOccupancyStatusAndStatusNot(OccupancyStatus.CHECKED_IN, BookingStatus.CANCELLED);
+        BoardFacts facts = boardFacts(Stream.of(late, expected, leaving, staying).flatMap(List::stream).toList(), today);
+
+        List<TodayBoardEntry> arriving = new ArrayList<>();
+        for (BookingEntity arrival : late) {
+            arriving.add(arrivalEntry(arrival, facts).dueYesterday("Was due yesterday (" + DateText.date(yesterday) + ")"));
+        }
+        for (BookingEntity arrival : expected) {
+            arriving.add(arrivalEntry(arrival, facts));
+        }
+        List<TodayBoardEntry> departing = leaving.stream().map(b -> toEntry(b, facts)).toList();
+        List<TodayBoardEntry> inHouse = staying.stream().map(b -> toEntry(b, facts)).toList();
         return new TodayBoard(arriving, departing, inHouse)
-                .roomConflicts(roomConflicts(arriving, inHouse, inHouseByUnit))
+                .roomConflicts(roomConflicts(arriving, inHouse, facts))
                 .webRequests(webRequests());
+    }
+
+    /**
+     * Everything the board's cards are made of, read once for all of them: the queries don't grow with the number of
+     * guests. {@code roomToday}: the room each booking is (or will be checked) in today, {@link OverstayRule#unitOn}.
+     */
+    private record BoardFacts(
+            LocalDate today,
+            Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit,
+            Map<String, Booking> bookings,
+            Map<String, BookingFolioCalculator.FolioBreakdown> folios,
+            Map<String, String> roomToday,
+            Map<String, String> unitLabels) {
+
+        String label(String unitId) {
+            return unitLabels.getOrDefault(unitId, "");
+        }
+    }
+
+    private BoardFacts boardFacts(List<BookingEntity> listed, LocalDate today) {
+        // A guest due out today is in two of the lists.
+        Map<String, BookingEntity> byId = new LinkedHashMap<>();
+        listed.forEach(b -> byId.put(b.getId(), b));
+        Map<String, List<BookingSegmentEntity>> segments = byId.isEmpty() ? Map.of() : segmentRepository.findByBookingIdIn(List.copyOf(byId.keySet())).stream()
+                .sorted(Comparator.comparing(BookingSegmentEntity::getCheckIn))
+                .collect(Collectors.groupingBy(BookingSegmentEntity::getBookingId));
+        Map<String, BookingFolioCalculator.FolioBreakdown> folios = folioCalculator.breakdowns(byId.values());
+        Map<String, String> roomToday = new HashMap<>();
+        byId.forEach((id, booking) -> roomToday.put(id, OverstayRule.unitOn(booking, segments.getOrDefault(id, List.of()), today, clock)));
+        return new BoardFacts(
+                today,
+                overstayRule.inHouseByRoomUnit(),
+                bookingMapper.toDtos(byId.values(), segments, folios).stream().collect(Collectors.toMap(Booking::getId, Function.identity())),
+                folios,
+                roomToday,
+                roomUnitRepository.findAll().stream().collect(Collectors.toMap(RoomUnitEntity::getId, RoomUnitEntity::getLabel)));
     }
 
     private List<BookingEntity> expectedOn(LocalDate day) {
         return bookingRepository.findByOccupancyStatusAndStatusNotAndCheckInIs(OccupancyStatus.EXPECTED, BookingStatus.CANCELLED, day);
     }
 
-    private TodayBoardEntry arrivalEntry(BookingEntity arrival, LocalDate today, Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit) {
-        return toEntry(arrival, today, inHouseByUnit).roomOccupant(roomOccupant(inHouseByUnit, arrival));
+    private TodayBoardEntry arrivalEntry(BookingEntity arrival, BoardFacts facts) {
+        return toEntry(arrival, facts).roomOccupant(roomOccupant(arrival, facts));
     }
 
     /** What needs somebody first; the ordinary turnover, which is only information, last. */
@@ -601,8 +637,7 @@ public class BookingOccupancyService {
      * the arrivals without a room ({@code checkInRoomNeeded}). The one list behind the Today block and the morning
      * summary; the ones to act on first, an ordinary turnover last and marked informational.
      */
-    private List<RoomConflict> roomConflicts(
-            List<TodayBoardEntry> arriving, List<TodayBoardEntry> inHouse, Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit) {
+    private List<RoomConflict> roomConflicts(List<TodayBoardEntry> arriving, List<TodayBoardEntry> inHouse, BoardFacts facts) {
         List<RoomConflict> conflicts = new ArrayList<>();
         for (TodayBoardEntry entry : arriving) {
             Booking booking = entry.getBooking();
@@ -614,12 +649,12 @@ public class BookingOccupancyService {
                         .roomName(needed.getRoomName()));
                 continue;
             }
-            String unitId = bookingRepository.findById(booking.getId()).map(this::currentRoomUnitId).orElse(null);
+            String unitId = facts.roomToday().get(booking.getId());
             if (unitId == null) {
                 continue;
             }
-            OverstayRule.otherGuestIn(inHouseByUnit, unitId, booking.getId()).ifPresent(there -> {
-                String label = unitLabel(unitId);
+            OverstayRule.otherGuestIn(facts.inHouseByUnit(), unitId, booking.getId()).ifPresent(there -> {
+                String label = facts.label(unitId);
                 boolean turnover = !there.overdue() && !there.awaitingRoom() && there.dueOutToday();
                 RoomConflictKind kind = there.overdue() ? RoomConflictKind.OVERSTAY_ARRIVAL
                         : turnover ? RoomConflictKind.ARRIVAL_AFTER_DEPARTURE
@@ -637,7 +672,7 @@ public class BookingOccupancyService {
             Booking booking = entry.getBooking();
             RoomStillHeld held = entry.getRoomStillHeld();
             if (held != null) {
-                String label = bookingRepository.findById(booking.getId()).map(this::currentRoomUnitId).map(this::unitLabel).orElse("");
+                String label = facts.label(facts.roomToday().get(booking.getId()));
                 String why = switch (held.getState()) {
                     case PAST_CHECK_OUT -> "past check-out";
                     case AWAITING_ROOM -> "waiting for a new room";
@@ -663,17 +698,13 @@ public class BookingOccupancyService {
         return conflicts;
     }
 
-    private String unitLabel(String unitId) {
-        return roomUnitRepository.findById(unitId).map(RoomUnitEntity::getLabel).orElse("");
-    }
-
     /** The guest still in the room an arrival would check into, or null - {@link #checkIn}'s own question. */
-    private TodayBoardRoomOccupant roomOccupant(Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit, BookingEntity arrival) {
-        String unitId = currentRoomUnitId(arrival);
+    private TodayBoardRoomOccupant roomOccupant(BookingEntity arrival, BoardFacts facts) {
+        String unitId = facts.roomToday().get(arrival.getId());
         if (unitId == null) {
             return null;
         }
-        return OverstayRule.otherGuestIn(inHouseByUnit, unitId, arrival.getId())
+        return OverstayRule.otherGuestIn(facts.inHouseByUnit(), unitId, arrival.getId())
                 .map(g -> new TodayBoardRoomOccupant(g.booking().getId(), g.booking().getGuestName(), g.overdueDays()).awaitingRoom(g.awaitingRoom()))
                 .orElse(null);
     }
@@ -690,23 +721,18 @@ public class BookingOccupancyService {
         return LocalDateTime.now(clock.withZone(ZoneOffset.UTC));
     }
 
-    private TodayBoardEntry toEntry(BookingEntity entity, LocalDate today, Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit) {
-        BookingFolioCalculator.FolioBreakdown folio = folioCalculator.breakdown(entity);
-        Booking dto = toDto(entity);
+    private TodayBoardEntry toEntry(BookingEntity entity, BoardFacts facts) {
+        BookingFolioCalculator.FolioBreakdown folio = facts.folios().get(entity.getId());
+        Booking dto = facts.bookings().get(entity.getId());
         return new TodayBoardEntry(dto, PriceFormat.asDecimalString(folio.balanceDue()))
                 .pendingRoomMove(dto.getPendingRoomMove())
-                .roomStillHeld(roomStillHeld(inHouseByUnit, entity.getId()))
-                .overdueDays(OverstayRule.overdueDays(entity, today))
+                .roomStillHeld(OverstayRule.roomStillHeld(facts.inHouseByUnit(), entity.getId())
+                        .map(held -> BookingMapper.roomStillHeld(held, facts.label(held.roomUnitId())))
+                        .orElse(null))
+                .overdueDays(OverstayRule.overdueDays(entity, facts.today()))
                 // The one count to show next to the guest: the nights charged, tonight's among them or not.
                 .overstayNights(folio.overstayNightsOwed())
                 .overstayIncludesTonight(folio.overstayNightsOwed() > 0 && folio.overstayIncludesTonight());
-    }
-
-    private RoomStillHeld roomStillHeld(Map<String, List<OverstayRule.InHouseGuest>> inHouseByUnit, String bookingId) {
-        return OverstayRule.roomStillHeld(inHouseByUnit, bookingId)
-                .map(held -> BookingMapper.roomStillHeld(
-                        held, roomUnitRepository.findById(held.roomUnitId()).map(RoomUnitEntity::getLabel).orElse("")))
-                .orElse(null);
     }
 
     private Booking toDto(BookingEntity entity) {

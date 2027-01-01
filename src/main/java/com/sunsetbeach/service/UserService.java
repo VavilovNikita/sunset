@@ -20,9 +20,12 @@ import com.sunsetbeach.model.UserUpdateResult;
 import com.sunsetbeach.model.UserRoleUpdateInput;
 import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.NaturalOrder;
+import com.sunsetbeach.util.UserNames;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.openapitools.jackson.nullable.JsonNullable;
@@ -61,7 +64,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<User> list() {
-        return userRepository.findAll().stream().map(userMapper::toDto).toList();
+        return userRepository.findAll().stream().sorted(Comparator.comparing(UserNames::of, NaturalOrder.INSTANCE)).map(userMapper::toDto).toList();
     }
 
     /**

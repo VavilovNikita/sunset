@@ -9,13 +9,16 @@ import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.CheckInRoomNeeded;
 import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.model.PendingRoomMove;
+import com.sunsetbeach.model.Room;
 import com.sunsetbeach.model.RoomStillHeld;
+import com.sunsetbeach.repository.GuestRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
 import com.sunsetbeach.service.BookingFolioCalculator;
 import com.sunsetbeach.service.OverstayRule;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -34,6 +38,7 @@ public class BookingMapper {
     private final BookingSegmentMapper segmentMapper;
     private final RoomRepository roomRepository;
     private final RoomUnitRepository roomUnitRepository;
+    private final GuestRepository guestRepository;
     private final BookingFolioCalculator folioCalculator;
     private final java.time.Clock clock;
 
@@ -44,6 +49,7 @@ public class BookingMapper {
             BookingSegmentMapper segmentMapper,
             RoomRepository roomRepository,
             RoomUnitRepository roomUnitRepository,
+            GuestRepository guestRepository,
             BookingFolioCalculator folioCalculator,
             java.time.Clock clock) {
         this.folioCalculator = folioCalculator;
@@ -54,31 +60,9 @@ public class BookingMapper {
         this.segmentMapper = segmentMapper;
         this.roomRepository = roomRepository;
         this.roomUnitRepository = roomUnitRepository;
+        this.guestRepository = guestRepository;
     }
 
-    /**
-     * checkIn/checkOut render as plain date-only strings (see {@code entity.getCheckIn()
-     * .toString()} below), the same convention as {@link BookingSegmentMapper} - {@code Booking}
-     * used to render these as a datetime with a legacy {@code T00:00:00.000Z} artifact, unified
-     * with everything else on 2026-08-30 (see {@code openapi.yaml}'s {@code Booking} schema
-     * description for why). {@code roomUnit} is null until a physical room has been
-     * assigned via {@code PUT /bookings/{id}/room-unit}. {@code guest} is null until reception
-     * links one via {@code PUT /bookings/{id}/guest} - independent of {@code roomUnit}'s own
-     * nullability, resolved by the same caller convention (see this class's own callers).
-     * {@code segments} must be this booking's
-     * full, ordered segment list (never empty) - callers get it from
-     * {@code BookingSegmentRepository.findByBookingIdOrderByCheckInAsc}, the one place that
-     * query lives. {@code room}/{@code roomUnit} passed in are the *last* segment's (matching
-     * {@link BookingEntity}'s own denormalized roomId/roomUnitId - see {@code BookingWriter}'s
-     * javadoc), not re-derived here.
-     *
-     * <p>Each segment's own room/unit is resolved by an explicit bulk
-     * {@code findAllById} here, not via {@link BookingSegmentEntity#getRoom()}'s lazy
-     * association: segments are frequently loaded in a short-lived repository-only call (most
-     * `BookingService` write methods aren't themselves `@Transactional` - the SERIALIZABLE
-     * transaction lives in `BookingWriter`, already committed by the time this mapper runs), so
-     * a lazy nav here would throw `LazyInitializationException` outside that closed session.
-     */
     /** Where the booking stands as a stay - see {@code StayStatus} in openapi.yaml. */
     static com.sunsetbeach.model.StayStatus stayStatusOf(BookingEntity entity) {
         if (entity.getStatus() == com.sunsetbeach.model.BookingStatus.CANCELLED) {
@@ -92,12 +76,7 @@ public class BookingMapper {
         };
     }
 
-    /**
-     * Why this booking can't be checked in any more, or empty: its stay is over ({@code today} is past
-     * {@code checkOut}) and the guest never arrived. The one rule and the one sentence, for {@code
-     * BookingOccupancyService#checkIn}'s 409 and for every screen that would otherwise offer the button. On the
-     * departure day check-in is still allowed - a guest arriving after midnight for last night.
-     */
+    /** Which press can still be taken back today: the check-in, the check-out, or neither. */
     public static Optional<com.sunsetbeach.model.OccupancyUndo> occupancyUndo(BookingEntity entity, java.time.Clock clock) {
         if (entity.getStatus() == com.sunsetbeach.model.BookingStatus.CANCELLED) {
             return Optional.empty();
@@ -113,6 +92,12 @@ public class BookingMapper {
         return at != null && TimestampFormat.inHotelZone(at, clock).toLocalDate().equals(LocalDate.now(clock));
     }
 
+    /**
+     * Why this booking can't be checked in any more, or empty: its stay is over ({@code today} is past
+     * {@code checkOut}) and the guest never arrived. The one rule and the one sentence, for {@code
+     * BookingOccupancyService#checkIn}'s 409 and for every screen that would otherwise offer the button. On the
+     * departure day check-in is still allowed - a guest arriving after midnight for last night.
+     */
     public static Optional<String> checkInClosedReason(BookingEntity entity, LocalDate today) {
         boolean awaiting = entity.getStatus() != com.sunsetbeach.model.BookingStatus.CANCELLED
                 && (entity.getOccupancyStatus() == OccupancyStatus.EXPECTED || entity.getOccupancyStatus() == OccupancyStatus.NO_SHOW);
@@ -202,18 +187,79 @@ public class BookingMapper {
         return Optional.of(pending.stayingInRoom(stayingIn));
     }
 
+    /**
+     * checkIn/checkOut render as plain date-only strings (see {@code entity.getCheckIn()
+     * .toString()} below), the same convention as {@link BookingSegmentMapper} - {@code Booking}
+     * used to render these as a datetime with a legacy {@code T00:00:00.000Z} artifact, unified
+     * with everything else on 2026-08-30 (see {@code openapi.yaml}'s {@code Booking} schema
+     * description for why). {@code roomUnit} is null until a physical room has been
+     * assigned via {@code PUT /bookings/{id}/room-unit}. {@code guest} is null until reception
+     * links one via {@code PUT /bookings/{id}/guest} - independent of {@code roomUnit}'s own
+     * nullability, resolved by the same caller convention (see this class's own callers).
+     * {@code segments} must be this booking's
+     * full, ordered segment list (never empty) - callers get it from
+     * {@code BookingSegmentRepository.findByBookingIdOrderByCheckInAsc}, the one place that
+     * query lives. {@code room}/{@code roomUnit} passed in are the *last* segment's (matching
+     * {@link BookingEntity}'s own denormalized roomId/roomUnitId - see {@code BookingWriter}'s
+     * javadoc), not re-derived here.
+     *
+     * <p>Each segment's own room/unit is resolved by an explicit bulk read
+     * ({@link #roomsOf}), not via {@link BookingSegmentEntity#getRoom()}'s lazy
+     * association: segments are frequently loaded in a short-lived repository-only call (most
+     * `BookingService` write methods aren't themselves `@Transactional` - the SERIALIZABLE
+     * transaction lives in `BookingWriter`, already committed by the time this mapper runs), so
+     * a lazy nav here would throw `LazyInitializationException` outside that closed session.
+     */
     public Booking toDto(BookingEntity entity, RoomEntity room, RoomUnitEntity roomUnit, GuestEntity guest, List<BookingSegmentEntity> segments) {
-        return toDto(entity, room, roomUnit, guest, segments, folioCalculator.breakdown(entity));
+        return toDto(entity, roomsOf(List.of(entity), segments), roomUnit, guest, segments, folioCalculator.breakdown(entity));
     }
 
     /**
-     * {@code balanceDue}: what the guest owes right now ({@link BookingFolioCalculator}). A list
-     * passes the figure it computed for the whole page in two queries ({@link
-     * BookingFolioCalculator#breakdowns}) instead of letting each row ask for its own.
+     * Every list of bookings goes through here: room types, physical rooms, guests and folios are read once for the whole
+     * set, whatever its length. One booking at a time, the dashboard's list alone was over a thousand queries.
      */
-    public Booking toDto(
+    public List<Booking> toDtos(
+            Collection<BookingEntity> bookings,
+            Map<String, List<BookingSegmentEntity>> segmentsByBookingId,
+            Map<String, BookingFolioCalculator.FolioBreakdown> folios) {
+        Rooms rooms = roomsOf(bookings, segmentsByBookingId.values().stream().flatMap(List::stream).toList());
+        List<String> guestIds = bookings.stream().map(BookingEntity::getGuestId).filter(Objects::nonNull).distinct().toList();
+        Map<String, GuestEntity> guests = guestIds.isEmpty() ? Map.of() : byId(guestRepository.findAllById(guestIds), GuestEntity::getId);
+        return bookings.stream()
+                .map(b -> toDto(
+                        b,
+                        rooms,
+                        b.getRoomUnitId() != null ? rooms.units().get(b.getRoomUnitId()) : null,
+                        b.getGuestId() != null ? guests.get(b.getGuestId()) : null,
+                        segmentsByBookingId.getOrDefault(b.getId(), List.of()),
+                        folios.get(b.getId())))
+                .toList();
+    }
+
+    /** The room types (ready as DTOs, with their count of active rooms) and the physical rooms a set of bookings refers to. */
+    private record Rooms(Map<String, Room> types, Map<String, RoomUnitEntity> units) {}
+
+    private Rooms roomsOf(Collection<BookingEntity> bookings, Collection<BookingSegmentEntity> segments) {
+        List<String> typeIds = Stream.concat(
+                bookings.stream().map(BookingEntity::getRoomId), segments.stream().map(BookingSegmentEntity::getRoomId)).distinct().toList();
+        List<String> unitIds = Stream.concat(
+                        bookings.stream().map(BookingEntity::getRoomUnitId), segments.stream().map(BookingSegmentEntity::getRoomUnitId))
+                .filter(Objects::nonNull).distinct().toList();
+        Map<String, Long> activeUnits = roomUnitRepository.countActiveGroupedByRoom().stream()
+                .collect(Collectors.toMap(RoomUnitRepository.RoomActiveUnitCount::getRoomId, RoomUnitRepository.RoomActiveUnitCount::getActiveCount));
+        Map<String, Room> types = roomRepository.findAllById(typeIds).stream()
+                .collect(Collectors.toMap(RoomEntity::getId, r -> roomMapper.toDto(r, activeUnits.getOrDefault(r.getId(), 0L))));
+        return new Rooms(types, unitIds.isEmpty() ? Map.of() : byId(roomUnitRepository.findAllById(unitIds), RoomUnitEntity::getId));
+    }
+
+    private static <T> Map<String, T> byId(Collection<T> rows, Function<T, String> id) {
+        return rows.stream().collect(Collectors.toMap(id, Function.identity()));
+    }
+
+    /** {@code balanceDue}: what the guest owes right now ({@link BookingFolioCalculator}). */
+    private Booking toDto(
             BookingEntity entity,
-            RoomEntity room,
+            Rooms rooms,
             RoomUnitEntity roomUnit,
             GuestEntity guest,
             List<BookingSegmentEntity> segments,
@@ -222,19 +268,10 @@ public class BookingMapper {
         List<BookingSegmentEntity> sorted = segments.stream().sorted(Comparator.comparing(BookingSegmentEntity::getCheckIn)).toList();
         BookingSegmentEntity current = OverstayRule.currentSegment(sorted, java.time.LocalDate.now(clock));
 
-        Map<String, RoomEntity> roomsById = roomRepository
-                .findAllById(sorted.stream().map(BookingSegmentEntity::getRoomId).distinct().toList())
-                .stream()
-                .collect(Collectors.toMap(RoomEntity::getId, Function.identity()));
-        List<String> roomUnitIds = sorted.stream().map(BookingSegmentEntity::getRoomUnitId).filter(Objects::nonNull).distinct().toList();
-        Map<String, RoomUnitEntity> roomUnitsById = roomUnitIds.isEmpty()
-                ? Map.of()
-                : roomUnitRepository.findAllById(roomUnitIds).stream().collect(Collectors.toMap(RoomUnitEntity::getId, Function.identity()));
-
         return new Booking(
                 entity.getId(),
                 entity.getRoomId(),
-                roomMapper.toDto(room),
+                rooms.types().get(entity.getRoomId()),
                 entity.getRoomUnitId(),
                 roomUnit != null ? roomUnitMapper.toDto(roomUnit) : null,
                 entity.getGuestName(),
@@ -259,7 +296,7 @@ public class BookingMapper {
                 entity.getCancellationReason(),
                 sorted.stream()
                         .map(s -> segmentMapper.toDto(
-                                s, roomsById.get(s.getRoomId()), s.getRoomUnitId() != null ? roomUnitsById.get(s.getRoomUnitId()) : null))
+                                s, rooms.types().get(s.getRoomId()), s.getRoomUnitId() != null ? rooms.units().get(s.getRoomUnitId()) : null))
                         .toList(),
                 TimestampFormat.toUtc(entity.getCreatedAt()),
                 TimestampFormat.toUtc(entity.getUpdatedAt()))
@@ -267,11 +304,11 @@ public class BookingMapper {
                 .currentSegmentId(current != null ? current.getId() : null)
                 .roomSegmentId(current != null ? OverstayRule.roomSegmentOn(entity, sorted, java.time.LocalDate.now(clock), clock).getId() : null)
                 .pendingRoomMove(pendingRoomMove(
-                                entity, sorted, id -> roomsById.get(id).getName(), id -> roomUnitsById.get(id).getLabel(), clock)
+                                entity, sorted, id -> rooms.types().get(id).getName(), id -> rooms.units().get(id).getLabel(), clock)
                         .orElse(null))
                 .occupancyUndo(occupancyUndo(entity, clock).orElse(null))
                 .checkInClosedReason(checkInClosedReason(entity, java.time.LocalDate.now(clock)).orElse(null))
-                .checkInRoomNeeded(checkInRoomNeeded(entity, sorted, id -> roomsById.get(id).getName(), java.time.LocalDate.now(clock)).orElse(null))
+                .checkInRoomNeeded(checkInRoomNeeded(entity, sorted, id -> rooms.types().get(id).getName(), java.time.LocalDate.now(clock)).orElse(null))
                 .notes(entity.getNotes())
                 .breakfastGuests(entity.getBreakfastGuests())
                 .breakfastRate(entity.getBreakfastRate() != null ? com.sunsetbeach.model.BreakfastRate.fromValue(entity.getBreakfastRate()) : null)

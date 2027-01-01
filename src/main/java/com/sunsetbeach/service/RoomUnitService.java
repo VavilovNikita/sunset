@@ -32,10 +32,12 @@ import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.NaturalOrder;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -91,7 +93,7 @@ public class RoomUnitService {
     @Transactional(readOnly = true)
     public List<RoomUnit> list(String roomId) {
         List<RoomUnitEntity> entities = roomId != null ? roomUnitRepository.findByRoomId(roomId) : roomUnitRepository.findAll();
-        return entities.stream().map(roomUnitMapper::toDto).toList();
+        return entities.stream().sorted(Comparator.comparing(RoomUnitEntity::getLabel, NaturalOrder.INSTANCE)).map(roomUnitMapper::toDto).toList();
     }
 
     @Transactional

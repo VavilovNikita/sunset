@@ -694,8 +694,8 @@ public class BookingService {
     }
 
     /**
-     * The bulk load behind every list: segments and folios for the whole set in one query each,
-     * not one per row.
+     * The bulk load behind every list: everything for the whole set in one query each, not one per
+     * row ({@link BookingMapper#toDtos}).
      */
     private List<Booking> toDtos(List<BookingEntity> bookings) {
         if (bookings.isEmpty()) {
@@ -704,16 +704,7 @@ public class BookingService {
         Map<String, List<BookingSegmentEntity>> segmentsByBookingId =
                 segmentRepository.findByBookingIdIn(bookings.stream().map(BookingEntity::getId).toList()).stream()
                         .collect(Collectors.groupingBy(BookingSegmentEntity::getBookingId));
-        Map<String, FolioBreakdown> folios = folioCalculator.breakdowns(bookings);
-        return bookings.stream()
-                .map(b -> bookingMapper.toDto(
-                        b,
-                        b.getRoom(),
-                        b.getRoomUnit(),
-                        b.getGuest(),
-                        segmentsByBookingId.getOrDefault(b.getId(), List.of()),
-                        folios.get(b.getId())))
-                .toList();
+        return bookingMapper.toDtos(bookings, segmentsByBookingId, folioCalculator.breakdowns(bookings));
     }
 
     /**

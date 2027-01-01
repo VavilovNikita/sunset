@@ -112,22 +112,14 @@ public class OverstayRule {
      * OverstayChargeService}; this prices one that has not been charged yet (tonight, before the sweep).
      */
     public BigDecimal estimatedPrice(String roomId, LocalDate from, LocalDate toExclusive) {
-        if (!from.isBefore(toExclusive)) {
-            return BigDecimal.ZERO;
-        }
-        var room = roomRepository.findById(roomId).orElse(null);
-        if (room == null) {
-            return BigDecimal.ZERO;
-        }
-        List<LocalDate> nights = new ArrayList<>();
-        for (LocalDate d = from; d.isBefore(toExclusive); d = d.plusDays(1)) {
-            nights.add(d);
-        }
-        BigDecimal total = BigDecimal.ZERO;
-        for (BigDecimal price : roomNightPricing.priceNights(room, nights).values()) {
-            total = total.add(price);
-        }
-        return total;
+        return from.isBefore(toExclusive)
+                ? estimatedPrices(roomId, from.datesUntil(toExclusive).toList()).values().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                : BigDecimal.ZERO;
+    }
+
+    /** {@link #estimatedPrice} night by night; nothing for a room type that no longer exists. */
+    public Map<LocalDate, BigDecimal> estimatedPrices(String roomId, List<LocalDate> nights) {
+        return nights.isEmpty() ? Map.of() : roomRepository.findById(roomId).map(room -> roomNightPricing.priceNights(room, nights)).orElse(Map.of());
     }
 
     /** The hotel's date from the shared {@link Clock} - see CLAUDE.md, "Clock and time zones". */

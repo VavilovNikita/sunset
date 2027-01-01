@@ -34,6 +34,7 @@ import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
 import com.sunsetbeach.security.StaffPrincipal;
+import com.sunsetbeach.util.NaturalOrder;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.MalformedURLException;
@@ -48,6 +49,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
@@ -60,7 +62,7 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * The front desk's visual map of the property - see the PropertyMap tag description in
  * openapi.yaml for what this screen is for and how it relates to TodayBoard/the booking
- * calendar. Reuses, rather than re-derives: {@link BookingService#computeOutstandingBalance} for
+ * calendar. Reuses, rather than re-derives: {@link BookingFolioCalculator} for
  * the debt figure, {@link ImageUploadValidator} for the upload mechanism (same as
  * {@code RoomService.uploadImages}), and {@code BookingRepository}'s existing occupancy queries
  * (the same ones {@code BookingOccupancyService#getTodayBoard} uses) rather than new bespoke
@@ -76,7 +78,7 @@ public class PropertyMapService {
     private final RoomRepository roomRepository;
     private final RoomUnitBlockRepository roomUnitBlockRepository;
     private final BookingRepository bookingRepository;
-    private final BookingService bookingService;
+    private final BookingFolioCalculator folioCalculator;
     private final PropertyMapRepository propertyMapRepository;
     private final MaintenanceTaskRepository maintenanceTaskRepository;
     private final ImageUploadValidator imageUploadValidator;
@@ -91,7 +93,7 @@ public class PropertyMapService {
             RoomRepository roomRepository,
             RoomUnitBlockRepository roomUnitBlockRepository,
             BookingRepository bookingRepository,
-            BookingService bookingService,
+            BookingFolioCalculator folioCalculator,
             PropertyMapRepository propertyMapRepository,
             MaintenanceTaskRepository maintenanceTaskRepository,
             ImageUploadValidator imageUploadValidator,
@@ -107,7 +109,7 @@ public class PropertyMapService {
         this.roomRepository = roomRepository;
         this.roomUnitBlockRepository = roomUnitBlockRepository;
         this.bookingRepository = bookingRepository;
-        this.bookingService = bookingService;
+        this.folioCalculator = folioCalculator;
         this.propertyMapRepository = propertyMapRepository;
         this.maintenanceTaskRepository = maintenanceTaskRepository;
         this.imageUploadValidator = imageUploadValidator;
@@ -117,7 +119,9 @@ public class PropertyMapService {
 
     @Transactional(readOnly = true)
     public PropertyMap get() {
-        List<RoomUnitEntity> units = roomUnitRepository.findAll();
+        List<RoomUnitEntity> units = roomUnitRepository.findAll().stream()
+                .sorted(Comparator.comparing(RoomUnitEntity::getLabel, NaturalOrder.INSTANCE)).toList();
+        Map<String, String> unitLabels = units.stream().collect(Collectors.toMap(RoomUnitEntity::getId, RoomUnitEntity::getLabel));
         Map<String, String> roomNames = roomRepository.findAll().stream().collect(Collectors.toMap(RoomEntity::getId, RoomEntity::getName));
 
         List<String> unitIds = units.stream().map(RoomUnitEntity::getId).toList();
@@ -158,8 +162,31 @@ public class PropertyMapService {
 
         Map<String, PropertyMapMaintenanceTask> openTaskByUnit = computeOpenTaskByUnit(today);
 
-        List<PropertyMapUnit> unitDtos =
-                units.stream().map(unit -> toUnitDto(unit, roomNames, inHouse, arrivingTodayByUnit, blockByUnit, openTaskByUnit, today)).toList();
+        // The guest each tile stands for; one guest to a tile: of two, the one who was moved in, with the warning that names
+        // the other. What they owe and where their stay goes next is read once for all of them.
+        Map<String, BookingEntity> checkedInByUnit = new HashMap<>();
+        inHouse.keySet().forEach(unitId -> OverstayRule.shownIn(inHouse, unitId).ifPresent(g -> checkedInByUnit.put(unitId, g.booking())));
+        Map<String, BookingEntity> shown = new HashMap<>();
+        checkedInByUnit.values().forEach(b -> shown.put(b.getId(), b));
+        arrivingTodayByUnit.forEach((unitId, b) -> {
+            if (!checkedInByUnit.containsKey(unitId)) {
+                shown.put(b.getId(), b);
+            }
+        });
+        Map<String, BookingFolioCalculator.FolioBreakdown> folios = folioCalculator.breakdowns(shown.values());
+        Map<String, List<BookingSegmentEntity>> shownSegments = shown.isEmpty()
+                ? Map.of()
+                : segmentRepository.findByBookingIdIn(List.copyOf(shown.keySet())).stream()
+                        .sorted(Comparator.comparing(BookingSegmentEntity::getCheckIn))
+                        .collect(Collectors.groupingBy(BookingSegmentEntity::getBookingId));
+        Function<BookingEntity, PropertyMapCurrentBooking> currentBooking = b -> toCurrentBookingDto(
+                b, folios.get(b.getId()).balanceDue(), shownSegments.getOrDefault(b.getId(), List.of()), roomNames, unitLabels, today);
+
+        List<PropertyMapUnit> unitDtos = units.stream()
+                .map(unit -> toUnitDto(
+                        unit, roomNames, inHouse, checkedInByUnit.get(unit.getId()), arrivingTodayByUnit.get(unit.getId()), currentBooking,
+                        blockByUnit, openTaskByUnit))
+                .toList();
         Map<String, PropertyMapHeldTonight> heldByUnit = heldTonightByUnit(today);
         unitDtos.stream()
                 .filter(unit -> unit.getCurrentBooking() == null)
@@ -211,15 +238,13 @@ public class PropertyMapService {
             RoomUnitEntity unit,
             Map<String, String> roomNames,
             Map<String, List<OverstayRule.InHouseGuest>> inHouse,
-            Map<String, BookingEntity> arrivingTodayByUnit,
+            BookingEntity checkedIn,
+            BookingEntity arrival,
+            Function<BookingEntity, PropertyMapCurrentBooking> toCurrentBooking,
             Map<String, RoomUnitBlockEntity> blockByUnit,
-            Map<String, PropertyMapMaintenanceTask> openTaskByUnit,
-            LocalDate today) {
-        // One guest to a tile: of two, the one who was moved in, with the warning that names the other.
-        BookingEntity checkedIn = OverstayRule.shownIn(inHouse, unit.getId()).map(OverstayRule.InHouseGuest::booking).orElse(null);
-        BookingEntity arrival = arrivingTodayByUnit.get(unit.getId());
-        PropertyMapCurrentBooking currentBooking =
-                checkedIn != null ? toCurrentBookingDto(checkedIn, today) : toCurrentBookingDtoOrNull(arrival, today);
+            Map<String, PropertyMapMaintenanceTask> openTaskByUnit) {
+        BookingEntity shown = checkedIn != null ? checkedIn : arrival;
+        PropertyMapCurrentBooking currentBooking = shown == null ? null : toCurrentBooking.apply(shown);
         if (checkedIn != null) {
             OverstayRule.roomStillHeld(inHouse, checkedIn.getId())
                     .ifPresent(held -> currentBooking.setRoomStillHeld(BookingMapper.roomStillHeld(held, unit.getLabel())));
@@ -292,17 +317,18 @@ public class PropertyMapService {
         return new PropertyMapMaintenanceTask(task.getId(), task.getDescription(), task.getStatus(), blockExpired(task, blocksById, today));
     }
 
-    private PropertyMapCurrentBooking toCurrentBookingDtoOrNull(BookingEntity booking, LocalDate today) {
-        return booking == null ? null : toCurrentBookingDto(booking, today);
-    }
-
-    private PropertyMapCurrentBooking toCurrentBookingDto(BookingEntity booking, LocalDate today) {
-        BigDecimal outstanding = bookingService.computeOutstandingBalance(booking.getId());
+    private PropertyMapCurrentBooking toCurrentBookingDto(
+            BookingEntity booking,
+            BigDecimal outstanding,
+            List<BookingSegmentEntity> segments,
+            Map<String, String> roomNames,
+            Map<String, String> unitLabels,
+            LocalDate today) {
         PendingRoomMove pending = BookingMapper.pendingRoomMove(
                         booking,
-                        segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId()),
-                        id -> roomRepository.findById(id).map(RoomEntity::getName).orElse(""),
-                        id -> roomUnitRepository.findById(id).map(RoomUnitEntity::getLabel).orElse(null),
+                        segments,
+                        id -> roomNames.getOrDefault(id, ""),
+                        unitLabels::get,
                         clock)
                 .orElse(null);
         return new PropertyMapCurrentBooking(
