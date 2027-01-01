@@ -100,4 +100,8 @@ final class BookingStatusRules {
         }
         return trimmed;
     }
+
+    static String trimmedOrNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
 }

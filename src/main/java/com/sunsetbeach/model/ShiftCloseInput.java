@@ -54,7 +54,7 @@ public class ShiftCloseInput {
   }
 
   /**
-   * Required (400 on `notes`) when `closingCashCounted` differs from the expected cash (opening float + cash payments + cash folio payments of the shift) - the note says why the drawer is over or short. Optional when the drawer matches. 
+   * Required (400 on `notes`) when `closingCashCounted` differs from the expected cash (opening float + cash payments + cash folio payments of the shift) - the note says why the drawer is over or short. Also required when `closingCashCounted` is omitted: it says why the cash was not counted. Optional only when the drawer matches. 
    * @return notes
    */
   @Size(max = 1000) 

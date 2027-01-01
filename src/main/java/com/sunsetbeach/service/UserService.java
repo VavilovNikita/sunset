@@ -84,7 +84,7 @@ public class UserService {
         entity.setName(input.getName().trim());
         entity.setFullName(normalizeFullName(input.getFullName().orElse(null)));
         if (input.getEmail() != null) {
-            entity.setEmail(input.getEmail().trim());
+            entity.setEmail(newLoginEmail(input.getEmail()));
             entity.setPasswordHash(passwordEncoder.encode(input.getPassword()));
         }
         entity.setRole(input.getRole() != null ? input.getRole() : Role.MANAGER);
@@ -103,6 +103,15 @@ public class UserService {
                 "User " + saved.getName() + " created with role " + saved.getRole().getValue()
                         + (saved.getEmail() != null ? " (" + saved.getEmail() + ")" : " (no login credentials)"));
         return userMapper.toDto(saved);
+    }
+
+    /** Stored in lower case, so the unique index on the column also refuses the same address in other letters. */
+    private String newLoginEmail(String typed) {
+        String email = typed.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!userRepository.findByEmailIgnoreCase(email).isEmpty()) {
+            throw new ConflictException("A user with that email already exists");
+        }
+        return email;
     }
 
     /**
@@ -136,7 +145,7 @@ public class UserService {
             throw new ConflictException("This user already has login credentials");
         }
 
-        entity.setEmail(email.trim());
+        entity.setEmail(newLoginEmail(email));
         entity.setPasswordHash(passwordEncoder.encode(password));
 
         UserEntity saved;

@@ -298,6 +298,18 @@ class OrderShiftAuditLogTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void closeShift_withoutCountingTheCash_needsANoteToo() {
+        Shift shift = shiftService.open(cashierId, new ShiftOpenInput().openingCashFloat(new BigDecimal("500.00")));
+        createdShiftIds.add(shift.getId());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> shiftService.close(shift.getId(), new ShiftCloseInput().notes("  "), cashierId, Role.CASHIER))
+                .isInstanceOfSatisfying(com.sunsetbeach.error.ValidationException.class, e -> assertThat(e.getFieldErrors()).containsKey("notes"));
+
+        assertThat(shiftService.close(shift.getId(), new ShiftCloseInput().notes("The drawer was locked"), cashierId, Role.CASHIER).getStatus())
+                .isEqualTo(com.sunsetbeach.model.ShiftStatus.CLOSED);
+    }
+
+    @Test
     void closeShift_withTheDrawerMatching_needsNoNote() {
         Shift matching = shiftService.open(cashierId, new ShiftOpenInput().openingCashFloat(new BigDecimal("500.00")));
         createdShiftIds.add(matching.getId());

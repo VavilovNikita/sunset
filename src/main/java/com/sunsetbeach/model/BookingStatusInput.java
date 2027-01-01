@@ -31,6 +31,12 @@ public class BookingStatusInput {
 
   private BookingStatus status;
 
+  private String guestName;
+
+  private JsonNullable<@jakarta.validation.constraints.Email String> guestEmail = JsonNullable.<String>undefined();
+
+  private JsonNullable<@Size(min = 5, max = 40) String> guestPhone = JsonNullable.<String>undefined();
+
   private JsonNullable<@Size(max = 500) String> paymentNote = JsonNullable.<String>undefined();
 
   private BookingChannel channel;
@@ -68,6 +74,63 @@ public class BookingStatusInput {
 
   public void setStatus(BookingStatus status) {
     this.status = status;
+  }
+
+  public BookingStatusInput guestName(String guestName) {
+    this.guestName = com.sunsetbeach.util.NameText.strip(guestName);
+    return this;
+  }
+
+  /**
+   * Optional. Corrects the name on this booking; omitted leaves it. The linked `Guest` card is not changed. 
+   * @return guestName
+   */
+  @Size(min = 2, max = 120) 
+  @JsonProperty("guestName")
+  public String getGuestName() {
+    return guestName;
+  }
+
+  public void setGuestName(String guestName) {
+    this.guestName = com.sunsetbeach.util.NameText.strip(guestName);
+  }
+
+  public BookingStatusInput guestEmail(String guestEmail) {
+    this.guestEmail = JsonNullable.of(guestEmail);
+    return this;
+  }
+
+  /**
+   * Optional. Omitted leaves it as it is, `null` clears it. The audit entry says it changed, never the address.
+   * @return guestEmail
+   */
+  @jakarta.validation.constraints.Email 
+  @JsonProperty("guestEmail")
+  public JsonNullable<@jakarta.validation.constraints.Email String> getGuestEmail() {
+    return guestEmail;
+  }
+
+  public void setGuestEmail(JsonNullable<String> guestEmail) {
+    this.guestEmail = guestEmail;
+  }
+
+  public BookingStatusInput guestPhone(String guestPhone) {
+    this.guestPhone = JsonNullable.of(guestPhone);
+    return this;
+  }
+
+  /**
+   * Optional. Omitted leaves it as it is, `null` clears it. The audit entry says it changed, never the number.
+   * @return guestPhone
+   */
+  @Size(min = 5, max = 40) 
+  @JsonProperty("guestPhone")
+  public JsonNullable<@Size(min = 5, max = 40) String> getGuestPhone() {
+    return guestPhone;
+  }
+
+  public void setGuestPhone(JsonNullable<String> guestPhone) {
+    this.guestPhone = guestPhone;
   }
 
   public BookingStatusInput paymentNote(String paymentNote) {
@@ -274,6 +337,9 @@ public class BookingStatusInput {
     }
     BookingStatusInput bookingStatusInput = (BookingStatusInput) o;
     return Objects.equals(this.status, bookingStatusInput.status) &&
+        Objects.equals(this.guestName, bookingStatusInput.guestName) &&
+        equalsNullable(this.guestEmail, bookingStatusInput.guestEmail) &&
+        equalsNullable(this.guestPhone, bookingStatusInput.guestPhone) &&
         equalsNullable(this.paymentNote, bookingStatusInput.paymentNote) &&
         Objects.equals(this.channel, bookingStatusInput.channel) &&
         Objects.equals(this.purpose, bookingStatusInput.purpose) &&
@@ -292,7 +358,7 @@ public class BookingStatusInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(status, hashCodeNullable(paymentNote), channel, purpose, adults, children, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(notes), hashCodeNullable(cancellationReason), payment);
+    return Objects.hash(status, guestName, hashCodeNullable(guestEmail), hashCodeNullable(guestPhone), hashCodeNullable(paymentNote), channel, purpose, adults, children, hashCodeNullable(breakfastGuests), hashCodeNullable(breakfastRate), hashCodeNullable(notes), hashCodeNullable(cancellationReason), payment);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -307,6 +373,9 @@ public class BookingStatusInput {
     StringBuilder sb = new StringBuilder();
     sb.append("class BookingStatusInput {\n");
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
+    sb.append("    guestName: ").append(toIndentedString(guestName)).append("\n");
+    sb.append("    guestEmail: ").append("[REDACTED]").append("\n");
+    sb.append("    guestPhone: ").append("[REDACTED]").append("\n");
     sb.append("    paymentNote: ").append("[REDACTED]").append("\n");
     sb.append("    channel: ").append(toIndentedString(channel)).append("\n");
     sb.append("    purpose: ").append(toIndentedString(purpose)).append("\n");

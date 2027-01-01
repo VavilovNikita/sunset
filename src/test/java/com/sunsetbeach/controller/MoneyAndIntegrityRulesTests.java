@@ -470,7 +470,7 @@ class MoneyAndIntegrityRulesTests extends AbstractIntegrationTest {
 
         postJson("/shifts/" + shift.getId() + "/close", tokenFor(cashierB), "{}").andExpect(status().isNotFound());
 
-        JsonNode closed = body(postJson("/shifts/" + shift.getId() + "/close", adminAuth, "{}").andExpect(status().isOk()));
+        JsonNode closed = body(postJson("/shifts/" + shift.getId() + "/close", adminAuth, "{\"notes\":\"not counted in this test\"}").andExpect(status().isOk()));
         assertThat(closed.get("closedByUserId").asText()).isEqualTo(admin.getId());
         assertThat(closed.get("openedByUserId").asText()).isEqualTo(cashierA.getId());
     }
@@ -480,7 +480,7 @@ class MoneyAndIntegrityRulesTests extends AbstractIntegrationTest {
         Shift shift = shiftService.open(cashierA.getId(), new ShiftOpenInput());
         Order othersOrder = orderWithBeer(cashierB, 1);
 
-        JsonNode closed = body(postJson("/shifts/" + shift.getId() + "/close", cashierAAuth, "{}").andExpect(status().isOk()));
+        JsonNode closed = body(postJson("/shifts/" + shift.getId() + "/close", cashierAAuth, "{\"notes\":\"not counted in this test\"}").andExpect(status().isOk()));
 
         assertThat(closed.get("status").asText()).isEqualTo("CLOSED");
         assertThat(closed.get("warning").asText()).contains("other staff").contains("#" + orderRepository.findById(othersOrder.getId()).orElseThrow().getNumber());
@@ -492,7 +492,7 @@ class MoneyAndIntegrityRulesTests extends AbstractIntegrationTest {
         Shift shift = shiftService.open(cashierA.getId(), new ShiftOpenInput());
         Order empty = orderService.create(new OrderCreateInput(), cashierA.getId()); // no table, no items: allowed, and abandoned
 
-        JsonNode closed = body(postJson("/shifts/" + shift.getId() + "/close", cashierAAuth, "{}").andExpect(status().isOk()));
+        JsonNode closed = body(postJson("/shifts/" + shift.getId() + "/close", cashierAAuth, "{\"notes\":\"not counted in this test\"}").andExpect(status().isOk()));
 
         assertThat(closed.get("status").asText()).isEqualTo("CLOSED");
         assertThat(orderRepository.findById(empty.getId()).orElseThrow().getStatus().getValue()).isEqualTo("CANCELLED");

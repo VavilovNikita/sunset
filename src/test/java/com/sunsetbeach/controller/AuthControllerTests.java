@@ -113,7 +113,7 @@ class AuthControllerTests {
 
     @Test
     void login_correctPassword_returnsTokenAndUser() throws Exception {
-        when(userRepository.findByEmail("manager@example.com")).thenReturn(Optional.of(managerEntity()));
+        when(userRepository.findForLogin("manager@example.com")).thenReturn(Optional.of(managerEntity()));
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -126,7 +126,7 @@ class AuthControllerTests {
 
     @Test
     void login_wrongPassword_isUnauthorized() throws Exception {
-        when(userRepository.findByEmail("manager@example.com")).thenReturn(Optional.of(managerEntity()));
+        when(userRepository.findForLogin("manager@example.com")).thenReturn(Optional.of(managerEntity()));
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -139,7 +139,7 @@ class AuthControllerTests {
     void login_disabledUser_isUnauthorized() throws Exception {
         UserEntity disabled = managerEntity();
         disabled.setActive(false);
-        when(userRepository.findByEmail("manager@example.com")).thenReturn(Optional.of(disabled));
+        when(userRepository.findForLogin("manager@example.com")).thenReturn(Optional.of(disabled));
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -150,7 +150,7 @@ class AuthControllerTests {
 
     @Test
     void login_unknownEmail_isUnauthorized() throws Exception {
-        when(userRepository.findByEmail("nobody@example.com")).thenReturn(Optional.empty());
+        when(userRepository.findForLogin("nobody@example.com")).thenReturn(Optional.empty());
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -163,7 +163,7 @@ class AuthControllerTests {
         // Distinct email so this test's failures don't share the (ip, email) rate-limit
         // bucket with any other test's failed attempts in this class - the limiter bean
         // is a singleton reused across tests via Spring's test context cache.
-        when(userRepository.findByEmail("rate-limited@example.com")).thenReturn(Optional.empty());
+        when(userRepository.findForLogin("rate-limited@example.com")).thenReturn(Optional.empty());
 
         for (int i = 0; i < 5; i++) {
             mockMvc.perform(post("/auth/login")

@@ -3693,6 +3693,88 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /bookings/{id}/check-in/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: undoBookingCheckIn
+      tags: [Bookings]
+      summary: Undo a check-in made by mistake
+      description: >
+        Requires MANAGER or above. Only on the hotel day of the check-in itself
+        (`Booking.occupancyUndo` is `CHECK_IN`). The guest is expected again; the dates, the price,
+        the payments and anything charged to the room stay as they are. Recorded in the audit log.
+      responses:
+        "200":
+          description: The guest is expected again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The guest is not checked in, or was checked in on an earlier day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /bookings/{id}/check-out/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: undoBookingCheckOut
+      tags: [Bookings]
+      summary: Undo a check-out made by mistake
+      description: >
+        Requires MANAGER or above. Only on the hotel day of the check-out itself
+        (`Booking.occupancyUndo` is `CHECK_OUT`). The guest is in the house again. A stay the check-out
+        had shortened gets its nights back at the prices they were agreed at, in the same rooms, and the
+        early-departure fee is taken off. Refused when a room or the room type was sold or taken
+        meanwhile. Spa and gym bookings the check-out cancelled are not brought back, and the room stays
+        marked dirty. Recorded in the audit log.
+      responses:
+        "200":
+          description: The guest is in the house again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: >
+            The guest has not checked out, checked out on an earlier day, or the room can no longer be given back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /bookings/{id}/no-show:
     parameters:
       - name: id
@@ -14918,6 +15000,14 @@ components:
           x-sensitive: true
           description: The line to show, e.g. "Room 101 is still held by Ann (past check-out)".
 
+    OccupancyUndo:
+      type: string
+      description: >
+        What was done today (hotel date) and can still be undone by a MANAGER: the guest's check-in
+        (`POST /bookings/{id}/check-in/undo`) or check-out (`POST /bookings/{id}/check-out/undo`).
+        Absent on the booking when neither happened today.
+      enum: [CHECK_IN, CHECK_OUT]
+
     RoomStillHeldState:
       type: string
       description: >
@@ -17178,6 +17268,8 @@ components:
           allOf:
             - $ref: "#/components/schemas/RoomStillHeld"
           description: Only on `GET /bookings/{id}`, for a guest in the house; absent otherwise and in lists.
+        occupancyUndo:
+          $ref: "#/components/schemas/OccupancyUndo"
         checkInClosedReason:
           type: string
           description: >
@@ -17275,6 +17367,26 @@ components:
           allOf:
             - $ref: "#/components/schemas/BookingStatus"
           description: Optional. Omitted leaves the status as it is.
+        guestName:
+          type: string
+          x-trim: true
+          minLength: 2
+          maxLength: 120
+          description: >
+            Optional. Corrects the name on this booking; omitted leaves it. The linked `Guest` card is not changed.
+        guestEmail:
+          type: string
+          format: email
+          nullable: true
+          x-sensitive: true
+          description: Optional. Omitted leaves it as it is, `null` clears it. The audit entry says it changed, never the address.
+        guestPhone:
+          type: string
+          minLength: 5
+          maxLength: 40
+          nullable: true
+          x-sensitive: true
+          description: Optional. Omitted leaves it as it is, `null` clears it. The audit entry says it changed, never the number.
         paymentNote:
           type: string
           maxLength: 500
@@ -19783,7 +19895,8 @@ components:
           description: >
             Required (400 on `notes`) when `closingCashCounted` differs from the expected cash
             (opening float + cash payments + cash folio payments of the shift) - the note says why
-            the drawer is over or short. Optional when the drawer matches.
+            the drawer is over or short. Also required when `closingCashCounted` is omitted: it says why
+            the cash was not counted. Optional only when the drawer matches.
 
     ShiftTotals:
       type: object
@@ -20219,6 +20332,8 @@ components:
         - BOOKING_REPRICED
         - BOOKING_CHECKED_IN
         - BOOKING_CHECKED_OUT
+        - BOOKING_CHECK_IN_UNDONE
+        - BOOKING_CHECK_OUT_UNDONE
         - BOOKING_NO_SHOW_MARKED
         - BOOKING_FOLIO_PAYMENT_RECORDED
         - BOOKING_FOLIO_PAYMENT_CANCELLED
@@ -20825,6 +20940,8 @@ components:
           $ref: "#/components/schemas/StaffArea"
         code:
           type: string
+          x-trim: true
+          minLength: 1
         kind:
           $ref: "#/components/schemas/ShiftCodeKind"
         startTime1:

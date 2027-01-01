@@ -179,6 +179,16 @@ public class BookingController implements BookingsApi {
     }
 
     @Override
+    public ResponseEntity<Booking> undoBookingCheckIn(String id) {
+        return ResponseEntity.ok(bookingOccupancyService.undoCheckIn(id));
+    }
+
+    @Override
+    public ResponseEntity<Booking> undoBookingCheckOut(String id) {
+        return ResponseEntity.ok(bookingOccupancyService.undoCheckOut(id));
+    }
+
+    @Override
     public ResponseEntity<CheckInResult> checkInBooking(String id) {
         return ResponseEntity.ok(bookingOccupancyService.checkIn(id));
     }

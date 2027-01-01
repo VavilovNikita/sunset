@@ -2,6 +2,7 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.BookingEntity;
+import com.sunsetbeach.entity.BookingSource;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.GuestEntity;
@@ -510,6 +511,19 @@ public class BookingService {
         if (input.getChildren() != null) {
             booking.setChildren(input.getChildren());
         }
+        // The guest as written on this booking (a typo, a changed phone); the linked card is its own record.
+        String oldGuestName = booking.getGuestName();
+        String oldGuestEmail = booking.getGuestEmail();
+        String oldGuestPhone = booking.getGuestPhone();
+        if (input.getGuestName() != null) {
+            booking.setGuestName(input.getGuestName());
+        }
+        if (input.getGuestEmail().isPresent()) {
+            booking.setGuestEmail(BookingStatusRules.trimmedOrNull(input.getGuestEmail().get()));
+        }
+        if (input.getGuestPhone().isPresent()) {
+            booking.setGuestPhone(BookingStatusRules.trimmedOrNull(input.getGuestPhone().get()));
+        }
         // Breakfast (the booking tracker deducts it from the package): omitted leaves it, null clears it.
         Integer oldBreakfastGuests = booking.getBreakfastGuests();
         Integer oldBreakfastRate = booking.getBreakfastRate();
@@ -563,7 +577,10 @@ public class BookingService {
         boolean statusChanged = oldStatus != saved.getStatus();
         // Only on a real status change - otherwise correcting the channel or payment note on a
         // PAID booking would re-send the guest a "your payment has been received" email.
-        if (statusChanged) {
+        // A confirmation answers a request made on the website, once: not a booking staff typed in, nor one going back
+        // to Confirmed from Room paid.
+        boolean confirmsARequest = oldStatus == BookingStatus.NEW && saved.getSource() == BookingSource.PUBLIC;
+        if (statusChanged && (saved.getStatus() != BookingStatus.CONFIRMED || confirmsARequest)) {
             emailService.sendGuestStatusEmail(saved, room);
         }
 
@@ -576,8 +593,21 @@ public class BookingService {
         boolean breakfastChanged = !Objects.equals(oldBreakfastGuests, saved.getBreakfastGuests())
                 || !Objects.equals(oldBreakfastRate, saved.getBreakfastRate());
         boolean notesChanged = !Objects.equals(oldNotes, saved.getNotes());
-        if (statusChanged || channelChanged || purposeChanged || guestsChanged || breakfastChanged || notesChanged) {
+        boolean nameChanged = !Objects.equals(oldGuestName, saved.getGuestName());
+        boolean emailChanged = !Objects.equals(oldGuestEmail, saved.getGuestEmail());
+        boolean phoneChanged = !Objects.equals(oldGuestPhone, saved.getGuestPhone());
+        if (statusChanged || channelChanged || purposeChanged || guestsChanged || breakfastChanged || notesChanged
+                || nameChanged || emailChanged || phoneChanged) {
             List<String> changes = new ArrayList<>();
+            if (nameChanged) {
+                changes.add("guest name changed from " + oldGuestName + " to " + saved.getGuestName());
+            }
+            if (emailChanged) {
+                changes.add("guest email changed");
+            }
+            if (phoneChanged) {
+                changes.add("guest phone changed");
+            }
             if (statusChanged) {
                 changes.add("status changed from " + oldStatus.getValue() + " to " + saved.getStatus().getValue());
             }
@@ -1228,8 +1258,11 @@ public class BookingService {
      * fee), and nothing happens.
      */
     void settleAgainAfterEarlyDeparture(String bookingId, PaidSnapshot before) {
-        reopenPaidIfPriceChanged(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), before,
-                "the guest left early");
+        settleAgain(bookingId, before, "the guest left early");
+    }
+
+    void settleAgain(String bookingId, PaidSnapshot before, String why) {
+        reopenPaidIfPriceChanged(bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), before, why);
     }
 
     private PaidSnapshot paidSnapshot(BookingEntity booking) {

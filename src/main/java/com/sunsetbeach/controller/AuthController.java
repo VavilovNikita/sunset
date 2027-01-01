@@ -56,13 +56,15 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         String email = request.getEmail().trim();
         String ip = ClientIpResolver.resolve(httpRequest);
-        loginRateLimiter.checkAllowed(ip, email);
+        // One bucket per account: the letter case does not make it another one.
+        String limited = email.toLowerCase(java.util.Locale.ROOT);
+        loginRateLimiter.checkAllowed(ip, limited);
 
         // A no-login account (see UserCreateInput's own description) has a null email, and
         // `email` here is never null (LoginRequest.email is @NotNull) - so this lookup can never
         // match one, the same way it can never match two different accounts sharing an email.
         // Nothing else about this method needed to change for no-login accounts to exist.
-        UserEntity entity = userRepository.findByEmail(email).orElse(null);
+        UserEntity entity = userRepository.findForLogin(email).orElse(null);
         // A disabled account fails login the same as a wrong password - no distinct error
         // message, so a caller can't use this endpoint to probe which accounts exist vs. which
         // exist but are disabled.
@@ -74,10 +76,10 @@ public class AuthController {
                 request.getPassword(),
                 entity != null ? entity.getPasswordHash() : PasswordTimingNormalization.DUMMY_HASH);
         if (entity == null || !entity.isActive() || !passwordOk) {
-            loginRateLimiter.recordFailure(ip, email);
+            loginRateLimiter.recordFailure(ip, limited);
             throw new UnauthorizedException("Invalid email or password");
         }
-        loginRateLimiter.recordSuccess(ip, email);
+        loginRateLimiter.recordSuccess(ip, limited);
 
         StaffPrincipal principal = new StaffPrincipal(entity.getId(), entity.getEmail(), entity.getRole());
         String token = jwtService.issue(principal, entity.getTokenVersion());

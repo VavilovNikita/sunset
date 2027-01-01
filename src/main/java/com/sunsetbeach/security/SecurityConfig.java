@@ -237,6 +237,8 @@ public class SecurityConfig {
                         // "/bookings/*"). GET /bookings/today needs no separate rule - it's a
                         // single path segment, already covered by the general
                         // "/bookings", "/bookings/*" GET rule above at the same CASHIER+ role.
+                        // Undoing either, the same day only, is a manager's (owner's decision).
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/check-in/undo", "/bookings/*/check-out/undo").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.POST, "/bookings/*/check-in").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         .requestMatchers(HttpMethod.POST, "/bookings/*/check-out").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         .requestMatchers(HttpMethod.GET, "/bookings/*/check-out/preview").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())

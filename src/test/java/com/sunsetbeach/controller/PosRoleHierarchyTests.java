@@ -1,5 +1,6 @@
 package com.sunsetbeach.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -645,6 +646,19 @@ class PosRoleHierarchyTests {
         mockMvc.perform(post("/ledger/accounts").header("Authorization", token(Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON).content(ACCOUNT_BODY))
                 .andExpect(status().isCreated());
+    }
+
+    // --- undoing a check-in or check-out is MANAGER+, although making one is CASHIER+ ---
+
+    @Test
+    void undoingACheckInOrCheckOut_isTheManagers() throws Exception {
+        for (String route : new String[] {"/bookings/x/check-in/undo", "/bookings/x/check-out/undo"}) {
+            for (Role role : new Role[] {Role.CASHIER, Role.WAITER}) {
+                mockMvc.perform(post(route).header("Authorization", token(role))).andExpect(status().isForbidden());
+            }
+            int manager = mockMvc.perform(post(route).header("Authorization", token(Role.MANAGER))).andReturn().getResponse().getStatus();
+            assertThat(manager).isNotIn(401, 403);
+        }
     }
 
     // --- /night-audit is CASHIER+, lower than /reports/**' MANAGER+ - routine front-desk work ---

@@ -98,6 +98,21 @@ public class BookingMapper {
      * BookingOccupancyService#checkIn}'s 409 and for every screen that would otherwise offer the button. On the
      * departure day check-in is still allowed - a guest arriving after midnight for last night.
      */
+    public static Optional<com.sunsetbeach.model.OccupancyUndo> occupancyUndo(BookingEntity entity, java.time.Clock clock) {
+        if (entity.getStatus() == com.sunsetbeach.model.BookingStatus.CANCELLED) {
+            return Optional.empty();
+        }
+        return switch (entity.getOccupancyStatus()) {
+            case CHECKED_IN -> happenedToday(entity.getCheckedInAt(), clock) ? Optional.of(com.sunsetbeach.model.OccupancyUndo.IN) : Optional.empty();
+            case CHECKED_OUT -> happenedToday(entity.getCheckedOutAt(), clock) ? Optional.of(com.sunsetbeach.model.OccupancyUndo.OUT) : Optional.empty();
+            default -> Optional.empty();
+        };
+    }
+
+    private static boolean happenedToday(java.time.LocalDateTime at, java.time.Clock clock) {
+        return at != null && TimestampFormat.inHotelZone(at, clock).toLocalDate().equals(LocalDate.now(clock));
+    }
+
     public static Optional<String> checkInClosedReason(BookingEntity entity, LocalDate today) {
         boolean awaiting = entity.getStatus() != com.sunsetbeach.model.BookingStatus.CANCELLED
                 && (entity.getOccupancyStatus() == OccupancyStatus.EXPECTED || entity.getOccupancyStatus() == OccupancyStatus.NO_SHOW);
@@ -254,6 +269,7 @@ public class BookingMapper {
                 .pendingRoomMove(pendingRoomMove(
                                 entity, sorted, id -> roomsById.get(id).getName(), id -> roomUnitsById.get(id).getLabel(), clock)
                         .orElse(null))
+                .occupancyUndo(occupancyUndo(entity, clock).orElse(null))
                 .checkInClosedReason(checkInClosedReason(entity, java.time.LocalDate.now(clock)).orElse(null))
                 .checkInRoomNeeded(checkInRoomNeeded(entity, sorted, id -> roomsById.get(id).getName(), java.time.LocalDate.now(clock)).orElse(null))
                 .notes(entity.getNotes())

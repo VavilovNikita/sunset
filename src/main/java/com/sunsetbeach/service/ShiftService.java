@@ -209,7 +209,12 @@ public class ShiftService {
         // differs from the expected figure (float + cash payments + folio cash) needs a note saying why.
         String notes = input.getNotes().orElse(null);
         BigDecimal closingCounted = MoneyText.exactToSatang("closingCashCounted", input.getClosingCashCounted());
-        if (input.getClosingCashCounted() != null && (notes == null || com.sunsetbeach.util.NameText.strip(notes).isEmpty())) {
+        boolean noNote = notes == null || com.sunsetbeach.util.NameText.strip(notes).isEmpty();
+        // Owner's decision (1 January 2027): an uncounted drawer hid a shortage without a word.
+        if (input.getClosingCashCounted() == null && noNote) {
+            throw ValidationException.field("notes", "The cash was not counted - write a note saying why before closing the shift.");
+        }
+        if (input.getClosingCashCounted() != null && noNote) {
             PaymentAggregation.Totals totals = PaymentAggregation.aggregate(paymentRepository.findByShiftId(shift.getId()));
             BigDecimal expected = expectedCash(shift, totals.cash(), folioTotals(shift.getId()));
             BigDecimal difference = closingCounted.subtract(expected);

@@ -159,6 +159,17 @@ class GuestRequestTests extends AbstractIntegrationTest {
         }
     }
 
+    /** A confirmation answers a website request once: not a second time, and not when Room paid goes back to Confirmed. */
+    @Test
+    void confirmingAWebsiteRequest_writesToTheGuestOnce() {
+        String id = bookingService.createBooking(input(1), null).getId();
+        var confirmed = new com.sunsetbeach.model.BookingStatusInput().status(com.sunsetbeach.model.BookingStatus.CONFIRMED);
+        bookingService.updateStatus(id, confirmed);
+        bookingService.updateStatus(id, confirmed);
+
+        verify(emailService, times(1)).sendGuestStatusEmail(any(), any());
+    }
+
     @Test
     void aRepeatedBooking_isTheSameBooking_andOneEmail() {
         addUnit(); // a second room free, so nothing but the key stops a second booking

@@ -674,7 +674,7 @@ class PrintingTests extends AbstractIntegrationTest {
             Order paidOrder = orderService.create(new OrderCreateInput(), cashier.getId());
             orderService.addItems(paidOrder.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
             orderService.close(paidOrder.getId(), new CloseOrderInput(PaymentMethod.CASH), cashier.getId()); // -> GUEST_RECEIPT
-            shiftService.close(shift.getId(), new ShiftCloseInput(), shift.getOpenedByUserId(), com.sunsetbeach.model.Role.CASHIER); // -> Z_REPORT
+            shiftService.close(shift.getId(), new ShiftCloseInput().notes("not counted in this test"), shift.getOpenedByUserId(), com.sunsetbeach.model.Role.CASHIER); // -> Z_REPORT
 
             // The dev DB this suite runs against may already carry other jobs (e.g. staff manually
             // trying the feature), so these assert set membership, not exact composition -
