@@ -276,4 +276,83 @@ class RoomUnitBlockOverlapWarningTests extends AbstractIntegrationTest {
         assertThat(result.getAffectedBookings()).extracting("bookingId").containsExactly(stay.getId());
         assertThat(result.getWarning().get()).startsWith("This room has 1 booking during the blocked range");
     }
+
+    private RoomUnitBlockResult block(RoomUnitEntity unit, LocalDate from, LocalDate to, String reason) {
+        return roomUnitService.createBlock(unit.getId(), new RoomUnitBlockInput(from.toString(), to.toString(), reason), null);
+    }
+
+    @Test
+    void aSecondBlockOverADayAlreadyBlocked_isRefusedByName_andTheDayAfterIsFree() {
+        RoomUnitEntity unit = createUnit();
+        LocalDate from = LocalDate.now(clock).plusDays(10);
+        block(unit, from, from.plusDays(3), "  Burst pipe ");
+
+        for (int[] days : new int[][] {{0, 3}, {1, 2}, {3, 6}, {-2, 0}, {-2, 8}}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> block(unit, from.plusDays(days[0]), from.plusDays(days[1]), "Again"))
+                    .isInstanceOf(com.sunsetbeach.error.ConflictException.class)
+                    .hasMessageContaining("already blocked").hasMessageContaining("(Burst pipe)");
+        }
+        assertThat(block(unit, from.plusDays(4), from.plusDays(5), "Paint").getBlock().getReason()).isEqualTo("Paint");
+        assertThat(roomUnitService.listBlocks(unit.getId())).hasSize(2);
+    }
+
+    @Test
+    void aBlockThatEndedBeforeToday_isRefused_oneStillCoveringTodayIsNot() {
+        RoomUnitEntity unit = createUnit();
+        LocalDate today = LocalDate.now(clock);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> block(unit, today.minusDays(4), today.minusDays(1), "Late entry"))
+                .isInstanceOfSatisfying(com.sunsetbeach.error.ValidationException.class, e -> assertThat(e.getFieldErrors()).containsKey("toDate"));
+        assertThat(block(unit, today.minusDays(4), today, "Leak").getBlock().getToDate()).isEqualTo(today.toString());
+    }
+
+    @Test
+    void extendingATasksBlock_movesItsEnd_warnsAboutTheAddedDaysOnly_andAFinishedTaskIsRefused() {
+        RoomUnitEntity unit = createUnit();
+        com.sunsetbeach.entity.UserEntity reporter = new com.sunsetbeach.entity.UserEntity();
+        reporter.setEmail("block-extend-" + UUID.randomUUID() + "@example.com");
+        reporter.setName(reporter.getEmail());
+        reporter.setPasswordHash("irrelevant-for-this-test");
+        String userId = userRepository.saveAndFlush(reporter).getId();
+        LocalDate today = LocalDate.now(clock);
+        String taskId = maintenanceTaskService.create(unit.getId(), "AC is leaking", java.util.List.of(), userId).getId();
+        Booking inside = bookUnit(unit, today, today.plusDays(1));
+        Booking later = bookUnit(unit, today.plusDays(4), today.plusDays(6));
+        maintenanceTaskService.addBlock(taskId, new RoomUnitBlockInput(today.toString(), today.plusDays(2).toString(), "AC repair"), userId);
+
+        com.sunsetbeach.model.MaintenanceTaskBlockResult longer = maintenanceTaskService.extendBlock(taskId, today.plusDays(5));
+        assertThat(longer.getTask().getBlockToDate()).isEqualTo(today.plusDays(5).toString());
+        assertThat(longer.getBlockResult().getAffectedBookings()).extracting("bookingId").containsExactly(later.getId()).doesNotContain(inside.getId());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> maintenanceTaskService.extendBlock(taskId, today.plusDays(5)))
+                .isInstanceOf(com.sunsetbeach.error.ValidationException.class);
+
+        maintenanceTaskService.updateStatus(taskId, com.sunsetbeach.model.MaintenanceTaskStatus.DONE);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> maintenanceTaskService.extendBlock(taskId, today.plusDays(9)))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class).hasMessageContaining("is done");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> maintenanceTaskService.addBlock(
+                        taskId, new RoomUnitBlockInput(today.plusDays(10).toString(), today.plusDays(11).toString(), "Again"), userId))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class).hasMessageContaining("is done");
+    }
+
+    @Test
+    void aTaskWhoseBlockRanOut_canBlockTheRoomAgain_butItsOldBlockIsNotStretched() {
+        RoomUnitEntity unit = createUnit();
+        com.sunsetbeach.entity.UserEntity reporter = new com.sunsetbeach.entity.UserEntity();
+        reporter.setEmail("block-again-" + UUID.randomUUID() + "@example.com");
+        reporter.setName(reporter.getEmail());
+        reporter.setPasswordHash("irrelevant-for-this-test");
+        String userId = userRepository.saveAndFlush(reporter).getId();
+        LocalDate today = LocalDate.now(clock);
+        String taskId = maintenanceTaskService.create(unit.getId(), "AC is leaking", java.util.List.of(), userId).getId();
+        String old = maintenanceTaskService.addBlock(taskId, new RoomUnitBlockInput(today.minusDays(5).toString(), today.toString(), "AC repair"), userId)
+                .getTask().getBlockId().get();
+        jdbc.update("UPDATE \"RoomUnitBlock\" SET \"toDate\" = ? WHERE id = ?", today.minusDays(2), old);
+        entityManager.clear();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> maintenanceTaskService.extendBlock(taskId, today.plusDays(2)))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class).hasMessageContaining("back on sale");
+        String fresh = maintenanceTaskService.addBlock(taskId, new RoomUnitBlockInput(today.toString(), today.plusDays(2).toString(), "AC repair"), userId)
+                .getTask().getBlockId().get();
+        assertThat(fresh).isNotEqualTo(old);
+        assertThat(roomUnitService.listBlocks(unit.getId())).hasSize(2);
+    }
 }

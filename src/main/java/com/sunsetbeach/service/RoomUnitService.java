@@ -327,13 +327,17 @@ public class RoomUnitService {
      */
     @Transactional
     public RoomUnitBlockResult createBlock(String roomUnitId, RoomUnitBlockInput input, String actorUserId) {
-        RoomUnitEntity unit = findEntity(roomUnitId);
+        RoomUnitEntity unit = lockForBlock(roomUnitId);
 
         LocalDate fromDate = LocalDate.parse(input.getFromDate());
         LocalDate toDate = LocalDate.parse(input.getToDate());
         if (fromDate.isAfter(toDate)) {
             throw ValidationException.field("toDate", "The first day must not be after the last day");
         }
+        if (toDate.isBefore(LocalDate.now(clock))) {
+            throw ValidationException.field("toDate", "The last day has already passed - a block must still cover today or a later day");
+        }
+        requireNotBlockedAlready(unit, fromDate, toDate, null);
 
         RoomUnitBlockEntity entity = new RoomUnitBlockEntity();
         entity.setRoomUnitId(roomUnitId);
@@ -365,6 +369,58 @@ public class RoomUnitService {
         // afterward (see RoomUnitMapper#toDto's own comment).
         String createdByEmail = actorUserId != null ? userRepository.findById(actorUserId).map(UserEntity::getEmail).orElse(null) : null;
         return new RoomUnitBlockResult(roomUnitMapper.toDto(saved, createdByEmail, null), warning, affectedBookings, affectedUnassignedBookings);
+    }
+
+    /**
+     * A block that is still to end (today included) lasts until {@code newToDate} instead - a repair that takes longer
+     * than guessed. Same rules and warning as a new block, asked about the added days only. One that has run out is not
+     * stretched over the days the room was on sale: a new block is made for it.
+     */
+    @Transactional
+    public RoomUnitBlockResult extendBlock(String roomUnitId, String blockId, LocalDate newToDate) {
+        RoomUnitEntity unit = lockForBlock(roomUnitId);
+        RoomUnitBlockEntity block = roomUnitBlockRepository.findByIdAndRoomUnitId(blockId, roomUnitId)
+                .orElseThrow(() -> new NotFoundException("Room unit or block not found"));
+        LocalDate oldToDate = block.getToDate();
+        if (oldToDate.isBefore(LocalDate.now(clock))) {
+            throw new ConflictException("The block ended " + DateText.date(oldToDate) + " and the room is back on sale - block the room again instead.");
+        }
+        if (!newToDate.isAfter(oldToDate)) {
+            throw ValidationException.field("toDate", "The room is already blocked until " + DateText.date(oldToDate) + " - choose a later day");
+        }
+        LocalDate firstAdded = oldToDate.plusDays(1);
+        requireNotBlockedAlready(unit, firstAdded, newToDate, blockId);
+        block.setToDate(newToDate);
+        RoomUnitBlockEntity saved = roomUnitBlockRepository.saveAndFlush(block);
+
+        List<RoomUnitBlockAffectedBooking> affectedBookings = findAffectedBookings(roomUnitId, firstAdded, newToDate);
+        List<RoomUnitBlockAffectedBooking> affectedUnassignedBookings = findAffectedUnassignedBookings(unit.getRoomId(), firstAdded, newToDate);
+        auditLogService.record(
+                AuditAction.ROOM_UNIT_BLOCK_CREATED,
+                AuditEntityType.ROOM_UNIT,
+                roomUnitId,
+                "Block on room " + unit.getLabel() + " extended from " + DateText.date(oldToDate) + " to " + DateText.date(newToDate) + " (" + saved.getReason() + ")"
+                        + (affectedBookings.isEmpty() ? "" : " - overlaps " + affectedBookings.size() + " booking(s) assigned to this room"));
+        String createdByEmail = saved.getCreatedByUserId() != null ? userRepository.findById(saved.getCreatedByUserId()).map(UserEntity::getEmail).orElse(null) : null;
+        return new RoomUnitBlockResult(
+                roomUnitMapper.toDto(saved, createdByEmail, null), buildWarning(affectedBookings, affectedUnassignedBookings), affectedBookings, affectedUnassignedBookings);
+    }
+
+    /** The unit's row, locked: two blocks of one room can't both find its days free. */
+    private RoomUnitEntity lockForBlock(String roomUnitId) {
+        return roomUnitRepository.findByIdForUpdate(roomUnitId).orElseThrow(() -> new NotFoundException("Room unit not found"));
+    }
+
+    /** Two blocks over one day mean that lifting one leaves the room off sale for a reason nobody sees. */
+    private void requireNotBlockedAlready(RoomUnitEntity unit, LocalDate fromDate, LocalDate toDate, String exceptBlockId) {
+        roomUnitBlockRepository
+                .findByRoomUnitIdAndFromDateLessThanEqualAndToDateGreaterThanEqualOrderByFromDateAsc(unit.getId(), toDate, fromDate).stream()
+                .filter(b -> !b.getId().equals(exceptBlockId))
+                .findFirst()
+                .ifPresent(b -> {
+                    throw new ConflictException("Room " + unit.getLabel() + " is already blocked from " + DateText.date(b.getFromDate()) + " to "
+                            + DateText.date(b.getToDate()) + " (" + b.getReason() + "). Choose other days, or remove that block first.");
+                });
     }
 
     private static String buildWarning(List<RoomUnitBlockAffectedBooking> affectedBookings, List<RoomUnitBlockAffectedBooking> affectedUnassignedBookings) {

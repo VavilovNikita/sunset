@@ -46,6 +46,6 @@ public class RoomMapper {
         entity.setName(input.getName().trim());
         entity.setDescription(input.getDescription().trim());
         entity.setCapacity(input.getCapacity());
-        entity.setBasePrice(MoneyText.exactToSatang("basePrice", input.getBasePrice()));
+        entity.setBasePrice(MoneyText.roomPrice("basePrice", input.getBasePrice()));
     }
 }

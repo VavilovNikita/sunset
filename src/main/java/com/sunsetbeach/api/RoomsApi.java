@@ -9,6 +9,7 @@ import com.sunsetbeach.model.DeleteRoomImageRequest;
 import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.Room;
+import com.sunsetbeach.model.RoomFirstImageInput;
 import com.sunsetbeach.model.RoomInput;
 import com.sunsetbeach.model.ValidationError;
 import org.springframework.http.HttpStatus;
@@ -244,6 +245,51 @@ public interface RoomsApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "[ { \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"activeUnitCount\" : 0, \"images\" : [ \"images\", \"images\" ], \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"capacity\" : 0, \"basePrice\" : \"basePrice\" }, { \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"activeUnitCount\" : 0, \"images\" : [ \"images\", \"images\" ], \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"capacity\" : 0, \"basePrice\" : \"basePrice\" } ]";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * PUT /rooms/{id}/images/first : Make one of the room&#39;s photos the first
+     * Requires &#x60;MANAGER&#x60; or above. The first path of &#x60;Room.images&#x60; is the picture guests see on the rooms page; the other photos keep their order behind it. 
+     *
+     * @param id  (required)
+     * @param roomFirstImageInput  (required)
+     * @return Room with the photos in the new order. (status code 200)
+     *         or No valid JWT. (status code 401)
+     *         or Room not found, or the photo is no longer on it. (status code 404)
+     */
+    @RequestMapping(
+        method = RequestMethod.PUT,
+        value = "/rooms/{id}/images/first",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<Room> makeFirstRoomImage(
+         @PathVariable("id") String id,
+         @Valid @RequestBody RoomFirstImageInput roomFirstImageInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"activeUnitCount\" : 0, \"images\" : [ \"images\", \"images\" ], \"name\" : \"name\", \"description\" : \"description\", \"id\" : \"id\", \"capacity\" : 0, \"basePrice\" : \"basePrice\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

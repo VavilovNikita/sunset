@@ -80,7 +80,7 @@ public class PricingService {
             throw new BadRequestException("Range too large (max " + DateRangeUtil.MAX_RANGE_DAYS + " days)");
         }
 
-        BigDecimal price = MoneyText.exactToSatang("price", input.getPrice());
+        BigDecimal price = MoneyText.roomPrice("price", input.getPrice());
         for (LocalDate date : dates) {
             RatePlanEntity plan = ratePlanRepository.findByRoomIdAndDate(room.getId(), date)
                     .orElseGet(() -> {

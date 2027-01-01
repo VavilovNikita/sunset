@@ -13,7 +13,18 @@ public final class MoneyText {
 
     public static final String TOO_MANY_DECIMALS = "At most 2 decimals";
 
+    /** The most a room night can cost: 90 nights of it still fit the booking's total (numeric(10,2)). */
+    private static final BigDecimal MAX_ROOM_PRICE = new BigDecimal("999999.99");
+
     private MoneyText() {}
+
+    /** A room's price per night: exact to the satang, and small enough to be stored (a longer one used to be a 500). */
+    public static BigDecimal roomPrice(String field, BigDecimal amount) {
+        if (amount != null && amount.compareTo(MAX_ROOM_PRICE) > 0) {
+            throw ValidationException.field(field, "A price per night must be less than ฿1,000,000");
+        }
+        return exactToSatang(field, amount);
+    }
 
     /** The amount as typed, scaled to two decimals. {@code field} is where a refusal is reported. */
     public static BigDecimal parse(String field, String text) {

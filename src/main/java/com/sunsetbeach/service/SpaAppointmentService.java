@@ -20,6 +20,7 @@ import com.sunsetbeach.mapper.TableMapper;
 import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
+import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.JobFunction;
 import com.sunsetbeach.model.MenuDepartment;
 import com.sunsetbeach.model.Order;
@@ -172,34 +173,30 @@ public class SpaAppointmentService {
         Map<String, MenuItemEntity> menuItemsById =
                 menuItemRepository.findAllById(menuItemIds).stream().collect(Collectors.toMap(MenuItemEntity::getId, mi -> mi));
 
-        // Only a COMPLETED appointment with a linked order can have anything to warn about - see
-        // computeMissingTreatmentNames. Every other appointment skips the order/order-item reads
-        // entirely, so a day with few completed-and-billed appointments stays cheap regardless of
-        // how many BOOKED ones it also holds.
-        List<String> completedIds = appointmentEntities.stream()
-                .filter(a -> a.getStatus() == SpaAppointmentStatus.COMPLETED)
-                .map(SpaAppointmentEntity::getId)
-                .toList();
+        // The orders are read for every appointment (paidOrderNumber: what cancelling it would leave charged), two
+        // queries for the day. Their lines only for COMPLETED ones - nothing else can lack a treatment, see
+        // computeMissingTreatmentNames.
         // An appointment can be billed by several orders (its own plus top-ups, V144): the warning
         // looks at all of them together.
-        Map<String, List<String>> extraOrderIdsByAppointmentId = spaAppointmentOrderRepository.findBySpaAppointmentIdIn(completedIds).stream()
+        Map<String, List<String>> extraOrderIdsByAppointmentId = spaAppointmentOrderRepository.findBySpaAppointmentIdIn(appointmentIds).stream()
                 .collect(Collectors.groupingBy(SpaAppointmentOrderEntity::getSpaAppointmentId,
                         Collectors.mapping(SpaAppointmentOrderEntity::getOrderId, Collectors.toList())));
         Map<String, List<String>> orderIdsByAppointmentId = new HashMap<>();
+        Set<String> linkedOrderIds = new HashSet<>();
         Set<String> billableOrderIds = new HashSet<>();
         for (SpaAppointmentEntity a : appointmentEntities) {
-            if (a.getStatus() != SpaAppointmentStatus.COMPLETED) {
-                continue;
-            }
             List<String> ids = new ArrayList<>();
             if (a.getOrderId() != null) {
                 ids.add(a.getOrderId());
             }
             ids.addAll(extraOrderIdsByAppointmentId.getOrDefault(a.getId(), List.of()));
             orderIdsByAppointmentId.put(a.getId(), ids);
-            billableOrderIds.addAll(ids);
+            linkedOrderIds.addAll(ids);
+            if (a.getStatus() == SpaAppointmentStatus.COMPLETED) {
+                billableOrderIds.addAll(ids);
+            }
         }
-        Map<String, OrderEntity> ordersById = orderRepository.findAllById(billableOrderIds).stream().collect(Collectors.toMap(OrderEntity::getId, o -> o));
+        Map<String, OrderEntity> ordersById = orderRepository.findAllById(linkedOrderIds).stream().collect(Collectors.toMap(OrderEntity::getId, o -> o));
         Map<String, List<OrderItemEntity>> orderItemsByOrderId =
                 orderItemRepository.findByOrderIdIn(billableOrderIds).stream().collect(Collectors.groupingBy(OrderItemEntity::getOrderId));
 
@@ -221,10 +218,11 @@ public class SpaAppointmentService {
         List<SpaAppointment> appointments = appointmentEntities.stream()
                 .map(e -> {
                     List<SpaAppointmentTreatmentEntity> treatmentRows = treatmentsByAppointmentId.getOrDefault(e.getId(), List.of());
-                    List<OrderEntity> billing = orderIdsByAppointmentId.getOrDefault(e.getId(), List.of()).stream()
+                    List<OrderEntity> orders = orderIdsByAppointmentId.getOrDefault(e.getId(), List.of()).stream()
                             .map(ordersById::get)
-                            .filter(o -> o != null && o.getStatus() != OrderStatus.CANCELLED)
+                            .filter(java.util.Objects::nonNull)
                             .toList();
+                    List<OrderEntity> billing = orders.stream().filter(o -> o.getStatus() != OrderStatus.CANCELLED).toList();
                     boolean orderBills = !billing.isEmpty();
                     List<OrderItemEntity> orderItems = billing.stream()
                             .flatMap(o -> orderItemsByOrderId.getOrDefault(o.getId(), List.of()).stream())
@@ -239,6 +237,7 @@ public class SpaAppointmentService {
                             orderBills,
                             orderItems);
                     dto.setRoomUnitLabel(roomUnitLabelsByBookingId.get(e.getBookingId()));
+                    dto.setPaidOrderNumber(paidOrderNumber(orders));
                     return dto;
                 })
                 .toList();
@@ -380,6 +379,12 @@ public class SpaAppointmentService {
         return toDto(saved);
     }
 
+    /**
+     * Completes, cancels or no-shows a booked appointment. Completed and no-show are facts about a start time, so they
+     * wait for it. One that will not take place (cancelled, no-show) takes its own treatments off every order that is
+     * not paid yet, as a cancelled booking does; a paid order is left as it is and {@code paidOrderNumber} on the
+     * answer says which one, because undoing money is a person's decision.
+     */
     @Transactional
     public SpaAppointment updateStatus(String id, SpaAppointmentStatusUpdateInput input, String actorUserId) {
         SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
@@ -390,8 +395,13 @@ public class SpaAppointmentService {
         if (entity.getStatus() != SpaAppointmentStatus.BOOKED) {
             throw new BadRequestException("This appointment is already " + inWords(entity.getStatus()));
         }
+        if (newStatus != SpaAppointmentStatus.CANCELLED) {
+            requireStarted(entity);
+        }
 
+        String takenOff = newStatus == SpaAppointmentStatus.COMPLETED ? "" : takeUnpaidTreatmentsOffOrders(entity, newStatus);
         entity.setStatus(newStatus);
+        entity.setStatusChangedAt(TimestampFormat.nowUtc(clock));
         if (newStatus == SpaAppointmentStatus.CANCELLED) {
             entity.setCancelledByUserId(actorUserId);
             entity.setCancelReason(input.getCancelReason());
@@ -402,9 +412,88 @@ public class SpaAppointmentService {
                 AuditAction.SPA_APPOINTMENT_STATUS_CHANGED,
                 AuditEntityType.SPA_APPOINTMENT,
                 saved.getId(),
-                "Spa appointment " + saved.getId() + " marked " + newStatus.getValue().toLowerCase());
+                "Spa appointment " + saved.getId() + " marked " + inWords(newStatus) + takenOff);
 
         return toDto(saved);
+    }
+
+    /**
+     * Undoes a completed or no-show mark on the hotel day it was made (MANAGER+, asked by the controller). The slot may
+     * have been given away after a no-show: the two exclusion constraints decide, as for any booking. Treatments a
+     * no-show took off an order do not return to it - they are billed again from the appointment.
+     */
+    @Transactional
+    public SpaAppointment returnToBooked(String id) {
+        SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        if (entity.getStatus() == SpaAppointmentStatus.BOOKED) {
+            throw new BadRequestException("This appointment is already booked");
+        }
+        if (entity.getStatus() == SpaAppointmentStatus.CANCELLED) {
+            throw new BadRequestException("A cancelled appointment can't be put back - book the treatment again.");
+        }
+        if (!markedToday(entity)) {
+            throw new ConflictException("An appointment can only be put back to booked on the day it was marked " + inWords(entity.getStatus()) + ".");
+        }
+        BookingEntity booking = bookingRepository.findById(entity.getBookingId()).orElseThrow(() -> new NotFoundException("Booking not found"));
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new ConflictException(booking.getGuestName() + "'s booking is cancelled, so the appointment can't be put back to booked.");
+        }
+
+        SpaAppointmentStatus before = entity.getStatus();
+        entity.setStatus(SpaAppointmentStatus.BOOKED);
+        entity.setStatusChangedAt(TimestampFormat.nowUtc(clock));
+        SpaAppointmentEntity saved;
+        try {
+            saved = spaAppointmentRepository.saveAndFlush(entity);
+        } catch (DataAccessException e) {
+            throw translateOverlap(e);
+        }
+
+        auditLogService.record(
+                AuditAction.SPA_APPOINTMENT_STATUS_CHANGED,
+                AuditEntityType.SPA_APPOINTMENT,
+                saved.getId(),
+                "Spa appointment " + saved.getId() + " put back to booked (was marked " + inWords(before) + ")");
+
+        return toDto(saved);
+    }
+
+    private void requireStarted(SpaAppointmentEntity entity) {
+        java.time.LocalDateTime start = java.time.LocalDateTime.of(entity.getDate(), entity.getStartTime());
+        if (java.time.LocalDateTime.now(clock).isBefore(start)) {
+            throw new BadRequestException("This appointment starts " + DateText.date(entity.getDate()) + " at " + entity.getStartTime().format(TIME_FORMAT)
+                    + " - it can be marked completed or a no-show from then on.");
+        }
+    }
+
+    /** Marked completed/no-show on today's hotel day. Before V196 the moment was not kept: then the appointment's own day stands for it. */
+    private boolean markedToday(SpaAppointmentEntity entity) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate marked = entity.getStatusChangedAt() == null
+                ? entity.getDate()
+                : entity.getStatusChangedAt().atOffset(java.time.ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).toLocalDate();
+        return marked.equals(today);
+    }
+
+    /** What came off which order, for the appointment's history entry ("" when nothing did). Orders are read only under their lock, so a payment that just landed is seen. */
+    private String takeUnpaidTreatmentsOffOrders(SpaAppointmentEntity entity, SpaAppointmentStatus newStatus) {
+        List<String> orderIds = linkedOrderIds(entity);
+        if (orderIds.isEmpty()) {
+            return "";
+        }
+        Map<String, Integer> treatments = new HashMap<>();
+        spaAppointmentTreatmentRepository.findBySpaAppointmentId(entity.getId()).forEach(t -> treatments.merge(t.getTreatmentMenuItemId(), 1, Integer::sum));
+        StringBuilder lines = new StringBuilder();
+        for (String orderId : orderIds) {
+            OrderService.SpaLineCleanup cleanup = orderService.removeUnpaidSpaLines(
+                    orderId, treatments, "the spa appointment was marked " + inWords(newStatus));
+            if (!cleanup.removedLines().isEmpty()) {
+                lines.append("; took ").append(String.join(", ", cleanup.removedLines())).append(" off order #")
+                        .append(orderRepository.findById(orderId).map(OrderEntity::getNumber).orElse(null))
+                        .append(cleanup.orderCancelled() ? " (order cancelled, nothing else was on it)" : "");
+            }
+        }
+        return lines.toString();
     }
 
     /**
@@ -623,6 +712,10 @@ public class SpaAppointmentService {
         }
     }
 
+    private static Long paidOrderNumber(List<OrderEntity> orders) {
+        return orders.stream().filter(o -> o.getStatus() == OrderStatus.PAID).map(OrderEntity::getNumber).findFirst().orElse(null);
+    }
+
     private boolean isOrderPaid(SpaAppointmentEntity appointment) {
         return linkedOrders(appointment).stream().anyMatch(o -> o.getStatus() == OrderStatus.PAID);
     }
@@ -632,6 +725,15 @@ public class SpaAppointmentService {
      * orders (V144) oldest first.
      */
     private List<OrderEntity> linkedOrders(SpaAppointmentEntity appointment) {
+        List<String> ids = linkedOrderIds(appointment);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<String, OrderEntity> byId = orderRepository.findAllById(ids).stream().collect(Collectors.toMap(OrderEntity::getId, o -> o));
+        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private List<String> linkedOrderIds(SpaAppointmentEntity appointment) {
         List<String> ids = new ArrayList<>();
         if (appointment.getOrderId() != null) {
             ids.add(appointment.getOrderId());
@@ -639,11 +741,7 @@ public class SpaAppointmentService {
         spaAppointmentOrderRepository.findBySpaAppointmentId(appointment.getId()).stream()
                 .sorted(Comparator.comparing(SpaAppointmentOrderEntity::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
                 .forEach(link -> ids.add(link.getOrderId()));
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-        Map<String, OrderEntity> byId = orderRepository.findAllById(ids).stream().collect(Collectors.toMap(OrderEntity::getId, o -> o));
-        return ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+        return ids;
     }
 
     /**
@@ -813,14 +911,16 @@ public class SpaAppointmentService {
 
         boolean orderBills = false;
         List<OrderItemEntity> orderItems = List.of();
+        List<OrderEntity> orders = linkedOrders(e);
         if (e.getStatus() == SpaAppointmentStatus.COMPLETED) {
-            List<OrderEntity> billing = linkedOrders(e).stream().filter(o -> o.getStatus() != OrderStatus.CANCELLED).toList();
+            List<OrderEntity> billing = orders.stream().filter(o -> o.getStatus() != OrderStatus.CANCELLED).toList();
             orderBills = !billing.isEmpty();
             orderItems = billing.isEmpty() ? List.of() : orderItemRepository.findByOrderIdIn(billing.stream().map(OrderEntity::getId).toList());
         }
 
         SpaAppointment dto = buildDto(e, booking, table, therapist, treatmentRows, menuItemsById, orderBills, orderItems);
         dto.setRoomUnitLabel(roomUnitLabelsOn(e.getDate(), List.of(booking)).get(e.getBookingId()));
+        dto.setPaidOrderNumber(paidOrderNumber(orders));
         return dto;
     }
 
@@ -893,6 +993,7 @@ public class SpaAppointmentService {
                 TimestampFormat.toUtc(e.getCreatedAt()),
                 TimestampFormat.toUtc(e.getUpdatedAt()));
         dto.setTherapistEmail(therapist.getEmail());
+        dto.setMayReturnToBooked((e.getStatus() == SpaAppointmentStatus.COMPLETED || e.getStatus() == SpaAppointmentStatus.NO_SHOW) && markedToday(e));
         return dto;
     }
 

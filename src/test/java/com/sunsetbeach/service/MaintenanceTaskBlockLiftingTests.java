@@ -90,7 +90,18 @@ class MaintenanceTaskBlockLiftingTests extends AbstractIntegrationTest {
 
     private MaintenanceTask createTaskWithBlock(LocalDate fromDate, LocalDate toDate) {
         MaintenanceTask task = maintenanceTaskService.create(unit.getId(), "AC is broken", List.of(), reporterId);
-        return maintenanceTaskService.addBlock(task.getId(), new RoomUnitBlockInput(fromDate.toString(), toDate.toString(), "AC repair"), reporterId).getTask();
+        LocalDate today = LocalDate.now(clock);
+        // A block that has already ended can't be created; it is one that was still running when it was made.
+        boolean ended = toDate.isBefore(today);
+        MaintenanceTask blocked = maintenanceTaskService
+                .addBlock(task.getId(), new RoomUnitBlockInput((ended ? today : fromDate).toString(), (ended ? today : toDate).toString(), "AC repair"), reporterId).getTask();
+        if (ended) {
+            com.sunsetbeach.entity.RoomUnitBlockEntity block = roomUnitBlockRepository.findById(blocked.getBlockId().get()).orElseThrow();
+            block.setFromDate(fromDate);
+            block.setToDate(toDate);
+            roomUnitBlockRepository.saveAndFlush(block);
+        }
+        return blocked;
     }
 
     private boolean isBlockedToday(LocalDate today) {

@@ -59,6 +59,10 @@ public class SpaAppointment {
 
   private JsonNullable<String> orderId = JsonNullable.<String>undefined();
 
+  private Long paidOrderNumber;
+
+  private Boolean mayReturnToBooked;
+
   @Valid
   private List<String> missingTreatmentNames = new ArrayList<>();
 
@@ -396,6 +400,44 @@ public class SpaAppointment {
     this.orderId = orderId;
   }
 
+  public SpaAppointment paidOrderNumber(Long paidOrderNumber) {
+    this.paidOrderNumber = paidOrderNumber;
+    return this;
+  }
+
+  /**
+   * `Order.number` of an order billing this appointment that is already `PAID`; absent when none is. On a cancelled or no-show appointment it means the guest is still charged. 
+   * @return paidOrderNumber
+   */
+  
+  @JsonProperty("paidOrderNumber")
+  public Long getPaidOrderNumber() {
+    return paidOrderNumber;
+  }
+
+  public void setPaidOrderNumber(Long paidOrderNumber) {
+    this.paidOrderNumber = paidOrderNumber;
+  }
+
+  public SpaAppointment mayReturnToBooked(Boolean mayReturnToBooked) {
+    this.mayReturnToBooked = mayReturnToBooked;
+    return this;
+  }
+
+  /**
+   * A `COMPLETED`/`NO_SHOW` mark made today (hotel day), which a manager may undo. The slot itself is checked only when it is done. 
+   * @return mayReturnToBooked
+   */
+  
+  @JsonProperty("mayReturnToBooked")
+  public Boolean getMayReturnToBooked() {
+    return mayReturnToBooked;
+  }
+
+  public void setMayReturnToBooked(Boolean mayReturnToBooked) {
+    this.mayReturnToBooked = mayReturnToBooked;
+  }
+
   public SpaAppointment missingTreatmentNames(List<String> missingTreatmentNames) {
     this.missingTreatmentNames = missingTreatmentNames;
     return this;
@@ -542,6 +584,8 @@ public class SpaAppointment {
         Objects.equals(this.durationMinutes, spaAppointment.durationMinutes) &&
         Objects.equals(this.status, spaAppointment.status) &&
         Objects.equals(this.orderId, spaAppointment.orderId) &&
+        Objects.equals(this.paidOrderNumber, spaAppointment.paidOrderNumber) &&
+        Objects.equals(this.mayReturnToBooked, spaAppointment.mayReturnToBooked) &&
         Objects.equals(this.missingTreatmentNames, spaAppointment.missingTreatmentNames) &&
         Objects.equals(this.createdByUserId, spaAppointment.createdByUserId) &&
         Objects.equals(this.cancelledByUserId, spaAppointment.cancelledByUserId) &&
@@ -552,7 +596,7 @@ public class SpaAppointment {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, bookingId, guestName, tableId, tableLabel, therapistUserId, therapistName, therapistEmail, roomUnitLabel, treatments, date, startTime, durationMinutes, status, orderId, missingTreatmentNames, createdByUserId, cancelledByUserId, cancelReason, createdAt, updatedAt);
+    return Objects.hash(id, bookingId, guestName, tableId, tableLabel, therapistUserId, therapistName, therapistEmail, roomUnitLabel, treatments, date, startTime, durationMinutes, status, orderId, paidOrderNumber, mayReturnToBooked, missingTreatmentNames, createdByUserId, cancelledByUserId, cancelReason, createdAt, updatedAt);
   }
 
   @Override
@@ -574,6 +618,8 @@ public class SpaAppointment {
     sb.append("    durationMinutes: ").append(toIndentedString(durationMinutes)).append("\n");
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
     sb.append("    orderId: ").append(toIndentedString(orderId)).append("\n");
+    sb.append("    paidOrderNumber: ").append(toIndentedString(paidOrderNumber)).append("\n");
+    sb.append("    mayReturnToBooked: ").append(toIndentedString(mayReturnToBooked)).append("\n");
     sb.append("    missingTreatmentNames: ").append(toIndentedString(missingTreatmentNames)).append("\n");
     sb.append("    createdByUserId: ").append(toIndentedString(createdByUserId)).append("\n");
     sb.append("    cancelledByUserId: ").append(toIndentedString(cancelledByUserId)).append("\n");

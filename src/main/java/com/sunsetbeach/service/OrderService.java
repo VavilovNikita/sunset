@@ -834,6 +834,17 @@ public class OrderService {
      */
     @Transactional
     public SpaLineCleanup removeUnpaidSpaLines(String orderId) {
+        return removeUnpaidSpaLines(orderId, null, "the booking was cancelled");
+    }
+
+    /**
+     * The same clean-up limited to {@code quantities} (menu item id to how many; what comes off is taken out of the
+     * map, so one map serves several orders in turn) - one cancelled appointment takes off its own treatments and
+     * leaves whatever else of the spa's is on the order. {@code null} takes every spa line. {@code because} ends the
+     * history entry of an order left with nothing on it.
+     */
+    @Transactional
+    public SpaLineCleanup removeUnpaidSpaLines(String orderId, Map<String, Integer> quantities, String because) {
         OrderEntity order = orderRepository.findByIdForUpdate(orderId).orElse(null);
         if (order == null || order.getStatus() == OrderStatus.CANCELLED) {
             return SpaLineCleanup.untouched(false);
@@ -841,23 +852,30 @@ public class OrderService {
         if (order.getStatus() == OrderStatus.PAID) {
             return SpaLineCleanup.untouched(true);
         }
-        List<MenuItemEntity> menu = new ArrayList<>();
-        List<OrderItemEntity> spaLines = new ArrayList<>();
+        List<String> removed = new ArrayList<>();
         for (OrderItemEntity item : orderItemRepository.findByOrderId(orderId)) {
             MenuItemEntity menuItem = menuItemRepository.findById(item.getMenuItemId()).orElse(null);
-            if (menuItem != null && menuItem.getDepartment() == MenuDepartment.SPA) {
-                spaLines.add(item);
-                menu.add(menuItem);
+            if (menuItem == null || menuItem.getDepartment() != MenuDepartment.SPA) {
+                continue;
+            }
+            int take = quantities == null ? item.getQuantity() : Math.min(item.getQuantity(), quantities.getOrDefault(item.getMenuItemId(), 0));
+            if (take <= 0) {
+                continue;
+            }
+            if (quantities != null) {
+                quantities.merge(item.getMenuItemId(), -take, Integer::sum);
+            }
+            removed.add(take + "x " + menuItem.getName());
+            if (take == item.getQuantity()) {
+                orderItemRepository.delete(item);
+            } else {
+                item.setQuantity(item.getQuantity() - take);
+                orderItemRepository.save(item);
             }
         }
-        if (spaLines.isEmpty()) {
+        if (removed.isEmpty()) {
             return SpaLineCleanup.untouched(false);
         }
-        List<String> removed = new ArrayList<>();
-        for (int i = 0; i < spaLines.size(); i++) {
-            removed.add(spaLines.get(i).getQuantity() + "x " + menu.get(i).getName());
-        }
-        orderItemRepository.deleteAll(spaLines);
         orderItemRepository.flush();
 
         List<OrderItemEntity> remaining = orderItemRepository.findByOrderId(orderId);
@@ -872,7 +890,7 @@ public class OrderService {
                     AuditAction.ORDER_CANCELLED,
                     AuditEntityType.ORDER,
                     saved.getId(),
-                    "Order #" + saved.getNumber() + " cancelled - its spa lines (" + String.join(", ", removed) + ") were taken off because the booking was cancelled");
+                    "Order #" + saved.getNumber() + " cancelled - its spa lines (" + String.join(", ", removed) + ") were taken off because " + because);
         }
         return new SpaLineCleanup(false, removed, cancelled);
     }
