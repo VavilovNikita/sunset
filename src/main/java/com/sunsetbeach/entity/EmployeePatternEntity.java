@@ -20,8 +20,6 @@ public class EmployeePatternEntity {
 
     private String defaultShiftCodeId;
 
-    private int workDaysPerWeek;
-
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private Weekday weeklyDayOff;
@@ -45,14 +43,6 @@ public class EmployeePatternEntity {
 
     public void setDefaultShiftCodeId(String defaultShiftCodeId) {
         this.defaultShiftCodeId = defaultShiftCodeId;
-    }
-
-    public int getWorkDaysPerWeek() {
-        return workDaysPerWeek;
-    }
-
-    public void setWorkDaysPerWeek(int workDaysPerWeek) {
-        this.workDaysPerWeek = workDaysPerWeek;
     }
 
     public Weekday getWeeklyDayOff() {

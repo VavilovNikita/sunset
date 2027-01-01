@@ -57,6 +57,9 @@ class GuestAccountAuthControllerTests {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private com.sunsetbeach.service.BookingFolioCalculator folioCalculator;
+
+    @MockitoBean
     private GuestAccountService guestAccountService;
 
     @MockitoBean

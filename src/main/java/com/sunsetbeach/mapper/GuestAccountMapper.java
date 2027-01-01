@@ -11,6 +11,7 @@ import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
+import com.sunsetbeach.service.BookingFolioCalculator;
 import com.sunsetbeach.service.OverstayRule;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -24,13 +25,19 @@ public class GuestAccountMapper {
     private final RoomRepository roomRepository;
     private final RoomUnitRepository roomUnitRepository;
     private final BookingSegmentRepository segmentRepository;
+    private final BookingFolioCalculator folioCalculator;
     private final Clock clock;
 
     public GuestAccountMapper(
-            RoomRepository roomRepository, RoomUnitRepository roomUnitRepository, BookingSegmentRepository segmentRepository, Clock clock) {
+            RoomRepository roomRepository,
+            RoomUnitRepository roomUnitRepository,
+            BookingSegmentRepository segmentRepository,
+            BookingFolioCalculator folioCalculator,
+            Clock clock) {
         this.roomRepository = roomRepository;
         this.roomUnitRepository = roomUnitRepository;
         this.segmentRepository = segmentRepository;
+        this.folioCalculator = folioCalculator;
         this.clock = clock;
     }
 
@@ -82,6 +89,9 @@ public class GuestAccountMapper {
                 entity.getAdults(),
                 entity.getChildren(),
                 entity.getCreatedAt().atOffset(ZoneOffset.UTC));
+        if (entity.getOccupancyStatus() == OccupancyStatus.CHECKED_IN) {
+            dto.balanceDue(folioCalculator.balanceDue(entity).toPlainString());
+        }
         return dto;
     }
 }

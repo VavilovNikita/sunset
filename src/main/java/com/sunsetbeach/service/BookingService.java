@@ -1707,15 +1707,6 @@ public class BookingService {
         return guestId != null ? guestRepository.findById(guestId).orElse(null) : null;
     }
 
-    /**
-     * Everything this booking has been charged - room, early-departure fee, POS room charges.
-     * See {@link #computeFolioBreakdown} for the one place the folio is computed.
-     */
-    @Transactional(readOnly = true)
-    public BigDecimal computeFolio(String bookingId) {
-        return computeFolioBreakdown(bookingId).folioTotal();
-    }
-
     /** {@link #computeFolioBreakdown}, rendered for {@code GET /bookings/{id}/folio}. */
     @Transactional
     public BookingFolio getFolio(String bookingId) {
@@ -2039,7 +2030,7 @@ public class BookingService {
 
     /**
      * One entry per ROOM_CHARGE Payment against this booking - the same underlying data
-     * {@link #computeFolio} sums, just itemized instead of totaled. Powers the admin "Room
+     * {@link #getFolio} sums, just itemized instead of totaled. Powers the admin "Room
      * charges" view without a per-row GET /orders/{id} round trip.
      */
     @Transactional(readOnly = true)
@@ -2071,7 +2062,7 @@ public class BookingService {
                 .toList();
     }
 
-    /** Shared by {@link #computeFolio} and {@link #listPosOrders} - the one query both read from. */
+    /** Shared by {@link #computeFolioBreakdown} and {@link #listPosOrders} - the one query both read from. */
     private List<PaymentEntity> roomChargePayments(String bookingId) {
         return paymentRepository.findByBookingIdAndMethod(bookingId, PaymentMethod.ROOM_CHARGE);
     }

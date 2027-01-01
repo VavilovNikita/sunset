@@ -828,7 +828,7 @@ public class ReportService {
      * <p>{@code Booking.totalPrice} is room price only - {@code BookingWriter#syncBookingFromSegments}
      * sets it to the sum of the segments' totals, and nothing else ever adds to it. POS spend
      * charged to the room lives in {@code ROOM_CHARGE} {@link PaymentEntity} rows keyed by
-     * {@code bookingId} (see {@link BookingService#computeFolio}), so it is reported beside the
+     * {@code bookingId} (see {@link BookingService#getFolio}), so it is reported beside the
      * room figure as {@code roomChargesTotal}, never folded into the ranking.
      */
     @Transactional(readOnly = true)

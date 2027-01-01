@@ -4348,7 +4348,7 @@ paths:
       description: >
         Requires role `WAITER` or above. One entry per `Order` that has a `Payment`
         with `method=ROOM_CHARGE` and `bookingId` equal to this booking (built from the same
-        underlying query `BookingService.computeFolio` sums over - see that method's Javadoc).
+        underlying query `BookingService.getFolio` sums over - see that method's Javadoc).
         Each entry carries a short item breakdown so the admin "Room charges" view can render
         without a follow-up `GET /orders/{id}` per row.
       responses:
@@ -19348,8 +19348,8 @@ components:
           nullable: true
           description: >
             What department this person belongs to - a fact about the person, independent of
-            whether they have a full `EmployeePattern` (which also needs `workDaysPerWeek`/
-            `weeklyDayOff`, neither of which one month of attendance reliably establishes). Absent
+            whether they have a full `EmployeePattern` (which also needs `weeklyDayOff`, which one month of
+            attendance does not reliably establish). Absent
             until set, either at creation (see `UserCreateInput`) or later via
             `PATCH /users/{id}/staff-area`. `GET /roster` groups by this field, so an account
             without one sits in "no area set" and can never be counted toward a coverage minimum.
@@ -19564,6 +19564,12 @@ components:
         children:
           type: integer
           description: Children in the party, as on the booking.
+        balanceDue:
+          type: string
+          description: >
+            What is still to be paid, everything charged to the room included - the folio's own figure. Only while
+            the guest is in the house (`CHECKED_IN`): absent otherwise, before arrival nothing has been charged yet
+            beyond the price already shown.
         createdAt:
           type: string
           format: date-time
@@ -21978,7 +21984,7 @@ components:
         (see that field's own description) - the area is a fact about the person, stored once,
         not duplicated onto every pattern; `PUT /employee-patterns/{employeeUserId}` writes it to
         the `User` row, not to a column of its own here.
-      required: [employeeUserId, employeeName, staffArea, workDaysPerWeek, weeklyDayOff, updatedByEmail, updatedAt]
+      required: [employeeUserId, employeeName, staffArea, weeklyDayOff, updatedByEmail, updatedAt]
       properties:
         employeeUserId:
           type: string
@@ -21991,10 +21997,6 @@ components:
         defaultShiftCodeId:
           type: string
           nullable: true
-        workDaysPerWeek:
-          type: integer
-          minimum: 0
-          maximum: 7
         weeklyDayOff:
           $ref: "#/components/schemas/Weekday"
         updatedByEmail:
@@ -22006,17 +22008,13 @@ components:
     EmployeePatternInput:
       type: object
       description: Body of `PUT /employee-patterns/{employeeUserId}`. Full replacement.
-      required: [staffArea, workDaysPerWeek, weeklyDayOff]
+      required: [staffArea, weeklyDayOff]
       properties:
         staffArea:
           $ref: "#/components/schemas/StaffArea"
         defaultShiftCodeId:
           type: string
           nullable: true
-        workDaysPerWeek:
-          type: integer
-          minimum: 0
-          maximum: 7
         weeklyDayOff:
           $ref: "#/components/schemas/Weekday"
 

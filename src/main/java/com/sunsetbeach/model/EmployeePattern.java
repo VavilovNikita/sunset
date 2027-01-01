@@ -38,8 +38,6 @@ public class EmployeePattern {
 
   private JsonNullable<String> defaultShiftCodeId = JsonNullable.<String>undefined();
 
-  private Integer workDaysPerWeek;
-
   private Weekday weeklyDayOff;
 
   private String updatedByEmail;
@@ -54,11 +52,10 @@ public class EmployeePattern {
   /**
    * Constructor with only required parameters
    */
-  public EmployeePattern(String employeeUserId, String employeeName, StaffArea staffArea, Integer workDaysPerWeek, Weekday weeklyDayOff, String updatedByEmail, OffsetDateTime updatedAt) {
+  public EmployeePattern(String employeeUserId, String employeeName, StaffArea staffArea, Weekday weeklyDayOff, String updatedByEmail, OffsetDateTime updatedAt) {
     this.employeeUserId = employeeUserId;
     this.employeeName = employeeName;
     this.staffArea = staffArea;
-    this.workDaysPerWeek = workDaysPerWeek;
     this.weeklyDayOff = weeklyDayOff;
     this.updatedByEmail = updatedByEmail;
     this.updatedAt = updatedAt;
@@ -159,27 +156,6 @@ public class EmployeePattern {
     this.defaultShiftCodeId = defaultShiftCodeId;
   }
 
-  public EmployeePattern workDaysPerWeek(Integer workDaysPerWeek) {
-    this.workDaysPerWeek = workDaysPerWeek;
-    return this;
-  }
-
-  /**
-   * Get workDaysPerWeek
-   * minimum: 0
-   * maximum: 7
-   * @return workDaysPerWeek
-   */
-  @NotNull @Min(0) @Max(7) 
-  @JsonProperty("workDaysPerWeek")
-  public Integer getWorkDaysPerWeek() {
-    return workDaysPerWeek;
-  }
-
-  public void setWorkDaysPerWeek(Integer workDaysPerWeek) {
-    this.workDaysPerWeek = workDaysPerWeek;
-  }
-
   public EmployeePattern weeklyDayOff(Weekday weeklyDayOff) {
     this.weeklyDayOff = weeklyDayOff;
     return this;
@@ -251,7 +227,6 @@ public class EmployeePattern {
         Objects.equals(this.employeeEmail, employeePattern.employeeEmail) &&
         Objects.equals(this.staffArea, employeePattern.staffArea) &&
         equalsNullable(this.defaultShiftCodeId, employeePattern.defaultShiftCodeId) &&
-        Objects.equals(this.workDaysPerWeek, employeePattern.workDaysPerWeek) &&
         Objects.equals(this.weeklyDayOff, employeePattern.weeklyDayOff) &&
         Objects.equals(this.updatedByEmail, employeePattern.updatedByEmail) &&
         Objects.equals(this.updatedAt, employeePattern.updatedAt);
@@ -263,7 +238,7 @@ public class EmployeePattern {
 
   @Override
   public int hashCode() {
-    return Objects.hash(employeeUserId, employeeName, employeeEmail, staffArea, hashCodeNullable(defaultShiftCodeId), workDaysPerWeek, weeklyDayOff, updatedByEmail, updatedAt);
+    return Objects.hash(employeeUserId, employeeName, employeeEmail, staffArea, hashCodeNullable(defaultShiftCodeId), weeklyDayOff, updatedByEmail, updatedAt);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -282,7 +257,6 @@ public class EmployeePattern {
     sb.append("    employeeEmail: ").append(toIndentedString(employeeEmail)).append("\n");
     sb.append("    staffArea: ").append(toIndentedString(staffArea)).append("\n");
     sb.append("    defaultShiftCodeId: ").append(toIndentedString(defaultShiftCodeId)).append("\n");
-    sb.append("    workDaysPerWeek: ").append(toIndentedString(workDaysPerWeek)).append("\n");
     sb.append("    weeklyDayOff: ").append(toIndentedString(weeklyDayOff)).append("\n");
     sb.append("    updatedByEmail: ").append(toIndentedString(updatedByEmail)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");

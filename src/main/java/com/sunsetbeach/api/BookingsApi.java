@@ -748,7 +748,7 @@ public interface BookingsApi {
 
     /**
      * GET /bookings/{id}/pos-orders : List POS orders charged to a booking&#39;s room folio
-     * Requires role &#x60;WAITER&#x60; or above. One entry per &#x60;Order&#x60; that has a &#x60;Payment&#x60; with &#x60;method&#x3D;ROOM_CHARGE&#x60; and &#x60;bookingId&#x60; equal to this booking (built from the same underlying query &#x60;BookingService.computeFolio&#x60; sums over - see that method&#39;s Javadoc). Each entry carries a short item breakdown so the admin \&quot;Room charges\&quot; view can render without a follow-up &#x60;GET /orders/{id}&#x60; per row. 
+     * Requires role &#x60;WAITER&#x60; or above. One entry per &#x60;Order&#x60; that has a &#x60;Payment&#x60; with &#x60;method&#x3D;ROOM_CHARGE&#x60; and &#x60;bookingId&#x60; equal to this booking (built from the same underlying query &#x60;BookingService.getFolio&#x60; sums over - see that method&#39;s Javadoc). Each entry carries a short item breakdown so the admin \&quot;Room charges\&quot; view can render without a follow-up &#x60;GET /orders/{id}&#x60; per row. 
      *
      * @param id  (required)
      * @return Room-charge orders for this booking, oldest first. Empty array if none. (status code 200)

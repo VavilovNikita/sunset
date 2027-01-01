@@ -287,7 +287,7 @@ class RosterServiceTests extends AbstractIntegrationTest {
         UserEntity employee = createUser(Role.WAITER);
         ShiftCode code = createCode(StaffArea.RESTAURANT, "09:00", "17:00");
         ShiftCode overrideCode = createCode(StaffArea.RESTAURANT, "12:00", "21:00");
-        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.MONDAY).defaultShiftCodeId(code.getId()), mgr.getId());
+        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.MONDAY).defaultShiftCodeId(code.getId()), mgr.getId());
         // Hand-edited before generation - must survive untouched.
         rosterService.createEntry(new RosterEntryCreateInput(employee.getId(), "2027-04-06", overrideCode.getId()), mgr.getId()); // a Tuesday
 
@@ -490,7 +490,7 @@ class RosterServiceTests extends AbstractIntegrationTest {
                         .staffArea(StaffArea.RESTAURANT),
                 mgr.getId());
         createdShiftCodeIds.add(sick.getId());
-        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.MONDAY).defaultShiftCodeId(sick.getId()), mgr.getId());
+        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.MONDAY).defaultShiftCodeId(sick.getId()), mgr.getId());
         // The pattern is older than the rule: the code is marked as needing a certificate only now.
         shiftCodeService.updateRequiresCertificate(sick.getId(), true);
 
@@ -509,8 +509,8 @@ class RosterServiceTests extends AbstractIntegrationTest {
         UserEntity active = createUserInArea(StaffArea.RESTAURANT);
         UserEntity gone = createUserInArea(StaffArea.RESTAURANT);
         ShiftCode code = createCode(StaffArea.RESTAURANT, "09:00", "17:00");
-        employeePatternService.set(active.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 5, Weekday.SUNDAY).defaultShiftCodeId(code.getId()), mgr.getId());
-        employeePatternService.set(gone.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 5, Weekday.SUNDAY).defaultShiftCodeId(code.getId()), mgr.getId());
+        employeePatternService.set(active.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY).defaultShiftCodeId(code.getId()), mgr.getId());
+        employeePatternService.set(gone.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY).defaultShiftCodeId(code.getId()), mgr.getId());
         deactivate(gone);
 
         rosterService.generateMonth(2027, 4, mgr.getId());

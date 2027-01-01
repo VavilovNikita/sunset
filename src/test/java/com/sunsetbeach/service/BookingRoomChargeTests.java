@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * DB-backed (real dev Postgres, rolled back after each test via @Transactional): covers the
  * two POS follow-up items - the GET /bookings date-range overlap fix, and the new
- * GET /bookings/{id}/pos-orders endpoint built on top of BookingService.computeFolio.
+ * GET /bookings/{id}/pos-orders endpoint built on top of BookingService.getFolio.
  */
 @SpringBootTest
 @Transactional
@@ -241,8 +241,8 @@ class BookingRoomChargeTests extends AbstractIntegrationTest {
         assertThat(posOrder.getItems().get(0).getName()).isEqualTo("Pad Thai");
         assertThat(posOrder.getItems().get(0).getQuantity()).isEqualTo(2);
 
-        // Same underlying query as computeFolio - the two must agree.
-        BigDecimal folio = bookingService.computeFolio(booking.getId());
+        // Same underlying query as the folio - the two must agree.
+        BigDecimal folio = new BigDecimal(bookingService.getFolio(booking.getId()).getFolioTotal());
         assertThat(folio).isEqualByComparingTo(booking.getTotalPrice().add(payment.getAmount()));
     }
 
@@ -272,9 +272,6 @@ class BookingRoomChargeTests extends AbstractIntegrationTest {
         assertThat(folio.getRoomChargesTotal()).isEqualTo("750.00");
         assertThat(folio.getFolioTotal()).isEqualTo("1750.00");
         assertThat(folio.getRoomChargeCount()).isEqualTo(2);
-
-        // Must agree with computeFolio - same computeFolioBreakdown() underneath.
-        assertThat(bookingService.computeFolio(booking.getId())).isEqualByComparingTo(folio.getFolioTotal());
     }
 
     @Test

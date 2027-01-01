@@ -62,6 +62,9 @@ class GuestAccountControllerTests {
     private GuestJwtService guestJwtService;
 
     @MockitoBean
+    private com.sunsetbeach.service.BookingFolioCalculator folioCalculator;
+
+    @MockitoBean
     private GuestAccountRepository guestAccountRepository;
 
     @MockitoBean
