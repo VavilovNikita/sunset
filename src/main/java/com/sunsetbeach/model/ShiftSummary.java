@@ -55,6 +55,10 @@ public class ShiftSummary {
 
   private String closedByName;
 
+  private String expectedCash;
+
+  private String discrepancy;
+
   public ShiftSummary() {
     super();
   }
@@ -341,6 +345,44 @@ public class ShiftSummary {
     this.closedByName = closedByName;
   }
 
+  public ShiftSummary expectedCash(String expectedCash) {
+    this.expectedCash = expectedCash;
+    return this;
+  }
+
+  /**
+   * What the drawer should hold, as in `ShiftListItem.expectedCash`: the float, the shift's cash payments and the cash taken for bookings. Decimal(10,2) rendered as a string. 
+   * @return expectedCash
+   */
+  
+  @JsonProperty("expectedCash")
+  public String getExpectedCash() {
+    return expectedCash;
+  }
+
+  public void setExpectedCash(String expectedCash) {
+    this.expectedCash = expectedCash;
+  }
+
+  public ShiftSummary discrepancy(String discrepancy) {
+    this.discrepancy = discrepancy;
+    return this;
+  }
+
+  /**
+   * Counted minus expected cash; absent while nothing was counted. Decimal(10,2) rendered as a string.
+   * @return discrepancy
+   */
+  
+  @JsonProperty("discrepancy")
+  public String getDiscrepancy() {
+    return discrepancy;
+  }
+
+  public void setDiscrepancy(String discrepancy) {
+    this.discrepancy = discrepancy;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -363,12 +405,14 @@ public class ShiftSummary {
         Objects.equals(this.openedByEmail, shiftSummary.openedByEmail) &&
         Objects.equals(this.closedByEmail, shiftSummary.closedByEmail) &&
         Objects.equals(this.openedByName, shiftSummary.openedByName) &&
-        Objects.equals(this.closedByName, shiftSummary.closedByName);
+        Objects.equals(this.closedByName, shiftSummary.closedByName) &&
+        Objects.equals(this.expectedCash, shiftSummary.expectedCash) &&
+        Objects.equals(this.discrepancy, shiftSummary.discrepancy);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, openedByUserId, openedAt, closedByUserId, closedAt, openingCashFloat, closingCashCounted, status, notes, totals, openedByEmail, closedByEmail, openedByName, closedByName);
+    return Objects.hash(id, openedByUserId, openedAt, closedByUserId, closedAt, openingCashFloat, closingCashCounted, status, notes, totals, openedByEmail, closedByEmail, openedByName, closedByName, expectedCash, discrepancy);
   }
 
   @Override
@@ -389,6 +433,8 @@ public class ShiftSummary {
     sb.append("    closedByEmail: ").append(toIndentedString(closedByEmail)).append("\n");
     sb.append("    openedByName: ").append(toIndentedString(openedByName)).append("\n");
     sb.append("    closedByName: ").append(toIndentedString(closedByName)).append("\n");
+    sb.append("    expectedCash: ").append(toIndentedString(expectedCash)).append("\n");
+    sb.append("    discrepancy: ").append(toIndentedString(discrepancy)).append("\n");
     sb.append("}");
     return sb.toString();
   }

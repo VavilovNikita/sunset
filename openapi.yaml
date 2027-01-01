@@ -20706,6 +20706,14 @@ components:
         closedByName:
           type: string
           description: The closer's name (their email when the account has no name). Absent while the shift is open.
+        expectedCash:
+          type: string
+          description: >
+            What the drawer should hold, as in `ShiftListItem.expectedCash`: the float, the shift's cash payments and the
+            cash taken for bookings. Decimal(10,2) rendered as a string.
+        discrepancy:
+          type: string
+          description: Counted minus expected cash; absent while nothing was counted. Decimal(10,2) rendered as a string.
 
     ShiftListItem:
       type: object

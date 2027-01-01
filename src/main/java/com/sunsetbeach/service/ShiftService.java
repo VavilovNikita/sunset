@@ -347,7 +347,13 @@ public class ShiftService {
         if (callerRole == Role.CASHIER && !shift.getOpenedByUserId().equals(callerId)) {
             throw new NotFoundException("Shift not found");
         }
-        ShiftSummary summary = shiftMapper.toSummaryDto(shift, computeTotals(id));
+        ShiftTotals totals = computeTotals(id);
+        ShiftSummary summary = shiftMapper.toSummaryDto(shift, totals);
+        BigDecimal expectedCash = expectedCash(shift, totals);
+        summary.setExpectedCash(PriceFormat.asDecimalString(expectedCash));
+        if (shift.getClosingCashCounted() != null) {
+            summary.setDiscrepancy(PriceFormat.asDecimalString(shift.getClosingCashCounted().subtract(expectedCash)));
+        }
         // Who opened/closed the drawer, same lookup as list() - a CASHIER can't call GET /users
         // to resolve the ids themselves.
         userRepository.findById(shift.getOpenedByUserId()).ifPresent(u -> {
@@ -494,6 +500,12 @@ public class ShiftService {
         return openingFloat.add(posCash).add(folio.cash());
     }
 
+    /** The same from {@link #computeTotals}, which has both parts already. */
+    private static BigDecimal expectedCash(ShiftEntity shift, ShiftTotals totals) {
+        return expectedCash(
+                shift, new BigDecimal(totals.getCash()), new FolioTotals(new BigDecimal(totals.getFolioCash()), BigDecimal.ZERO, BigDecimal.ZERO));
+    }
+
     /**
      * {@code GET /shifts} - the till-reconciliation overview {@link #exportCsv} lacks across more
      * than one shift at a time. Same reconciliation arithmetic as {@link #describeShiftClose}/
@@ -522,7 +534,7 @@ public class ShiftService {
         return shifts.stream()
                 .map(shift -> {
                     ShiftTotals totals = computeTotals(shift.getId());
-                    BigDecimal expectedCash = expectedCash(shift, new BigDecimal(totals.getCash()), folioTotals(shift.getId()));
+                    BigDecimal expectedCash = expectedCash(shift, totals);
                     BigDecimal discrepancy =
                             shift.getClosingCashCounted() != null ? shift.getClosingCashCounted().subtract(expectedCash) : null;
                     ShiftListItem item = shiftMapper.toListItemDto(

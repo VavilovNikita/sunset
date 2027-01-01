@@ -308,6 +308,9 @@ class ShiftExportTests extends AbstractIntegrationTest {
         assertThat(folioRows.get(1)).contains(",CARD,7000.00,Payment,");
         assertThat(summary.getTotals().getCash()).isEqualTo("200.00");
         assertThat(summary.getTotals().getFolioCash()).isEqualTo("450.00");
+        // Float, orders' cash and bookings' cash: the same figure Shift history and the Z-report have.
+        assertThat(new BigDecimal(summary.getExpectedCash()))
+                .isEqualByComparingTo(shift.getOpeningCashFloat().add(new BigDecimal("650.00")));
         assertThat(summary.getTotals().getFolioCard()).isEqualTo("7000.00");
     }
 
