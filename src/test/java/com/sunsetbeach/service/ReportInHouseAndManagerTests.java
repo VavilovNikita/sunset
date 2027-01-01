@@ -171,7 +171,7 @@ class ReportInHouseAndManagerTests extends AbstractIntegrationTest {
      *   <li>C: house use, expected, unassigned, 11-10 -> 11-13, ฿1500 (฿500 tonight), walk-in, 2 adults. Arrival.
      *   <li>D: cancelled on N (updatedAt 05:00Z). Not occupied, not an arrival.
      *   <li>D2: cancelled at 18:00Z = 01:00 Bangkok on N+1. Not a cancellation for N.
-     *   <li>E: no-show marked on N, 11-10 -> 11-12, ฿2000 (฿1000 tonight). Nobody came: no room night, no revenue. Arrival.
+     *   <li>E: no-show marked on N, 11-10 -> 11-12, ฿2000 (฿1000 tonight). A no-show: no room night, no revenue. Arrival.
      *   <li>F: checked out, departs N.
      *   <li>G: arrives N+1, 11-11 -> 11-13.
      * </ul>

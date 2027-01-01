@@ -2,12 +2,11 @@ package com.sunsetbeach.repository;
 
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.model.BookingStatus;
+import com.sunsetbeach.model.OccupancyStatus;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 public interface BookingSegmentRepository extends JpaRepository<BookingSegmentEntity, String> {
 
@@ -43,16 +42,9 @@ public interface BookingSegmentRepository extends JpaRepository<BookingSegmentEn
     List<BookingSegmentEntity> findByBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThan(
             BookingStatus excludedStatus, LocalDate checkOut, LocalDate checkIn);
 
-    /**
-     * The same overlap with each segment's booking beside it ({@code [segment, booking]}), in one query: the room reports
-     * ask the booking whether anybody came ({@code ReportService#segmentsInRange}).
-     */
-    @Query("""
-            SELECT s, b FROM BookingSegmentEntity s JOIN BookingEntity b ON b.id = s.bookingId
-            WHERE b.status <> :excludedStatus AND s.checkIn < :checkOut AND s.checkOut > :checkIn
-            """)
-    List<Object[]> findOverlappingWithBooking(
-            @Param("excludedStatus") BookingStatus excludedStatus, @Param("checkOut") LocalDate checkOut, @Param("checkIn") LocalDate checkIn);
+    /** The same overlap without one occupancy state: the room reports leave out the no-shows ({@code ReportService#segmentsInRange}). */
+    List<BookingSegmentEntity> findByBooking_StatusNotAndBooking_OccupancyStatusNotAndCheckInLessThanAndCheckOutGreaterThan(
+            BookingStatus excludedStatus, OccupancyStatus excludedOccupancy, LocalDate checkOut, LocalDate checkIn);
 
     /** Unit-level overlap, excluding one booking's own segments - the race check before assigning/relocating a unit. */
     List<BookingSegmentEntity> findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndBookingIdNot(

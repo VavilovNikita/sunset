@@ -248,7 +248,7 @@ class OverstayChargeTests extends AbstractIntegrationTest {
         entityManager.clear();
         chargeService.reconcile(booking.getId());
 
-        var totals = bookingRepository.sumByGuest(com.sunsetbeach.model.BookingStatus.CANCELLED, org.springframework.data.domain.PageRequest.of(0, 5000)).stream()
+        var totals = bookingRepository.sumByGuest(com.sunsetbeach.model.BookingStatus.CANCELLED, com.sunsetbeach.model.OccupancyStatus.NO_SHOW, org.springframework.data.domain.PageRequest.of(0, 5000)).stream()
                 .filter(t -> guestId.equals(t.getGuestId()))
                 .findFirst()
                 .orElseThrow();

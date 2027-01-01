@@ -626,11 +626,11 @@ class ReportServiceTests extends AbstractIntegrationTest {
      *       7 nights, 2 bookings; plus a CANCELLED 99M that must not count. Room charges: 450 + 50
      *       on her live bookings; 999 on the cancelled one doesn't count.
      *   <li>Bob: 60M, 2 nights, 1 booking, no room charges.
-     *   <li>Carol: only a CANCELLED 99M booking - absent.
+     *   <li>Carol: a CANCELLED 99M booking and a 99M no-show - absent. Alice has such a no-show too, not counted.
      * </ul>
      */
     @Test
-    void guestLtv_ranksByRoomRevenue_andIgnoresCancelledBookings() {
+    void guestLtv_ranksByRoomRevenue_andIgnoresCancelledBookingsAndNoShows() {
         GuestEntity alice = persistGuest("Alice LTV");
         GuestEntity bob = persistGuest("Bob LTV");
         GuestEntity carol = persistGuest("Carol LTV");
@@ -642,6 +642,11 @@ class ReportServiceTests extends AbstractIntegrationTest {
         BookingEntity aCancelled = persistStayFor(alice, BookingStatus.CANCELLED, "2033-07-01", "2033-07-02", "99000000.00");
         persistStayFor(bob, BookingStatus.NEW, "2033-04-01", "2033-04-03", "60000000.00");
         persistStayFor(carol, BookingStatus.CANCELLED, "2033-04-01", "2033-04-03", "99000000.00");
+        for (GuestEntity guest : List.of(alice, carol)) {
+            BookingEntity noShow = persistStayFor(guest, BookingStatus.CONFIRMED, "2033-08-01", "2033-08-03", "99000000.00");
+            noShow.setOccupancyStatus(com.sunsetbeach.model.OccupancyStatus.NO_SHOW);
+            bookingRepository.saveAndFlush(noShow);
+        }
 
         persistPayment(persistOrder(OrderStatus.PAID), PaymentMethod.ROOM_CHARGE, a1, "450.00");
         persistPayment(persistOrder(OrderStatus.PAID), PaymentMethod.ROOM_CHARGE, a2, "50.00");

@@ -6673,9 +6673,9 @@ paths:
         forecast and the in-house list), so they agree.
 
 
-        **A booking nobody came for is not counted**, neither its nights nor its price: one marked
-        `NO_SHOW`, and one whose `checkOut` has passed with the guest never checked in (still
-        `EXPECTED`). The room is not owed for either (see `BookingFolio.roomCharged`). Availability
+        **A booking marked `NO_SHOW` is not counted**, neither its nights nor its price: nobody slept
+        there and the room is not owed (see `BookingFolio.roomCharged`). A past stay still `EXPECTED`
+        does count - its check-in may simply not have been recorded. Availability
         still holds a no-show's remaining nights until the booking is cancelled or shortened, so for
         tonight and later a room can be unsold here and not yet free to sell.
 
@@ -6808,7 +6808,7 @@ paths:
 
 
         Only bookings linked to a guest card (`Booking.guestId`) count, and only those that are not
-        `CANCELLED`. A guest whose every booking is cancelled does not appear.
+        `CANCELLED` and not marked `NO_SHOW`. A guest with no other booking does not appear.
 
 
         `roomRevenue` is the sum of those bookings' `totalPrice`, which is the agreed room price
@@ -6866,7 +6866,7 @@ paths:
 
         **What counts** is exactly what `GET /reports/occupancy` counts: every night of every
         `BookingSegment` whose booking is not `CANCELLED` (any other status counts, `NEW`
-        included), not a no-show and not a past stay nobody arrived for, that falls inside the range, with `from`/`to` as inclusive nights. `revenue` is
+        included), not a no-show, that falls inside the range, with `from`/`to` as inclusive nights. `revenue` is
         each such segment's `totalPrice` prorated to the nights inside the range, summed unrounded
         and rounded to two decimals once. The rows' `roomNights`/`revenue` therefore sum to
         `GET /reports/occupancy`'s `total.roomNightsSold`/`total.roomRevenue` for the same range.
@@ -6934,7 +6934,7 @@ paths:
 
         **What counts** is the same population as `GET /reports/top-production` and
         `GET /reports/occupancy`: nights of non-`CANCELLED` bookings' segments inside the range (no
-        no-show, no past stay nobody arrived for),
+        no-show),
         revenue prorated to those nights and rounded once. `guests` is `adults + children` summed
         over the distinct bookings with at least one night in the range - a booking counts once
         however many of its nights (or segments, after a relocation) fall inside it. It is a head
@@ -7066,8 +7066,8 @@ paths:
 
 
         **A counted booking** is `CONFIRMED` or `PAID` (the workbook's "Confirmed"). `NEW` (the
-        workbook's "Enquiry"), `CANCELLED`, a no-show and a past stay nobody arrived for are not
-        counted. The last two are left out of `GET /reports/occupancy` too, which does count `NEW`: for
+        workbook's "Enquiry"), `CANCELLED` and a no-show are not
+        counted. A no-show is left out of `GET /reports/occupancy` too, which does count `NEW`: for
         the same nights the tracker's `bookedRoomNights` equals occupancy's `roomNightsSold` minus the
         nights of `NEW` bookings. The nights themselves are the same population as every other room
         report (`ReportService`): segment nights, plus the nights of a guest staying past
@@ -7318,7 +7318,7 @@ paths:
         `occupied` - room-nights sold for this one night, exactly
         `GET /reports/occupancy?from=date&to=date`'s `total.roomNightsSold` (every non-`CANCELLED`
         booking's segment covering the night, checked in or not, plus an overdue guest still checked
-        in past `checkOut`, without no-shows and past stays nobody arrived for - see
+        in past `checkOut`, without no-shows - see
         `GET /reports/occupancy`). `complimentary` / `houseUse` -
         the occupied rooms whose booking `purpose` is `COMPLIMENTARY` / `HOUSE_USE`;
         `occupiedExcludingCompAndHouseUse` = `occupied - complimentary - houseUse`.
@@ -7419,8 +7419,8 @@ paths:
         **Occupied** - room-nights sold for that one night, exactly
         `GET /reports/occupancy?from=date&to=date`'s `roomNightsSold` (per room type, and `total`
         for the property): every non-`CANCELLED` booking's segment covering the night, checked in
-        or not, a segment with no physical room assigned yet included; a no-show and a past stay
-        nobody arrived for are not (they stay in arrivals and departures, like in the manager report).
+        or not, a segment with no physical room assigned yet included; a no-show is not
+        (it stays in arrivals and departures, like in the manager report).
 
 
         **Total rooms** / **out of order** - the manager report's room statistic, per room type:
@@ -7617,7 +7617,7 @@ paths:
 
         - `ROOM` - exactly `GET /reports/occupancy`'s `total.roomRevenue` for the same range: every
           night inside the range of every non-`CANCELLED` booking's segments (`NEW` included, no-shows
-          and past stays nobody arrived for not), each
+          not), each
           segment's `totalPrice` prorated to those nights. The agreed room price, not money
           collected.
 

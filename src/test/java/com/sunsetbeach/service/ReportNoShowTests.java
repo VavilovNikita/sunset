@@ -41,13 +41,13 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A room nobody came for is neither a sold night nor revenue, in every room report alike: one population
+ * The room of a marked no-show is neither a sold night nor revenue, in every room report alike: one population
  * ({@link ReportService#segmentsInRange}). "Today" is 20 March 2034 (Bangkok), the period 10-20 March. Every figure is a
  * difference to the same report before the fixture: the reports are property-wide.
  */
 @SpringBootTest
 @Transactional
-class ReportNobodyCameTests extends AbstractIntegrationTest {
+class ReportNoShowTests extends AbstractIntegrationTest {
 
     private static final ZoneId BANGKOK = ZoneId.of("Asia/Bangkok");
     private static final LocalDate FROM = LocalDate.parse("2034-03-10");
@@ -120,16 +120,16 @@ class ReportNobodyCameTests extends AbstractIntegrationTest {
 
     /**
      * Counted: an arrived guest who left (12-14, 2 nights), a guest staying past check-out (15-18 booked, and the nights of
-     * the 18th, 19th and tonight: 6), a Tentative booking still to arrive (19-22, two nights inside the period). 10 nights at
-     * ฿1,000. Not counted: a no-show (12-15) and a confirmed stay whose guest never came (10-12).
+     * the 18th, 19th and tonight: 6), a Tentative booking still to arrive (19-22, two nights inside the period), and a paid
+     * past stay whose check-in was never recorded (10-12, still EXPECTED). 12 nights at ฿1,000. Not counted: a no-show (12-15).
      */
     @Test
-    void noShowsAndStaysNobodyArrivedFor_areInNoReport_andTheReportsAgree() {
+    void noShowsAreInNoReport_aPastStayNeverCheckedInIs_andTheReportsAgree() {
         All before = read();
         ManagerReportDay twelfthBefore = reportService.manager("2034-03-12").getToday();
 
         BookingEntity noShow = stay("2034-03-12", "2034-03-15", BookingStatus.CONFIRMED, OccupancyStatus.NO_SHOW);
-        stay("2034-03-10", "2034-03-12", BookingStatus.CONFIRMED, OccupancyStatus.EXPECTED);
+        stay("2034-03-10", "2034-03-12", BookingStatus.PAID, OccupancyStatus.EXPECTED);
         stay("2034-03-12", "2034-03-14", BookingStatus.CONFIRMED, OccupancyStatus.CHECKED_OUT);
         BookingEntity overstaying = stay("2034-03-15", "2034-03-18", BookingStatus.CONFIRMED, OccupancyStatus.CHECKED_IN);
         stay("2034-03-19", "2034-03-22", BookingStatus.NEW, OccupancyStatus.EXPECTED);
@@ -140,15 +140,15 @@ class ReportNobodyCameTests extends AbstractIntegrationTest {
         entityManager.clear();
 
         All after = read();
-        Figures expected = new Figures(10, new BigDecimal("10000.00"));
+        Figures expected = new Figures(12, new BigDecimal("12000.00"));
         assertThat(after.occupancy().minus(before.occupancy())).isEqualTo(expected);
         assertThat(after.production().minus(before.production())).isEqualTo(expected);
         assertThat(after.segments().minus(before.segments())).isEqualTo(expected);
         assertThat(after.manager().minus(before.manager())).isEqualTo(expected);
-        assertThat(after.forecastNights() - before.forecastNights()).isEqualTo(10);
-        assertThat(after.z410().subtract(before.z410())).isEqualByComparingTo("10000.00");
+        assertThat(after.forecastNights() - before.forecastNights()).isEqualTo(12);
+        assertThat(after.z410().subtract(before.z410())).isEqualByComparingTo("12000.00");
         // The tracker: the same nights without the Tentative booking's two (and its third, on the 21st, which is outside the period anyway).
-        assertThat(after.trackerNights() - before.trackerNights()).isEqualTo(8);
+        assertThat(after.trackerNights() - before.trackerNights()).isEqualTo(10);
 
         // The manager report still names it: two bookings were due that day, and one was marked no-show.
         ManagerReportDay twelfth = reportService.manager("2034-03-12").getToday();
@@ -157,7 +157,7 @@ class ReportNobodyCameTests extends AbstractIntegrationTest {
         assertThat(twelfth.getRooms().getOccupied() - twelfthBefore.getRooms().getOccupied()).isEqualTo(1);
     }
 
-    /** Dates not over yet: the guest may still come, so the nights count until the stay has ended. */
+    /** A late guest whose stay is still running counts as well: only the no-show mark takes nights out. */
     @Test
     void aGuestWhoIsLate_butWhoseStayIsNotOver_isStillCounted() {
         long before = reportService.occupancy(FROM.toString(), TO.toString()).getTotal().getRoomNightsSold();
@@ -207,8 +207,8 @@ class ReportNobodyCameTests extends AbstractIntegrationTest {
 
     private RoomEntity persistRoom() {
         RoomEntity r = new RoomEntity();
-        r.setName("Nobody Came Room " + UUID.randomUUID());
-        r.setDescription("Room used only by ReportNobodyCameTests");
+        r.setName("No Show Room " + UUID.randomUUID());
+        r.setDescription("Room used only by ReportNoShowTests");
         r.setCapacity(2);
         r.setBasePrice(new BigDecimal("1000.00"));
         return roomRepository.saveAndFlush(r);
@@ -219,7 +219,7 @@ class ReportNobodyCameTests extends AbstractIntegrationTest {
         unit.setRoomId(room.getId());
         unit.setLabel("NC-" + UUID.randomUUID().toString().substring(0, 8));
         unit = roomUnitRepository.saveAndFlush(unit);
-        BookingEntity booking = bookingWriter.insertStaff(room, "Nobody Came Guest", "nobody@example.com", "+66800000000", LocalDate.parse(checkIn),
+        BookingEntity booking = bookingWriter.insertStaff(room, "No Show Guest", "nobody@example.com", "+66800000000", LocalDate.parse(checkIn),
                 LocalDate.parse(checkOut), BookingChannel.DIRECT, BookingPurpose.STANDARD, 2, 0, unit.getId(), null);
         booking.setStatus(status);
         booking.setOccupancyStatus(occupancy);
