@@ -9,6 +9,7 @@ import com.sunsetbeach.entity.RoomUnitBlockEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.mapper.BookingMapper;
+import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
@@ -21,6 +22,7 @@ import com.sunsetbeach.model.PropertyMap;
 import com.sunsetbeach.model.PropertyMapActiveBlock;
 import com.sunsetbeach.model.PropertyMapArrivalWithoutRoom;
 import com.sunsetbeach.model.PropertyMapCurrentBooking;
+import com.sunsetbeach.model.PropertyMapHeldTonight;
 import com.sunsetbeach.model.PropertyMapMaintenanceTask;
 import com.sunsetbeach.model.PropertyMapUnit;
 import com.sunsetbeach.model.PropertyMapWaitingArrival;
@@ -158,12 +160,51 @@ public class PropertyMapService {
 
         List<PropertyMapUnit> unitDtos =
                 units.stream().map(unit -> toUnitDto(unit, roomNames, inHouse, arrivingTodayByUnit, blockByUnit, openTaskByUnit, today)).toList();
+        Map<String, PropertyMapHeldTonight> heldByUnit = heldTonightByUnit(today);
+        unitDtos.stream()
+                .filter(unit -> unit.getCurrentBooking() == null)
+                .forEach(unit -> unit.setHeldTonight(heldByUnit.get(unit.getRoomUnitId())));
 
         PropertyMapEntity map = propertyMapRepository.findById(SINGLETON_ID).orElse(null);
         String imagePath = map != null ? map.getImagePath() : null;
         OffsetDateTime imageUpdatedAt = map != null ? TimestampFormat.toUtc(map.getUpdatedAt()) : null;
 
         return new PropertyMap(imagePath, imageUpdatedAt, unitDtos).arrivalsWithoutRoom(withoutRoom);
+    }
+
+    /**
+     * The rooms a booking has tonight although its guest is not in the house. Availability counts the nights, not the
+     * guest, so such a room is refused to anybody else - the map must not call it free.
+     */
+    private Map<String, PropertyMapHeldTonight> heldTonightByUnit(LocalDate today) {
+        List<BookingSegmentEntity> tonight = segmentRepository
+                .findByBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThan(BookingStatus.CANCELLED, today.plusDays(1), today).stream()
+                .filter(segment -> segment.getRoomUnitId() != null)
+                .toList();
+        Map<String, BookingEntity> bookings = bookingRepository
+                .findAllById(tonight.stream().map(BookingSegmentEntity::getBookingId).distinct().toList()).stream()
+                .collect(Collectors.toMap(BookingEntity::getId, b -> b));
+        Map<String, PropertyMapHeldTonight> held = new HashMap<>();
+        for (BookingSegmentEntity segment : tonight) {
+            BookingEntity booking = bookings.get(segment.getBookingId());
+            if (booking != null && booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN) {
+                held.putIfAbsent(
+                        segment.getRoomUnitId(),
+                        new PropertyMapHeldTonight(booking.getId(), booking.getGuestName(), heldMessage(booking, segment.getCheckOut())));
+            }
+        }
+        return held;
+    }
+
+    private static String heldMessage(BookingEntity booking, LocalDate until) {
+        String name = booking.getGuestName();
+        String free = " To sell the room, cancel the booking or change its dates.";
+        return switch (booking.getOccupancyStatus()) {
+            case CHECKED_OUT -> name + " has checked out, but the booking still has this room until " + DateText.date(until) + ".";
+            case NO_SHOW -> "Held until " + DateText.date(until) + " by the booking of " + name + ", marked no-show." + free;
+            default -> "Held until " + DateText.date(until) + " for " + name + ", who was due on " + DateText.date(booking.getCheckIn())
+                    + " and has not arrived." + free;
+        };
     }
 
     private PropertyMapUnit toUnitDto(

@@ -16,8 +16,9 @@ public interface PrintJobRepository extends JpaRepository<PrintJobEntity, String
 
     List<PrintJobEntity> findByStatusOrderByCreatedAtDesc(PrintJobStatus status);
 
-    /** Candidates for the background retry sweep - jobs still within the attempt budget. */
-    List<PrintJobEntity> findByStatusAndAttemptsLessThan(PrintJobStatus status, int maxAttempts);
+    /** Candidates for the background retry sweep - jobs still within the attempt budget, oldest first so tickets print in order. */
+    @Query("select j.id from PrintJobEntity j where j.status = :status and j.attempts < :maxAttempts order by j.createdAt, j.id")
+    List<String> findIdsToRetry(@Param("status") PrintJobStatus status, @Param("maxAttempts") int maxAttempts);
 
     /**
      * Newest job update per printer among jobs in {@code status} - with {@code SENT}, that's

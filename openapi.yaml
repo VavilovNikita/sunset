@@ -16942,6 +16942,25 @@ components:
           description: >
             A guest arriving into this room today who cannot be checked in because `currentBooking` (another
             guest) is still checked into it. Absent otherwise.
+        heldTonight:
+          allOf:
+            - $ref: "#/components/schemas/PropertyMapHeldTonight"
+          description: >
+            `currentBooking` is null, yet a booking has this room tonight, so it cannot be sold: the guest was
+            due on an earlier day and has not arrived, was marked no-show, or checked out without the stay
+            being shortened. Absent otherwise - a room with neither is free tonight.
+
+    PropertyMapHeldTonight:
+      type: object
+      required: [bookingId, guestName, message]
+      properties:
+        bookingId:
+          type: string
+        guestName:
+          type: string
+        message:
+          type: string
+          description: The sentence to show, with who holds the room, until when and why.
 
     PropertyMapWaitingArrival:
       type: object

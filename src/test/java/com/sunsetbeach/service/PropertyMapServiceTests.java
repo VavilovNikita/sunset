@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.sunsetbeach.entity.BookingEntity;
+import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitBlockEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.ValidationException;
+import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.OccupancyStatus;
@@ -18,6 +20,7 @@ import com.sunsetbeach.model.PropertyMapUnit;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.RoomUnitPositionInput;
 import com.sunsetbeach.repository.BookingRepository;
+import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
@@ -98,6 +101,9 @@ class PropertyMapServiceTests extends AbstractIntegrationTest {
 
     @Autowired
     private BookingRepository bookingRepository;
+
+    @Autowired
+    private BookingSegmentRepository segmentRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -314,6 +320,72 @@ class PropertyMapServiceTests extends AbstractIntegrationTest {
     void vacantUnit_hasNoCurrentBooking() {
         RoomUnitEntity unit = persistUnit("214");
         assertThat(findUnit(unit.getId()).getCurrentBooking()).isNull();
+    }
+
+    // --- A room a booking has tonight without its guest in the house is not free ------------------
+
+    private BookingEntity persistStay(RoomUnitEntity unit, LocalDate checkIn, LocalDate checkOut, OccupancyStatus occupancy) {
+        BookingEntity booking = new BookingEntity();
+        booking.setChannel(BookingChannel.DIRECT);
+        booking.setRoomId(room.getId());
+        booking.setRoomUnitId(unit.getId());
+        booking.setGuestName("Nora");
+        booking.setCheckIn(checkIn);
+        booking.setCheckOut(checkOut);
+        booking.setTotalPrice(new BigDecimal("1000.00"));
+        booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setOccupancyStatus(occupancy);
+        booking = bookingRepository.saveAndFlush(booking);
+        BookingSegmentEntity segment = new BookingSegmentEntity();
+        segment.setBookingId(booking.getId());
+        segment.setRoomId(room.getId());
+        segment.setRoomUnitId(unit.getId());
+        segment.setCheckIn(checkIn);
+        segment.setCheckOut(checkOut);
+        segment.setTotalPrice(new BigDecimal("1000.00"));
+        segmentRepository.saveAndFlush(segment);
+        return booking;
+    }
+
+    @Test
+    void aGuestDueOnAnEarlierDay_holdsTheRoomTonight_andTheMapSaysSo() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"));
+        RoomUnitEntity unit = persistUnit("215");
+        BookingEntity missed = persistStay(unit, today.minusDays(1), today.plusDays(2), OccupancyStatus.EXPECTED);
+
+        PropertyMapUnit dto = findUnit(unit.getId());
+
+        assertThat(dto.getCurrentBooking()).isNull();
+        assertThat(dto.getHeldTonight().getBookingId()).isEqualTo(missed.getId());
+        assertThat(dto.getHeldTonight().getMessage())
+                .startsWith("Held until " + DateText.date(today.plusDays(2)) + " for Nora, who was due on " + DateText.date(today.minusDays(1)));
+    }
+
+    @Test
+    void aNoShowAndAGuestCheckedOutEarly_stillHoldTheirRoom() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"));
+        RoomUnitEntity noShow = persistUnit("216");
+        persistStay(noShow, today.minusDays(1), today.plusDays(1), OccupancyStatus.NO_SHOW);
+        RoomUnitEntity left = persistUnit("217");
+        persistStay(left, today.minusDays(2), today.plusDays(1), OccupancyStatus.CHECKED_OUT);
+
+        assertThat(findUnit(noShow.getId()).getHeldTonight().getMessage()).contains("marked no-show");
+        assertThat(findUnit(left.getId()).getHeldTonight().getMessage()).startsWith("Nora has checked out");
+    }
+
+    @Test
+    void aFreeRoom_aRoomWhoseStayEndsToday_andTodaysArrival_areNotHeld() {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"));
+        RoomUnitEntity free = persistUnit("218");
+        RoomUnitEntity over = persistUnit("219");
+        persistStay(over, today.minusDays(2), today, OccupancyStatus.EXPECTED);
+        RoomUnitEntity arrival = persistUnit("220");
+        persistStay(arrival, today, today.plusDays(1), OccupancyStatus.EXPECTED);
+
+        assertThat(findUnit(free.getId()).getHeldTonight()).isNull();
+        assertThat(findUnit(over.getId()).getHeldTonight()).isNull();
+        assertThat(findUnit(arrival.getId()).getHeldTonight()).isNull();
+        assertThat(findUnit(arrival.getId()).getCurrentBooking()).isNotNull();
     }
 
     // --- openMaintenanceTask: computed at read time from MaintenanceTask, reusing this existing

@@ -2,29 +2,49 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.RoomEntity;
+import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.repository.GuestRepository;
 import com.sunsetbeach.repository.UserRepository;
+import jakarta.annotation.PreDestroy;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.HtmlUtils;
 
 /**
  * Ports lib/email.ts 1:1, including its fail-open contract: any failure here is caught and
  * logged, never propagated into the booking create/update flow that calls it.
+ *
+ * <p>An email that accompanies an operation goes out on the {@code email} thread once that operation
+ * has committed ({@link #sendLater}): the provider is a network call, and made inside the operation's
+ * transaction a provider that hung kept the booking row locked and its database connection taken -
+ * ten such presses and no page of the system answered. It also never tells a guest about a change
+ * that was rolled back. Only the methods that return a boolean send in the caller's thread, because
+ * the caller acts on the answer; they must not be called inside a transaction. Every call is bounded
+ * by {@code app.email.connect-timeout-ms} and {@code app.email.read-timeout-ms}.
  */
 @Service
 public class EmailService {
@@ -37,34 +57,62 @@ public class EmailService {
     private final String resendApiKey;
     private final String from;
     private final String siteUrl;
+    // Bounded: a provider that is down for hours must not pile emails up without end.
+    private final ThreadPoolExecutor outbox = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>(500), r -> {
+        Thread t = new Thread(r, "email");
+        t.setDaemon(true);
+        return t;
+    });
 
     public EmailService(
             UserRepository userRepository,
             GuestRepository guestRepository,
             @Value("${app.email.resend-api-key}") String resendApiKey,
             @Value("${app.email.from}") String from,
-            @Value("${app.email.site-url}") String siteUrl) {
+            @Value("${app.email.site-url}") String siteUrl,
+            @Value("${app.email.api-url:https://api.resend.com}") String apiUrl,
+            @Value("${app.email.connect-timeout-ms:5000}") int connectTimeoutMillis,
+            @Value("${app.email.read-timeout-ms:10000}") int readTimeoutMillis) {
         this.userRepository = userRepository;
         this.guestRepository = guestRepository;
-        this.restClient = RestClient.builder().baseUrl("https://api.resend.com").build();
+        JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(Duration.ofMillis(connectTimeoutMillis)).build());
+        requests.setReadTimeout(Duration.ofMillis(readTimeoutMillis));
+        this.restClient = RestClient.builder().baseUrl(apiUrl).requestFactory(requests).build();
         this.resendApiKey = resendApiKey;
         this.from = from;
         this.siteUrl = siteUrl;
     }
 
+    /** What is already queued still goes out on a restart, within one call's time. */
+    @PreDestroy
+    void finishQueued() {
+        outbox.shutdown();
+        try {
+            if (!outbox.awaitTermination(10, TimeUnit.SECONDS)) {
+                log.warn("{} queued email(s) were not sent before shutdown", outbox.getQueue().size());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Who in the office hears about bookings and messages: ADMIN and MANAGER, not the restaurant's staff, and only while
+     * their account is active - a former manager must not go on receiving guests' names and phones. An account may have no
+     * email at all (see UserCreateInput).
+     */
+    private List<String> officeEmails() {
+        return userRepository.findByRoleIn(List.of(Role.ADMIN, Role.MANAGER)).stream()
+                .filter(UserEntity::isActive)
+                .map(UserEntity::getEmail)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
     public void sendNewBookingEmail(BookingEntity booking, RoomEntity room) {
         try {
-            // ADMIN/MANAGER only - now that WAITER/CASHIER exist (POS module), the full
-            // userRepository.findAll() this used to send to would put room-booking
-            // notifications in front of restaurant/bar staff who have nothing to do with them.
-            // filter(Objects::nonNull): ADMIN/MANAGER accounts can now be created without a login
-            // (see UserCreateInput) - an unlikely staffing shape for these two roles, but List.of
-            // would throw building `to` the moment one exists, taking this notification down with
-            // it. Email must never break the operation it accompanies (see CLAUDE.md).
-            List<String> to = userRepository.findByRoleIn(List.of(Role.ADMIN, Role.MANAGER)).stream()
-                    .map(u -> u.getEmail())
-                    .filter(java.util.Objects::nonNull)
-                    .toList();
+            List<String> to = officeEmails();
             if (to.isEmpty()) {
                 return;
             }
@@ -79,7 +127,7 @@ public class EmailService {
                     + "</ul>"
                     + "<p><a href=\"" + siteUrl + "/admin/bookings/" + booking.getId() + "\">View in admin</a></p>";
 
-            send(to, "New booking request — " + room.getName(), html);
+            sendLater("sendNewBookingEmail", to, "New booking request — " + room.getName(), html);
         } catch (Exception e) {
             log.error("sendNewBookingEmail failed:", e);
         }
@@ -99,22 +147,18 @@ public class EmailService {
      * <p>Deliberately the same ADMIN/MANAGER audience as {@link #sendNewBookingEmail} - this is
      * the safety net meant to make the actual auto-cancellation a non-event in practice, not a
      * replacement for the guest-facing "cancelled" email {@link #sendGuestStatusEmail} sends for
-     * a real, considered cancellation. Does nothing if {@code bookings} is empty - callers are
-     * not required to check first.
+     * a real, considered cancellation. Returns whether it went out: the sweep marks the bookings as
+     * reminded only then, and otherwise tries again on its next run. An empty {@code bookings} and an
+     * unconfigured {@code RESEND_API_KEY} are false - nothing was sent.
      */
-    public void sendBookingExpiringReminderDigestEmail(List<BookingEntity> bookings, Map<String, RoomEntity> roomsByRoomId) {
+    public boolean sendBookingExpiringReminderDigestEmail(List<BookingEntity> bookings, Map<String, RoomEntity> roomsByRoomId) {
         if (bookings.isEmpty()) {
-            return;
+            return false;
         }
         try {
-            // See sendNewBookingEmail's own comment on the filter - same ADMIN/MANAGER audience,
-            // same no-login-account possibility.
-            List<String> to = userRepository.findByRoleIn(List.of(Role.ADMIN, Role.MANAGER)).stream()
-                    .map(u -> u.getEmail())
-                    .filter(java.util.Objects::nonNull)
-                    .toList();
+            List<String> to = officeEmails();
             if (to.isEmpty()) {
-                return;
+                return false;
             }
 
             StringBuilder items = new StringBuilder();
@@ -144,9 +188,10 @@ public class EmailService {
                     + "after one more business day with no action:</p>"
                     + "<ul>" + items + "</ul>";
 
-            send(to, bookings.size() + " unconfirmed booking request(s) expiring soon", html);
+            return send(to, bookings.size() + " unconfirmed booking request(s) expiring soon", html);
         } catch (Exception e) {
             log.error("sendBookingExpiringReminderDigestEmail failed:", e);
+            return false;
         }
     }
 
@@ -165,7 +210,7 @@ public class EmailService {
         }
         try {
             if (booking.getStatus() == BookingStatus.CONFIRMED) {
-                send(List.of(to), "Your booking is confirmed — " + room.getName(), confirmedText(booking, room));
+                sendLater("sendGuestStatusEmail", List.of(to), "Your booking is confirmed — " + room.getName(), confirmedText(booking, room));
                 return;
             }
             String stay = esc(room.getName()) + " (" + booking.getCheckIn() + " → " + booking.getCheckOut() + ")";
@@ -178,7 +223,7 @@ public class EmailService {
                     : "<p>Hi " + escapeName(booking.getGuestName()) + ",</p><p>Your booking for " + stay
                             + " has been cancelled. If you have questions, just reply to this email.</p>";
 
-            send(List.of(to), subject, html);
+            sendLater("sendGuestStatusEmail", List.of(to), subject, html);
         } catch (Exception e) {
             log.error("sendGuestStatusEmail failed:", e);
         }
@@ -232,7 +277,7 @@ public class EmailService {
                     + "<p><a href=\"" + HtmlUtils.htmlEscape(link) + "\">Verify email</a></p>"
                     + "<p>This link expires in 24 hours. If you didn't request this, you can ignore this email.</p>";
 
-            send(List.of(email), "Verify your email — The Sunset Beach Resort & Spa", html);
+            sendLater("sendGuestVerificationEmail", List.of(email), "Verify your email — The Sunset Beach Resort & Spa", html);
         } catch (Exception e) {
             log.error("sendGuestVerificationEmail failed:", e);
         }
@@ -253,7 +298,7 @@ public class EmailService {
                     + "<p><a href=\"" + HtmlUtils.htmlEscape(link) + "\">Reset password</a></p>"
                     + "<p>This link expires in 1 hour and works once. If you didn't ask for this, you can ignore this email - "
                     + "your password hasn't changed.</p>";
-            send(List.of(email), "Reset your password — The Sunset Beach Resort & Spa", html);
+            sendLater("sendGuestPasswordResetEmail", List.of(email), "Reset your password — The Sunset Beach Resort & Spa", html);
         } catch (Exception e) {
             log.error("sendGuestPasswordResetEmail failed:", e);
         }
@@ -381,11 +426,7 @@ public class EmailService {
      */
     public boolean sendContactMessage(String name, String email, String message) {
         try {
-            List<String> to = userRepository.findByRoleIn(List.of(Role.ADMIN, Role.MANAGER)).stream()
-                    .filter(com.sunsetbeach.entity.UserEntity::isActive)
-                    .map(u -> u.getEmail())
-                    .filter(java.util.Objects::nonNull)
-                    .toList();
+            List<String> to = officeEmails();
             if (to.isEmpty()) {
                 log.error("sendContactMessage: no active administrator or manager has an email address");
                 return false;
@@ -417,7 +458,40 @@ public class EmailService {
         }
     }
 
-    private void send(List<String> to, String subject, String html) {
+    /**
+     * Hands the finished email to the {@code email} thread - after the commit when the caller is in a transaction, so a
+     * rolled-back change sends nothing. Never throws: the operation it accompanies has already been done.
+     */
+    private void sendLater(String what, List<String> to, String subject, String html) {
+        Runnable delivery = () -> {
+            try {
+                send(to, subject, html);
+            } catch (Exception e) {
+                log.error("{} failed:", what, e);
+            }
+        };
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            enqueue(what, delivery);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                enqueue(what, delivery);
+            }
+        });
+    }
+
+    private void enqueue(String what, Runnable delivery) {
+        try {
+            outbox.execute(delivery);
+        } catch (RejectedExecutionException e) {
+            log.error("{} not sent: {} emails are already waiting for the provider", what, outbox.getQueue().size());
+        }
+    }
+
+    /** In the calling thread; throws when the provider refuses or does not answer. False when RESEND_API_KEY isn't configured. */
+    private boolean send(List<String> to, String subject, String html) {
         if (resendApiKey == null || resendApiKey.isBlank()) {
             // Deliberately does not log `to` or `html`: both can carry guest personal data
             // (email/phone/name/amount - see the callers above), and RESEND_API_KEY being blank
@@ -427,7 +501,7 @@ public class EmailService {
             // send (and see) real email content.
             log.info("[email:dev-log] Would send \"{}\" to {} recipient(s) - RESEND_API_KEY not configured, email not sent.",
                     subject, to.size());
-            return;
+            return false;
         }
         restClient.post()
                 .uri("/emails")
@@ -435,6 +509,7 @@ public class EmailService {
                 .body(new ResendEmailRequest(from, to, subject, html))
                 .retrieve()
                 .toBodilessEntity();
+        return true;
     }
 
     private record ResendEmailRequest(String from, List<String> to, String subject, String html) {

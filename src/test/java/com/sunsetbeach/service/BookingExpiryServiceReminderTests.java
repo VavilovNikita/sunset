@@ -3,6 +3,7 @@ import com.sunsetbeach.AbstractIntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -68,6 +69,8 @@ class BookingExpiryServiceReminderTests extends AbstractIntegrationTest {
         newRoom.setCapacity(2);
         newRoom.setBasePrice(new BigDecimal("1000.00"));
         room = roomRepository.saveAndFlush(newRoom);
+        // No RESEND_API_KEY here, so the real one would answer "not sent".
+        doReturn(true).when(emailService).sendBookingExpiringReminderDigestEmail(any(), any());
     }
 
     private BookingEntity persistNewPublicBooking(String guestName) {
@@ -103,6 +106,19 @@ class BookingExpiryServiceReminderTests extends AbstractIntegrationTest {
         // booking is still NEW - only the reminder condition (>= threshold - 1 == 0) is met.
         assertThat(afterSecondSweep.getStatus()).isEqualTo(BookingStatus.NEW);
         verify(emailService, times(1)).sendBookingExpiringReminderDigestEmail(any(), any());
+    }
+
+    @Test
+    void aReminderThatDidNotGoOut_isSentByTheNextSweep() {
+        BookingEntity booking = persistNewPublicBooking("Guest");
+        doReturn(false).doReturn(true).when(emailService).sendBookingExpiringReminderDigestEmail(any(), any());
+
+        bookingExpiryService.sweepUnconfirmedPublicBookings();
+        assertThat(bookingRepository.findById(booking.getId()).orElseThrow().isExpiryReminderSent()).isFalse();
+
+        bookingExpiryService.sweepUnconfirmedPublicBookings();
+        assertThat(bookingRepository.findById(booking.getId()).orElseThrow().isExpiryReminderSent()).isTrue();
+        verify(emailService, times(2)).sendBookingExpiringReminderDigestEmail(any(), any());
     }
 
     @Test
