@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.GuestEntity;
 import com.sunsetbeach.entity.GuestRequestEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
+import com.sunsetbeach.entity.OrderEntity;
 import com.sunsetbeach.entity.OrderItemEntity;
 import com.sunsetbeach.entity.PaymentEntity;
 import com.sunsetbeach.entity.ShiftEntity;
@@ -72,6 +73,7 @@ import com.sunsetbeach.repository.OrderItemRepository;
 import com.sunsetbeach.repository.PaymentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
+import com.sunsetbeach.repository.OrderRepository;
 import com.sunsetbeach.repository.ShiftRepository;
 import com.sunsetbeach.security.StaffPrincipal;
 import jakarta.persistence.criteria.Predicate;
@@ -136,6 +138,8 @@ public class BookingService {
     private final GymReservationService gymReservations;
     private final PlatformTransactionManager transactionManager;
     private final GuestRequestService guestRequests;
+    private final OrderRepository orderRepository;
+    private final VatSettingsService vatSettingsService;
 
     public BookingService(
             RoomRepository roomRepository,
@@ -161,7 +165,11 @@ public class BookingService {
             GymReservationService gymReservations,
             PlatformTransactionManager transactionManager,
             GuestRequestService guestRequests,
+            OrderRepository orderRepository,
+            VatSettingsService vatSettingsService,
             Clock clock) {
+        this.orderRepository = orderRepository;
+        this.vatSettingsService = vatSettingsService;
         this.guestRequests = guestRequests;
         this.clock = clock;
         this.transactionManager = transactionManager;
@@ -1723,6 +1731,7 @@ public class BookingService {
         // Tonight's night accrues when the day begins; a page opened before the sweep got to it still shows it.
         overstayChargeService.reconcile(bookingId);
         FolioBreakdown b = computeFolioBreakdown(bookingId);
+        BigDecimal vatRate = vatSettingsService.currentRate();
         return new BookingFolio(
                 PriceFormat.asDecimalString(b.stayPrice()),
                 PriceFormat.asDecimalString(b.earlyDepartureFee()),
@@ -1736,7 +1745,10 @@ public class BookingService {
                 b.overstayNightsOwed(),
                 b.overstayNightsOwed() > 0 && b.overstayIncludesTonight(),
                 PriceFormat.asDecimalString(b.overstayOwed()),
-                b.roomChargeCount())
+                b.roomChargeCount(),
+                PriceFormat.asDecimalString(b.roomOwed()),
+                PriceFormat.asDecimalString(vatRate),
+                PriceFormat.asDecimalString(RevenueClassification.vatInside(b.folioTotal(), vatRate)))
                 .amountToMarkPaid(PriceFormat.asDecimalString(b.asUnsettled().balanceDue()));
     }
 
@@ -2058,11 +2070,13 @@ public class BookingService {
                 itemsByOrderId.values().stream().flatMap(List::stream).map(OrderItemEntity::getMenuItemId).distinct().toList();
         Map<String, String> menuItemNames =
                 menuItemRepository.findAllById(menuItemIds).stream().collect(Collectors.toMap(MenuItemEntity::getId, MenuItemEntity::getName));
+        Map<String, Long> orderNumbers =
+                orderRepository.findAllById(orderIds).stream().collect(Collectors.toMap(OrderEntity::getId, OrderEntity::getNumber));
 
         return payments.stream()
                 .sorted(Comparator.comparing(PaymentEntity::getCreatedAt))
                 .map(payment -> toBookingPosOrder(
-                        payment, itemsByOrderId.getOrDefault(payment.getOrderId(), List.of()), menuItemNames))
+                        payment, orderNumbers.get(payment.getOrderId()), itemsByOrderId.getOrDefault(payment.getOrderId(), List.of()), menuItemNames))
                 .toList();
     }
 
@@ -2072,13 +2086,14 @@ public class BookingService {
     }
 
     private static BookingPosOrder toBookingPosOrder(
-            PaymentEntity payment, List<OrderItemEntity> items, Map<String, String> menuItemNames) {
+            PaymentEntity payment, Long orderNumber, List<OrderItemEntity> items, Map<String, String> menuItemNames) {
         List<BookingPosOrderItem> itemDtos = items.stream()
                 .map(item -> new BookingPosOrderItem(
                         menuItemNames.getOrDefault(item.getMenuItemId(), "Unknown item"), item.getQuantity()))
                 .toList();
         return new BookingPosOrder(
                 payment.getOrderId(),
+                orderNumber,
                 PriceFormat.asDecimalString(payment.getAmount()),
                 TimestampFormat.toUtc(payment.getCreatedAt()),
                 itemDtos);

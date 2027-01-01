@@ -2,6 +2,7 @@ package com.sunsetbeach.repository;
 
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.model.BookingStatus;
+import com.sunsetbeach.model.OccupancyStatus;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -40,6 +41,10 @@ public interface BookingSegmentRepository extends JpaRepository<BookingSegmentEn
     /** Global (every room type at once) overlap query for {@code GET /bookings/calendar}. */
     List<BookingSegmentEntity> findByBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThan(
             BookingStatus excludedStatus, LocalDate checkOut, LocalDate checkIn);
+
+    /** The same overlap without one occupancy state: the room reports leave out the no-shows ({@code ReportService#segmentsInRange}). */
+    List<BookingSegmentEntity> findByBooking_StatusNotAndBooking_OccupancyStatusNotAndCheckInLessThanAndCheckOutGreaterThan(
+            BookingStatus excludedStatus, OccupancyStatus excludedOccupancy, LocalDate checkOut, LocalDate checkIn);
 
     /** Unit-level overlap, excluding one booking's own segments - the race check before assigning/relocating a unit. */
     List<BookingSegmentEntity> findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndBookingIdNot(

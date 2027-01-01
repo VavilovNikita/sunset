@@ -87,6 +87,8 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
     @Autowired private RoomRepository roomRepository;
     @Autowired private BookingRepository bookingRepository;
     @Autowired private TableRepository tableRepository;
+    @Autowired private com.sunsetbeach.repository.BookingSegmentRepository segmentRepository;
+    @Autowired private com.sunsetbeach.repository.RoomUnitRepository roomUnitRepository;
     @Autowired private AuditLogRepository auditLogRepository;
     @Autowired private EntityManager entityManager;
 
@@ -155,6 +157,23 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
         return saved;
     }
 
+    /** One segment in a physical room; returns the room's label. */
+    private String putInRoom(BookingEntity booking) {
+        com.sunsetbeach.entity.RoomUnitEntity unit = new com.sunsetbeach.entity.RoomUnitEntity();
+        unit.setRoomId(room.getId());
+        unit.setLabel("RX-" + UUID.randomUUID().toString().substring(0, 8));
+        unit = roomUnitRepository.saveAndFlush(unit);
+        com.sunsetbeach.entity.BookingSegmentEntity segment = new com.sunsetbeach.entity.BookingSegmentEntity();
+        segment.setBookingId(booking.getId());
+        segment.setRoomId(room.getId());
+        segment.setRoomUnitId(unit.getId());
+        segment.setCheckIn(booking.getCheckIn());
+        segment.setCheckOut(booking.getCheckOut());
+        segment.setTotalPrice(booking.getTotalPrice());
+        segmentRepository.saveAndFlush(segment);
+        return unit.getLabel();
+    }
+
     private PaymentEntity persistPayment(PaymentMethod method, String amount, LocalDateTime createdAtUtc, TableEntity atTable, BookingEntity chargedTo) {
         OrderEntity order = new OrderEntity();
         order.setOpenedByUserId(user.getId());
@@ -183,6 +202,25 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
 
     private static XSSFWorkbook open(byte[] bytes) throws IOException {
         return new XSSFWorkbook(new ByteArrayInputStream(bytes));
+    }
+
+    /** The row whose first cell is that day as a real Excel date. */
+    private static Row findDay(Sheet sheet, String day) {
+        for (Row row : sheet) {
+            if (isDay(row.getCell(0), day)) return row;
+        }
+        throw new AssertionError("No row dated " + day + " on sheet " + sheet.getSheetName());
+    }
+
+    private static boolean isDay(org.apache.poi.ss.usermodel.Cell cell, String day) {
+        return cell != null
+                && cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                && org.apache.poi.ss.usermodel.DateUtil.isCellDateFormatted(cell)
+                && cell.getLocalDateTimeCellValue().toLocalDate().equals(LocalDate.parse(day));
+    }
+
+    private Row orderRow(Sheet sheet, PaymentEntity payment) {
+        return findRowWithCell(sheet, 5, "#" + orderRepository.findById(payment.getOrderId()).orElseThrow().getNumber());
     }
 
     private static Row findRow(Sheet sheet, String firstCell) {
@@ -215,6 +253,7 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
     @Test
     void roomChargedOrderSettledInPeriod_countsOnceThroughItsFolioPayment() throws IOException {
         BookingEntity booking = persistBooking(BookingStatus.PAID, FROM.minusDays(1), FROM.plusDays(1), "Revenue Guest", "3000.00");
+        String unitLabel = putInRoom(booking);
 
         // 06:00 Bangkok on the 10th = 23:00 UTC on the 9th - inside the Bangkok window only.
         PaymentEntity cash = persistPayment(PaymentMethod.CASH, "200.00", LocalDateTime.of(2032, 4, 9, 23, 0), table, null);
@@ -250,19 +289,20 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
             assertThat(amount(total, TOTAL_COLLECTED)).isEqualByComparingTo(independentlyComputedCollected());
 
             // Bangkok days: 06:00 on the 10th lands on the 10th, 01:30 on the 12th on the 12th.
-            assertThat(amount(findRow(summary, "2032-04-10"), TOTAL_COLLECTED)).isEqualByComparingTo("200.00");
-            assertThat(amount(findRow(summary, "2032-04-10"), ROOM_CHARGED)).isEqualByComparingTo("450.00");
-            assertThat(amount(findRow(summary, "2032-04-11"), TOTAL_COLLECTED)).isEqualByComparingTo("450.00");
-            assertThat(amount(findRow(summary, "2032-04-12"), TOTAL_COLLECTED)).isEqualByComparingTo("325.50");
+            assertThat(amount(findDay(summary, "2032-04-10"), TOTAL_COLLECTED)).isEqualByComparingTo("200.00");
+            assertThat(amount(findDay(summary, "2032-04-10"), ROOM_CHARGED)).isEqualByComparingTo("450.00");
+            assertThat(amount(findDay(summary, "2032-04-11"), TOTAL_COLLECTED)).isEqualByComparingTo("450.00");
+            assertThat(amount(findDay(summary, "2032-04-12"), TOTAL_COLLECTED)).isEqualByComparingTo("325.50");
 
             Sheet pos = workbook.getSheet("POS payments");
             assertThat(pos.getLastRowNum()).isEqualTo(4);
-            Row roomChargeRow = findRowWithCell(pos, 5, roomCharge.getOrderId());
+            Row roomChargeRow = orderRow(pos, roomCharge);
             assertThat(roomChargeRow.getCell(2).toString()).isEqualTo("ROOM_CHARGE");
             assertThat(roomChargeRow.getCell(4).toString()).startsWith("No");
-            assertThat(roomChargeRow.getCell(7).toString()).isEqualTo(booking.getId());
-            Row cashRow = findRowWithCell(pos, 5, cash.getOrderId());
-            assertThat(cashRow.getCell(0).toString()).isEqualTo("2032-04-10");
+            assertThat(roomChargeRow.getCell(7).toString()).isEqualTo("Revenue Guest");
+            assertThat(roomChargeRow.getCell(8).toString()).isEqualTo(unitLabel);
+            Row cashRow = orderRow(pos, cash);
+            assertThat(isDay(cashRow.getCell(0), "2032-04-10")).isTrue();
             assertThat(cashRow.getCell(1).toString()).isEqualTo("06:00");
             assertThat(cashRow.getCell(4).toString()).isEqualTo("Yes");
             assertThat(cashRow.getCell(6).toString()).isEqualTo(table.getLabel());
@@ -270,15 +310,23 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
             Sheet folio = workbook.getSheet("Room charge settlements");
             assertThat(folio.getLastRowNum()).isEqualTo(1);
             Row settlementRow = folio.getRow(1);
-            assertThat(settlementRow.getCell(0).toString()).isEqualTo("2032-04-11");
+            assertThat(isDay(settlementRow.getCell(0), "2032-04-11")).isTrue();
             assertThat(settlementRow.getCell(2).toString()).isEqualTo("CASH");
             assertThat(amount(settlementRow, 3)).isEqualByComparingTo("450.00");
-            assertThat(settlementRow.getCell(4).toString()).isEqualTo(booking.getId());
+            String number = "#" + booking.getId().substring(booking.getId().length() - 8);
+            assertThat(settlementRow.getCell(4).toString()).isEqualTo(number);
             assertThat(settlementRow.getCell(5).toString()).isEqualTo("Revenue Guest");
+            assertThat(settlementRow.getCell(6).toString()).isEqualTo(unitLabel);
+            assertThat(settlementRow.getCell(7).toString()).isEqualTo("Payment");
 
             Sheet paid = workbook.getSheet("Paid bookings (info)");
-            Row paidRow = findRow(paid, booking.getId());
-            assertThat(amount(paidRow, 4)).isEqualByComparingTo("3000.00");
+            Row paidRow = findRow(paid, number);
+            assertThat(paidRow.getCell(2).toString()).isEqualTo(unitLabel);
+            assertThat(isDay(paidRow.getCell(4), FROM.plusDays(1).toString())).isTrue();
+            assertThat(amount(paidRow, 5)).isEqualByComparingTo("3000.00");
+            // The bill page's list of the same order names it by the number on its receipt.
+            assertThat(bookingService.listPosOrders(booking.getId())).singleElement()
+                    .satisfies(o -> assertThat("#" + o.getOrderNumber()).isEqualTo(roomChargeRow.getCell(5).toString()));
         }
 
         assertThat(auditLogRepository.findAll()).anySatisfy(e -> {
@@ -306,7 +354,7 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
         try (XSSFWorkbook workbook = open(revenueExportService.export(FROM.toString(), TO.toString()))) {
             Sheet summary = workbook.getSheet("Summary");
             for (LocalDate d = FROM; !d.isAfter(TO); d = d.plusDays(1)) {
-                assertThat(amount(findRow(summary, d.toString()), TOTAL_COLLECTED)).isEqualByComparingTo("0.00");
+                assertThat(amount(findDay(summary, d.toString()), TOTAL_COLLECTED)).isEqualByComparingTo("0.00");
             }
             assertThat(amount(findRow(summary, "Total"), TOTAL_COLLECTED)).isEqualByComparingTo("0.00");
         }

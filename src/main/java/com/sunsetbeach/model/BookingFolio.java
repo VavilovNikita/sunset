@@ -48,6 +48,12 @@ public class BookingFolio {
 
   private Integer roomChargeCount;
 
+  private String roomCharged;
+
+  private String vatRate;
+
+  private String vatIncluded;
+
   public BookingFolio() {
     super();
   }
@@ -55,7 +61,7 @@ public class BookingFolio {
   /**
    * Constructor with only required parameters
    */
-  public BookingFolio(String roomTotal, String earlyDepartureFee, String roomChargesGross, String roomChargesTotal, String folioTotal, String paidTotal, String settledOutside, String balanceDue, String creditBalance, Integer overstayNights, Boolean overstayIncludesTonight, String overstayTotal, Integer roomChargeCount) {
+  public BookingFolio(String roomTotal, String earlyDepartureFee, String roomChargesGross, String roomChargesTotal, String folioTotal, String paidTotal, String settledOutside, String balanceDue, String creditBalance, Integer overstayNights, Boolean overstayIncludesTonight, String overstayTotal, Integer roomChargeCount, String roomCharged, String vatRate, String vatIncluded) {
     this.roomTotal = roomTotal;
     this.earlyDepartureFee = earlyDepartureFee;
     this.roomChargesGross = roomChargesGross;
@@ -69,6 +75,9 @@ public class BookingFolio {
     this.overstayIncludesTonight = overstayIncludesTonight;
     this.overstayTotal = overstayTotal;
     this.roomChargeCount = roomChargeCount;
+    this.roomCharged = roomCharged;
+    this.vatRate = vatRate;
+    this.vatIncluded = vatIncluded;
   }
 
   public BookingFolio roomTotal(String roomTotal) {
@@ -338,6 +347,63 @@ public class BookingFolio {
     this.roomChargeCount = roomChargeCount;
   }
 
+  public BookingFolio roomCharged(String roomCharged) {
+    this.roomCharged = roomCharged;
+    return this;
+  }
+
+  /**
+   * The room as it counts in `folioTotal`: `roomTotal` + `earlyDepartureFee`, or `0.00` when the room is not owed (a cancelled booking, a no-show, a past stay nobody arrived for) - decimal(10,2) rendered as a string. What the printed bill reads to say \"not charged\". 
+   * @return roomCharged
+   */
+  @NotNull 
+  @JsonProperty("roomCharged")
+  public String getRoomCharged() {
+    return roomCharged;
+  }
+
+  public void setRoomCharged(String roomCharged) {
+    this.roomCharged = roomCharged;
+  }
+
+  public BookingFolio vatRate(String vatRate) {
+    this.vatRate = vatRate;
+    return this;
+  }
+
+  /**
+   * The VAT rate in percent (`GET /settings/vat`, e.g. \"7.00\") `vatIncluded` was computed with - the stored rate at the moment of the request.
+   * @return vatRate
+   */
+  @NotNull 
+  @JsonProperty("vatRate")
+  public String getVatRate() {
+    return vatRate;
+  }
+
+  public void setVatRate(String vatRate) {
+    this.vatRate = vatRate;
+  }
+
+  public BookingFolio vatIncluded(String vatIncluded) {
+    this.vatIncluded = vatIncluded;
+    return this;
+  }
+
+  /**
+   * The VAT already inside `folioTotal` (`folioTotal × vatRate / (100 + vatRate)`, half-up to two decimals). Every price is VAT-inclusive: this is a breakdown for the guest's printed bill, never an addition. 
+   * @return vatIncluded
+   */
+  @NotNull 
+  @JsonProperty("vatIncluded")
+  public String getVatIncluded() {
+    return vatIncluded;
+  }
+
+  public void setVatIncluded(String vatIncluded) {
+    this.vatIncluded = vatIncluded;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -360,12 +426,15 @@ public class BookingFolio {
         Objects.equals(this.overstayNights, bookingFolio.overstayNights) &&
         Objects.equals(this.overstayIncludesTonight, bookingFolio.overstayIncludesTonight) &&
         Objects.equals(this.overstayTotal, bookingFolio.overstayTotal) &&
-        Objects.equals(this.roomChargeCount, bookingFolio.roomChargeCount);
+        Objects.equals(this.roomChargeCount, bookingFolio.roomChargeCount) &&
+        Objects.equals(this.roomCharged, bookingFolio.roomCharged) &&
+        Objects.equals(this.vatRate, bookingFolio.vatRate) &&
+        Objects.equals(this.vatIncluded, bookingFolio.vatIncluded);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, amountToMarkPaid, creditBalance, overstayNights, overstayIncludesTonight, overstayTotal, roomChargeCount);
+    return Objects.hash(roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, amountToMarkPaid, creditBalance, overstayNights, overstayIncludesTonight, overstayTotal, roomChargeCount, roomCharged, vatRate, vatIncluded);
   }
 
   @Override
@@ -386,6 +455,9 @@ public class BookingFolio {
     sb.append("    overstayIncludesTonight: ").append(toIndentedString(overstayIncludesTonight)).append("\n");
     sb.append("    overstayTotal: ").append(toIndentedString(overstayTotal)).append("\n");
     sb.append("    roomChargeCount: ").append(toIndentedString(roomChargeCount)).append("\n");
+    sb.append("    roomCharged: ").append(toIndentedString(roomCharged)).append("\n");
+    sb.append("    vatRate: ").append(toIndentedString(vatRate)).append("\n");
+    sb.append("    vatIncluded: ").append(toIndentedString(vatIncluded)).append("\n");
     sb.append("}");
     return sb.toString();
   }

@@ -640,7 +640,7 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"folioTotal\" : \"folioTotal\", \"settledOutside\" : \"settledOutside\", \"balanceDue\" : \"balanceDue\", \"overstayTotal\" : \"overstayTotal\", \"roomTotal\" : \"roomTotal\", \"roomChargesGross\" : \"roomChargesGross\", \"overstayIncludesTonight\" : true, \"amountToMarkPaid\" : \"amountToMarkPaid\", \"creditBalance\" : \"creditBalance\", \"paidTotal\" : \"paidTotal\", \"roomChargeCount\" : 6, \"earlyDepartureFee\" : \"earlyDepartureFee\", \"overstayNights\" : 0, \"roomChargesTotal\" : \"roomChargesTotal\" }";
+                    String exampleString = "{ \"folioTotal\" : \"folioTotal\", \"settledOutside\" : \"settledOutside\", \"balanceDue\" : \"balanceDue\", \"overstayTotal\" : \"overstayTotal\", \"vatRate\" : \"vatRate\", \"roomTotal\" : \"roomTotal\", \"roomChargesGross\" : \"roomChargesGross\", \"overstayIncludesTonight\" : true, \"amountToMarkPaid\" : \"amountToMarkPaid\", \"creditBalance\" : \"creditBalance\", \"paidTotal\" : \"paidTotal\", \"roomCharged\" : \"roomCharged\", \"roomChargeCount\" : 6, \"earlyDepartureFee\" : \"earlyDepartureFee\", \"vatIncluded\" : \"vatIncluded\", \"overstayNights\" : 0, \"roomChargesTotal\" : \"roomChargesTotal\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -767,7 +767,7 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "[ { \"amount\" : \"amount\", \"orderId\" : \"orderId\", \"paidAt\" : \"2000-01-23T04:56:07.000+00:00\", \"items\" : [ { \"quantity\" : 0, \"name\" : \"name\" }, { \"quantity\" : 0, \"name\" : \"name\" } ] }, { \"amount\" : \"amount\", \"orderId\" : \"orderId\", \"paidAt\" : \"2000-01-23T04:56:07.000+00:00\", \"items\" : [ { \"quantity\" : 0, \"name\" : \"name\" }, { \"quantity\" : 0, \"name\" : \"name\" } ] } ]";
+                    String exampleString = "[ { \"amount\" : \"amount\", \"orderNumber\" : 0, \"orderId\" : \"orderId\", \"paidAt\" : \"2000-01-23T04:56:07.000+00:00\", \"items\" : [ { \"quantity\" : 6, \"name\" : \"name\" }, { \"quantity\" : 6, \"name\" : \"name\" } ] }, { \"amount\" : \"amount\", \"orderNumber\" : 0, \"orderId\" : \"orderId\", \"paidAt\" : \"2000-01-23T04:56:07.000+00:00\", \"items\" : [ { \"quantity\" : 6, \"name\" : \"name\" }, { \"quantity\" : 6, \"name\" : \"name\" } ] } ]";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
