@@ -46,22 +46,22 @@ public final class NotificationMessages {
         MENU_SHIFTS, MENU_DAY, MENU_MONTH, MENU_REQUESTS, MENU_SETTINGS, MENU_PENDING, MENU_VACATION,
         BOT_MENU, BOT_FEATURE_OFF, BOT_NOT_ALLOWED, BOT_BUTTON_EXPIRED, BOT_CANCELLED,
         BTN_APPROVE, BTN_REJECT, BTN_MOVE, BTN_DELETE, BTN_WITHDRAW, BTN_SKIP, BTN_CANCEL, BTN_EVE_ON, BTN_EVE_OFF, BTN_VAC_SET, BTN_VAC_CLEAR,
-        SHIFTS_TITLE, SHIFTS_NONE, SHIFT_LINE, TAG_TODAY, TAG_TOMORROW, SHIFT_REQUEST_TAG,
+        SHIFTS_TITLE, SHIFTS_NONE, SHIFT_LINE, SHIFTS_TOO_LATE, TAG_TODAY, TAG_TOMORROW, SHIFT_REQUEST_TAG,
         MOVE_PICK, MOVE_NO_DATES, ASK_REASON, ASK_REASON_OPTIONAL, REASON_TOO_LONG, REQUEST_SENT, REQUEST_WITHDRAWN,
         REJ_DISABLED, REJ_NOT_YOURS, REJ_LOCKED, REJ_TOO_LATE, REJ_TODAY, REJ_PAST, REJ_TARGET, REJ_TARGET_BUSY, REJ_PENDING,
         REJ_TARGET_PAST, REJ_TARGET_FAR, REJ_TARGET_SAME, REJ_TARGET_SOON, MOVE_OTHER_DATE, MOVE_CALENDAR, MOVE_CALENDAR_TYPED, MOVE_DATE_UNREADABLE,
         REJ_NOT_A_SHIFT, REJ_REASON_REQUIRED,
-        DAY_TITLE, DAY_NO_SHIFT, DAY_SHIFT, DAY_STATE, DAY_PUNCHES, DAY_NO_PUNCHES, DAY_IN, DAY_OUT,
+        DAY_TITLE, DAY_NO_SHIFT, DAY_SHIFT, DAY_STATE, DAY_TERMINAL_DOWN, DAY_PUNCHES, DAY_NO_PUNCHES, DAY_IN, DAY_OUT,
         STATE_NOT_YET_ARRIVED, STATE_ON_SHIFT, STATE_FINISHED, STATE_SCHEDULED, STATE_ARRIVING_SOON, STATE_LATE, STATE_BETWEEN_SHIFTS, STATE_MISSED,
         MONTH_SUMMARY,
         REQUESTS_TITLE, REQUESTS_NONE, REQUEST_LINE, STATUS_PENDING, STATUS_APPROVED, STATUS_REJECTED, STATUS_CANCELLED, STATUS_EXPIRED,
         SETTINGS_TEXT, WORD_ON, WORD_OFF, LANG_CHANGED, EVE_CHANGED,
-        PENDING_TITLE, PENDING_NONE, PENDING_ITEM, TOAST_APPROVED, TOAST_REJECTED, TOAST_ALREADY,
+        PENDING_TITLE, PENDING_NONE, PENDING_ITEM, REJECT_ASK, REJECT_ASK_TEXT, BTN_ADD_REASON, TOAST_APPROVED, TOAST_REJECTED, TOAST_ALREADY,
         VAC_STATUS, VAC_NONE, VAC_ASK_FROM, VAC_ASK_TO, VAC_BAD_DATE, VAC_SAVED, VAC_CLEARED, VAC_NO_HR,
         /** Role screens and the morning messages (texts in {@link StaffBotScreenTexts}). */
         MENU_TASKS, MENU_BLOCKS, MENU_PROCEDURES, MENU_ONSHIFT, MENU_SUMMARY,
         TASKS_TITLE, TASKS_NONE, TASKS_MORE, TASK_LINE, TASK_CLOSED_LINE, TASK_STATE_OPEN, TASK_STATE_IN_PROGRESS, TASK_STATE_DONE,
-        TASK_BLOCK_UNTIL, TASK_NO_BLOCK, BTN_TASK_START, BTN_TASK_DONE, TOAST_TASK_STARTED, TOAST_TASK_DONE, TOAST_TASK_ALREADY,
+        TASK_BLOCK_UNTIL, TASK_NO_BLOCK, BTN_TASK_START, BTN_TASK_DONE, TASK_ASK_CLOSE, TASK_ASK_CLOSE_ROOM, BTN_YES, BTN_NO, TOAST_TASK_STARTED, TOAST_TASK_DONE, TOAST_TASK_ALREADY,
         BLOCKS_TITLE, BLOCKS_NONE, BLOCK_LINE,
         PROC_TITLE, PROC_NONE, PROC_DAY_NONE, PROC_LINE, PROC_ROOM, THERAPIST_MORNING, SETTINGS_THERAPIST, BTN_MORNING_ON, BTN_MORNING_OFF, MORNING_CHANGED,
         ONSHIFT_TITLE, ONSHIFT_TERMINAL_SILENT, ONSHIFT_TERMINAL_NONE, ONSHIFT_NOBODY, ONSHIFT_AREA_NONE, ONSHIFT_ROSTER,
@@ -158,13 +158,18 @@ public final class NotificationMessages {
     private NotificationMessages() {
     }
 
-    /** Fills {@code {placeholders}} from {@code params} (a missing one becomes empty) and trims what is left. */
+    /**
+     * Fills {@code {placeholders}} from {@code params} (a missing one becomes empty) and trims what is left - except the space or line
+     * break a template itself begins with: that is a fragment another text is continued by ("Reason: ..." on a line of its
+     * own), and trimmed it stuck to the word before it.
+     */
     public static String render(Key key, NotificationLanguage language, Map<String, String> params) {
         String text = TEXTS.get(key).get(language);
+        String lead = text.substring(0, text.length() - text.stripLeading().length());
         for (Map.Entry<String, String> param : params.entrySet()) {
             text = text.replace("{" + param.getKey() + "}", param.getValue() == null ? "" : param.getValue());
         }
-        return text.replaceAll("\\{[a-zA-Z]+}", "").strip();
+        return lead + text.replaceAll("\\{[a-zA-Z]+}", "").strip();
     }
 
     /** The label of a button for an action kind ({@link NotificationAction.Kinds}) in the reader's language. */

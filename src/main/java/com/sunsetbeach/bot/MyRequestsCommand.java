@@ -59,7 +59,8 @@ public class MyRequestsCommand implements BotCommandHandler {
         for (ShiftChangeRequestEntity r : requests) {
             lines.add("- " + ctx.t(Key.REQUEST_LINE, Map.of(
                     "what", requestService.describe(r, ctx.language()),
-                    "status", ctx.t(ShiftBotSupport.statusKey(r.getStatus())))));
+                    "status", ctx.t(ShiftBotSupport.statusKey(r.getStatus()))))
+                    + (r.getDecisionComment() == null ? "" : ctx.t(Key.FRAG_COMMENT, Map.of("comment", r.getDecisionComment()))));
             if ("PENDING".equals(r.getStatus())) {
                 withdraw.add(BotReply.Button.of(
                         ctx.t(Key.BTN_WITHDRAW, Map.of("date", BotText.date(r.getShiftDate(), ctx.language()))),

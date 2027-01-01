@@ -539,7 +539,7 @@ public class ShiftChangeRequest {
     sb.append("    type: ").append(toIndentedString(type)).append("\n");
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
     sb.append("    channel: ").append(toIndentedString(channel)).append("\n");
-    sb.append("    reason: ").append(toIndentedString(reason)).append("\n");
+    sb.append("    reason: ").append("[REDACTED]").append("\n");
     sb.append("    shiftDate: ").append(toIndentedString(shiftDate)).append("\n");
     sb.append("    shiftCode: ").append(toIndentedString(shiftCode)).append("\n");
     sb.append("    shiftTimes: ").append(toIndentedString(shiftTimes)).append("\n");
@@ -549,7 +549,7 @@ public class ShiftChangeRequest {
     sb.append("    decidedByUserId: ").append(toIndentedString(decidedByUserId)).append("\n");
     sb.append("    decidedByName: ").append(toIndentedString(decidedByName)).append("\n");
     sb.append("    decidedAt: ").append(toIndentedString(decidedAt)).append("\n");
-    sb.append("    decisionComment: ").append(toIndentedString(decisionComment)).append("\n");
+    sb.append("    decisionComment: ").append("[REDACTED]").append("\n");
     sb.append("    expiredReason: ").append(toIndentedString(expiredReason)).append("\n");
     sb.append("    callerMayDecide: ").append(toIndentedString(callerMayDecide)).append("\n");
     sb.append("    requiresAdministrator: ").append(toIndentedString(requiresAdministrator)).append("\n");

@@ -6,6 +6,7 @@ import com.sunsetbeach.model.User;
 import com.sunsetbeach.model.UserActiveUpdateInput;
 import com.sunsetbeach.model.UserCreateInput;
 import com.sunsetbeach.model.UserCredentialsInput;
+import com.sunsetbeach.model.UserEmailUpdateInput;
 import com.sunsetbeach.model.UserEnrollmentNumberUpdateInput;
 import com.sunsetbeach.model.UserFullNameUpdateInput;
 import com.sunsetbeach.model.UserFunctionsUpdateInput;
@@ -55,6 +56,11 @@ public class UserController implements UsersApi {
     @Override
     public ResponseEntity<User> grantUserCredentials(String id, UserCredentialsInput userCredentialsInput) {
         return ResponseEntity.ok(userService.grantCredentials(id, userCredentialsInput.getEmail(), userCredentialsInput.getPassword()));
+    }
+
+    @Override
+    public ResponseEntity<User> updateUserEmail(String id, UserEmailUpdateInput userEmailUpdateInput) {
+        return ResponseEntity.ok(userService.updateEmail(id, userEmailUpdateInput.getEmail()));
     }
 
     @Override

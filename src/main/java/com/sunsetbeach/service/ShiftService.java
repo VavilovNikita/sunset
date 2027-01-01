@@ -509,8 +509,8 @@ public class ShiftService {
     }
 
     private static Specification<ShiftEntity> buildListSpecification(String from, String to, String staffId, java.time.ZoneId zone) {
-        LocalDate fromDate = from != null ? LocalDate.parse(from) : null;
-        LocalDate toDate = to != null ? LocalDate.parse(to) : null;
+        LocalDate fromDate = from != null ? HotelDay.requireSensible("from", LocalDate.parse(from)) : null;
+        LocalDate toDate = to != null ? HotelDay.requireSensible("to", LocalDate.parse(to)) : null;
 
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();

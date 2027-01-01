@@ -595,6 +595,69 @@ class StaffBotTests extends NotificationTestBase {
     }
 
     @Test
+    void myDay_withNoWorkingTerminal_neverSaysLateOrAbsent() {
+        entry(employee, TODAY_);
+        clock.set(DAY + "T12:00");
+        touchDevice(healthyDevice("K60"), DAY + "T12:00");
+        say(employeeChat, "/today");
+        assertThat(telegram.lastTo(employeeChat).text()).contains("Status: late");
+
+        deviceRepository.findAll().stream().filter(d -> deviceIds.contains(d.getId())).forEach(d -> {
+            d.setActive(false);
+            deviceRepository.saveAndFlush(d);
+        });
+        say(employeeChat, "/today");
+        assertThat(telegram.lastTo(employeeChat).text())
+                .contains("The attendance terminal is not working")
+                .doesNotContain("Status: late").doesNotContain("No scans yet");
+    }
+
+    @Test
+    void myShifts_saysWhyANearShiftHasNoButtons_andNamesTheDepartment() {
+        botSettings(s -> s.setRequestMinHoursBefore(48));
+        entry(employee, TODAY_.plusDays(1));
+        say(employeeChat, "/shifts");
+        assertThat(telegram.lastTo(employeeChat).text()).contains(" (tomorrow): ").contains(" - Restaurant").doesNotContain("RESTAURANT")
+                .contains("no later than 48 h before it starts");
+
+        botSettings(s -> s.setRequestMinHoursBefore(1));
+        say(employeeChat, "/shifts");
+        assertThat(telegram.lastTo(employeeChat).text()).doesNotContain("h before it starts");
+    }
+
+    @Test
+    void reject_offersAReason_andTheEmployeeReadsIt() {
+        ShiftChangeRequestEntity request = file(entry(employee, SHIFT_DAY), ShiftChangeRequestType.DELETE, null, "x");
+        deliveryService.runOnce();
+        assertThat(telegram.lastTo(hrChat).text()).contains(".\nReason: x");
+        press(hrChat, FakeTelegramClient.callbackOf(telegram.lastTo(hrChat), "Reject"));
+        assertThat(reload(request).getStatus()).as("Reject only asks").isEqualTo("PENDING");
+
+        press(hrChat, FakeTelegramClient.callbackOf(telegram.lastTo(hrChat), "Add a reason"));
+        say(hrChat, "a".repeat(301));
+        assertThat(reload(request).getStatus()).isEqualTo("PENDING");
+        say(hrChat, "We are full that day");
+
+        assertThat(reload(request).getStatus()).isEqualTo("REJECTED");
+        assertThat(reload(request).getDecisionComment()).isEqualTo("We are full that day");
+        assertThat(notificationsOf(employee, "SHIFT_REQUEST_DECIDED")).singleElement()
+                .satisfies(n -> assertThat(n.getText()).contains("\nComment: We are full that day"));
+        say(employeeChat, "/requests");
+        assertThat(telegram.lastTo(employeeChat).text()).contains("rejected\nComment: We are full that day");
+    }
+
+    @Test
+    void reject_canSkipTheReason() {
+        ShiftChangeRequestEntity request = file(entry(employee, SHIFT_DAY), ShiftChangeRequestType.DELETE, null, "x");
+        say(hrChat, "/pending");
+        press(hrChat, FakeTelegramClient.callbackOf(telegram.lastTo(hrChat), "Reject"));
+        press(hrChat, FakeTelegramClient.callbackOf(telegram.lastTo(hrChat), "Skip"));
+
+        assertThat(reload(request).getStatus()).isEqualTo("REJECTED");
+        assertThat(reload(request).getDecisionComment()).isNull();
+    }
+
+    @Test
     void theHrDirectorSetsTheLeaveInTheBot_andTheAdministratorsTakeOver() {
         UserEntity admin = admin("Admin");
         say(hrChat, "/vacation");
@@ -604,7 +667,8 @@ class StaffBotTests extends NotificationTestBase {
         say(hrChat, "not a date");
         assertThat(telegram.lastTo(hrChat).text()).contains("not a date like");
         say(hrChat, TODAY.minusDays(1).toString());
-        say(hrChat, TODAY.plusDays(2).toString());
+        // The same ways of writing a date as for moving a shift.
+        say(hrChat, java.time.format.DateTimeFormatter.ofPattern("dd.MM").format(TODAY_.plusDays(2)));
 
         UserEntity reloaded = userRepository.findById(hr.getId()).orElseThrow();
         assertThat(reloaded.getHrVacationFrom()).isEqualTo(TODAY.minusDays(1));

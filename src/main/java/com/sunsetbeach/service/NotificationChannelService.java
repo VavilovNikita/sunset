@@ -310,27 +310,40 @@ public class NotificationChannelService {
 
     /** Handles one incoming private message and answers it. Never throws. */
     public void handleUpdate(TelegramUpdate update) {
+        handleUpdate(update, telegram::sendMessage);
+    }
+
+    public interface LinkedSender {
+        void send(String chatId, String text) throws TelegramException;
+    }
+
+    /** {@code sendLinked} sends the one answer that opens the bot to the person: "Linked". */
+    public void handleUpdate(TelegramUpdate update, LinkedSender sendLinked) {
         if (update.chatId() == null || update.text() == null) {
             return;
         }
-        String reply;
+        Answer reply;
         try {
             reply = replyTo(update.chatId(), update.text().strip());
         } catch (RuntimeException e) {
             log.error("Handling a Telegram message failed", e);
             return;
         }
-        if (reply == null) {
-            return;
-        }
         try {
-            telegram.sendMessage(update.chatId(), reply);
+            if (reply.linked()) {
+                sendLinked.send(update.chatId(), reply.text());
+            } else {
+                telegram.sendMessage(update.chatId(), reply.text());
+            }
         } catch (TelegramException e) {
             log.warn("Could not answer a Telegram chat: {}", e.getMessage());
         }
     }
 
-    private String replyTo(String chatId, String text) {
+    private record Answer(String text, boolean linked) {
+    }
+
+    private Answer replyTo(String chatId, String text) {
         NotificationLanguage chatLanguage = linkRepository.findByChannelAndExternalId(TELEGRAM, chatId)
                 .flatMap(l -> userRepository.findById(l.getUserId()))
                 .map(this::languageOf)
@@ -341,12 +354,12 @@ public class NotificationChannelService {
         String bare = command.contains("@") ? command.substring(0, command.indexOf('@')) : command;
 
         if (bare.equalsIgnoreCase("/stop")) {
-            return stop(chatId, chatLanguage);
+            return new Answer(stop(chatId, chatLanguage), false);
         }
         if (bare.equalsIgnoreCase("/start") && !argument.isEmpty()) {
             return link(chatId, argument);
         }
-        return NotificationMessages.render(NotificationMessages.Key.BOT_HELP, chatLanguage, Map.of());
+        return new Answer(NotificationMessages.render(NotificationMessages.Key.BOT_HELP, chatLanguage, Map.of()), false);
     }
 
     private String stop(String chatId, NotificationLanguage language) {
@@ -360,10 +373,10 @@ public class NotificationChannelService {
         return NotificationMessages.render(NotificationMessages.Key.BOT_UNLINKED, language, Map.of());
     }
 
-    private String link(String chatId, String code) {
+    private Answer link(String chatId, String code) {
         NotificationLanguage fallback = defaultLanguage();
         if (!CODE_SHAPE.matcher(code).matches()) {
-            return NotificationMessages.render(NotificationMessages.Key.BOT_LINK_INVALID, fallback, Map.of());
+            return new Answer(NotificationMessages.render(NotificationMessages.Key.BOT_LINK_INVALID, fallback, Map.of()), false);
         }
         try {
             // One transaction: a chat that turns out to be taken rolls the spent code back, so the link stays usable.
@@ -392,7 +405,7 @@ public class NotificationChannelService {
                 return new Linked(user, previousChat != null && !previousChat.equals(chatId) ? previousChat : null);
             });
             if (linked == null) {
-                return NotificationMessages.render(NotificationMessages.Key.BOT_LINK_INVALID, fallback, Map.of());
+                return new Answer(NotificationMessages.render(NotificationMessages.Key.BOT_LINK_INVALID, fallback, Map.of()), false);
             }
             auditLogService.recordSystemAction(
                     AuditAction.NOTIFICATION_CHANNEL_LINKED, AuditEntityType.USER, linked.user().getId(),
@@ -400,10 +413,10 @@ public class NotificationChannelService {
             if (linked.replacedChat() != null) {
                 tellReplacedChat(linked);
             }
-            return NotificationMessages.render(
-                    NotificationMessages.Key.BOT_LINKED, languageOf(linked.user()), Map.of("name", linked.user().getName()));
+            return new Answer(NotificationMessages.render(
+                    NotificationMessages.Key.BOT_LINKED, languageOf(linked.user()), Map.of("name", linked.user().getName())), true);
         } catch (ChatTaken | DataIntegrityViolationException e) {
-            return NotificationMessages.render(NotificationMessages.Key.BOT_CHAT_TAKEN, fallback, Map.of());
+            return new Answer(NotificationMessages.render(NotificationMessages.Key.BOT_CHAT_TAKEN, fallback, Map.of()), false);
         }
     }
 

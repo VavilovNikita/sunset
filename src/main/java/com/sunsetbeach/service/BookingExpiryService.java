@@ -15,12 +15,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Auto-cancels unconfirmed public bookings that have sat in {@code NEW} for too long, the same
@@ -88,6 +90,7 @@ public class BookingExpiryService {
     private final GymReservationService gymReservations;
     private final int expiryBusinessDays;
     private final Clock clock;
+    private final TransactionTemplate tx;
 
     public BookingExpiryService(
             BookingRepository bookingRepository,
@@ -103,8 +106,10 @@ public class BookingExpiryService {
             // flood of fake NEW bookings self-heals within a couple of working days instead of
             // holding inventory for months.
             @Value("${app.booking.new-booking-expiry-business-days:2}") int expiryBusinessDays,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
         this.clock = clock;
+        this.tx = new TransactionTemplate(transactionManager);
         this.bookingRepository = bookingRepository;
         this.roomRepository = roomRepository;
         this.emailService = emailService;
@@ -121,60 +126,79 @@ public class BookingExpiryService {
      * nothing.
      */
     @Scheduled(fixedDelayString = "${app.booking.expiry-sweep-interval-ms:900000}")
-    @Transactional
     public void sweepUnconfirmedPublicBookings() {
-        List<BookingEntity> candidates = bookingRepository.findByStatusAndSourceForUpdate(BookingStatus.NEW, BookingSource.PUBLIC);
-        if (candidates.isEmpty()) {
-            return;
-        }
-
         // createdAt is UTC, so "today" is too - both sides of the business-day count in one zone.
         LocalDate today = TimestampFormat.nowUtc(clock).toLocalDate();
         List<BookingEntity> toRemind = new ArrayList<>();
-        Map<String, RoomEntity> roomsByRoomId = new HashMap<>();
 
-        for (BookingEntity booking : candidates) {
-            int businessDaysWaiting = BusinessDayCounter.countBusinessDaysBetween(booking.getCreatedAt().toLocalDate(), today);
-
+        for (BookingEntity candidate : bookingRepository.findByStatusAndSource(BookingStatus.NEW, BookingSource.PUBLIC)) {
+            int businessDaysWaiting = BusinessDayCounter.countBusinessDaysBetween(candidate.getCreatedAt().toLocalDate(), today);
             if (businessDaysWaiting >= expiryBusinessDays) {
-                BookingStatus oldStatus = booking.getStatus();
-                booking.setStatus(BookingStatus.CANCELLED);
-                BookingEntity saved = bookingRepository.save(booking);
-                // The guest is not coming - free the therapist and spa table they were booked on.
-                spaBookingCancellation.onBookingCancelled(saved);
-                gymReservations.onBookingEnded(saved, "Booking cancelled");
-                log.info(
-                        "Auto-cancelled unconfirmed public booking {} ({} business day(s) unconfirmed) - guest not notified, "
-                                + "see BookingExpiryService's javadoc",
-                        booking.getId(),
-                        businessDaysWaiting);
-                // Deliberately NOT emailService.sendGuestStatusEmail(...) here - see the class
-                // javadoc for why an automated guest-facing cancellation notice is the wrong
-                // move for a request the hotel simply never got to, as opposed to one a human
-                // actually declined via BookingService.updateStatus.
-                String roomName = roomRepository.findById(saved.getRoomId()).map(RoomEntity::getName).orElse(saved.getRoomId());
-                auditLogService.recordSystemAction(
-                        AuditAction.BOOKING_STATUS_CHANGED,
-                        AuditEntityType.BOOKING,
-                        saved.getId(),
-                        "Status changed from " + oldStatus.getValue() + " to " + saved.getStatus().getValue() + " for "
-                                + saved.getGuestName() + " in " + roomName + " - auto-cancelled after " + businessDaysWaiting
-                                + " business day(s) unconfirmed, guest not notified");
-            } else if (businessDaysWaiting >= expiryBusinessDays - 1 && !booking.isExpiryReminderSent()) {
+                try {
+                    tx.executeWithoutResult(status -> cancel(candidate.getId(), businessDaysWaiting));
+                } catch (RuntimeException e) {
+                    log.error("Could not auto-cancel unconfirmed public booking {} - the others go on, this one is tried again next time",
+                            candidate.getId(), e);
+                }
+            } else if (businessDaysWaiting >= expiryBusinessDays - 1 && !candidate.isExpiryReminderSent()) {
                 // Collected, not emailed immediately - see the class javadoc and
                 // EmailService#sendBookingExpiringReminderDigestEmail for why every booking that
                 // crosses the threshold this sweep goes into one email, not one each.
-                toRemind.add(booking);
-                roomRepository.findById(booking.getRoomId()).ifPresent(room -> roomsByRoomId.put(booking.getRoomId(), room));
+                toRemind.add(candidate);
             }
         }
 
         if (!toRemind.isEmpty()) {
+            Map<String, RoomEntity> roomsByRoomId = new HashMap<>();
+            roomRepository.findAllById(toRemind.stream().map(BookingEntity::getRoomId).distinct().toList())
+                    .forEach(room -> roomsByRoomId.put(room.getId(), room));
             emailService.sendBookingExpiringReminderDigestEmail(toRemind, roomsByRoomId);
-            for (BookingEntity booking : toRemind) {
-                booking.setExpiryReminderSent(true);
+            for (BookingEntity reminded : toRemind) {
+                tx.executeWithoutResult(status -> unconfirmedForUpdate(reminded.getId()).ifPresent(booking -> {
+                    booking.setExpiryReminderSent(true);
+                    bookingRepository.save(booking);
+                }));
             }
-            bookingRepository.saveAll(toRemind);
         }
+    }
+
+    /**
+     * The row locked and read afresh: staff may have confirmed it since the list was read (audit
+     * finding H5) - their change waits for this one, or this one for theirs and then does nothing.
+     */
+    private Optional<BookingEntity> unconfirmedForUpdate(String bookingId) {
+        return bookingRepository.findByIdForUpdate(bookingId).filter(booking -> booking.getStatus() == BookingStatus.NEW);
+    }
+
+    /** One booking in its own transaction: one that cannot be cancelled used to roll back, and so block, all the others. */
+    private void cancel(String bookingId, int businessDaysWaiting) {
+        BookingEntity booking = unconfirmedForUpdate(bookingId).orElse(null);
+        if (booking == null) {
+            return;
+        }
+        BookingStatus oldStatus = booking.getStatus();
+        booking.setStatus(BookingStatus.CANCELLED);
+        BookingEntity saved = bookingRepository.save(booking);
+        // The guest is not coming - free the therapist and spa table they were booked on.
+        spaBookingCancellation.onBookingCancelled(saved);
+        gymReservations.onBookingEnded(saved, "Booking cancelled");
+        log.info(
+                "Auto-cancelled unconfirmed public booking {} ({} business day(s) unconfirmed) - guest not notified, "
+                        + "see BookingExpiryService's javadoc",
+                booking.getId(),
+                businessDaysWaiting);
+        // Deliberately NOT emailService.sendGuestStatusEmail(...) here - see the class
+        // javadoc for why an automated guest-facing cancellation notice is the wrong
+        // move for a request the hotel simply never got to, as opposed to one a human
+        // actually declined via BookingService.updateStatus.
+        String roomName = roomRepository.findById(saved.getRoomId()).map(RoomEntity::getName).orElse(saved.getRoomId());
+        bookingRepository.flush(); // the history entry commits on its own: only once the change itself has been accepted
+        auditLogService.recordSystemAction(
+                AuditAction.BOOKING_STATUS_CHANGED,
+                AuditEntityType.BOOKING,
+                saved.getId(),
+                "Status changed from " + oldStatus.getValue() + " to " + saved.getStatus().getValue() + " for "
+                        + saved.getGuestName() + " in " + roomName + " - auto-cancelled after " + businessDaysWaiting
+                        + " business day(s) unconfirmed, guest not notified");
     }
 }

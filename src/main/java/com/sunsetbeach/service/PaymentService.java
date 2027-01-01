@@ -39,8 +39,8 @@ public class PaymentService {
      */
     @Transactional(readOnly = true)
     public PaymentsSummary getSummary(String from, String to) {
-        LocalDate fromDate = LocalDate.parse(from);
-        LocalDate toDate = LocalDate.parse(to);
+        LocalDate fromDate = HotelDay.requireSensible("from", LocalDate.parse(from));
+        LocalDate toDate = HotelDay.requireSensible("to", LocalDate.parse(to));
         if (fromDate.isAfter(toDate)) {
             throw ValidationException.field("to", "must be on or after from");
         }

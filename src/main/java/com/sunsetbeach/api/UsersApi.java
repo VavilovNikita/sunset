@@ -12,6 +12,7 @@ import com.sunsetbeach.model.User;
 import com.sunsetbeach.model.UserActiveUpdateInput;
 import com.sunsetbeach.model.UserCreateInput;
 import com.sunsetbeach.model.UserCredentialsInput;
+import com.sunsetbeach.model.UserEmailUpdateInput;
 import com.sunsetbeach.model.UserEnrollmentNumberUpdateInput;
 import com.sunsetbeach.model.UserFullNameUpdateInput;
 import com.sunsetbeach.model.UserFunctionsUpdateInput;
@@ -101,7 +102,7 @@ public interface UsersApi {
 
     /**
      * PATCH /users/{id}/credentials : Give a no-login staff account the ability to authenticate
-     * Requires an authenticated session with role &#x60;ADMIN&#x60;. For a &#x60;User&#x60; created without an &#x60;email&#x60;/&#x60;password&#x60; (see &#x60;UserCreateInput&#x60;) - a dishwasher who becomes a receptionist, say. Sets both at once; the account can log in immediately afterward. Rejected with 409 if the target already has an email - this endpoint&#39;s only job is the no-login-to-login transition, not changing an existing login email (there is no such operation today). 
+     * Requires an authenticated session with role &#x60;ADMIN&#x60;. For a &#x60;User&#x60; created without an &#x60;email&#x60;/&#x60;password&#x60; (see &#x60;UserCreateInput&#x60;) - a dishwasher who becomes a receptionist, say. Sets both at once; the account can log in immediately afterward. Rejected with 409 if the target already has an email - this endpoint&#39;s only job is the no-login-to-login transition; an existing email is changed with &#x60;PATCH /users/{id}/email&#x60;. 
      *
      * @param id  (required)
      * @param userCredentialsInput  (required)
@@ -288,6 +289,69 @@ public interface UsersApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"warning\" : \"warning\", \"user\" : { \"overtimeEligible\" : true, \"staffArea\" : \"\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"role\" : \"ADMIN\", \"functions\" : [ \"ENGINEER\", \"ENGINEER\" ], \"enrollmentNumber\" : 0, \"name\" : \"name\", \"fullName\" : \"fullName\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * PATCH /users/{id}/email : Correct the email a staff user signs in with
+     * Requires role &#x60;ADMIN&#x60;. For a mistyped address or a changed mailbox. The address is trimmed and stored in lower case. Bumps &#x60;tokenVersion&#x60;, so every token already issued to this user stops working on its next request (an administrator changing their own email signs in again too); the password stays the same. 409 if another account has the address (letter case ignored), or if this user has no sign-in yet (&#x60;PATCH /users/{id}/credentials&#x60; gives one). Saving the same address changes nothing. 
+     *
+     * @param id  (required)
+     * @param userEmailUpdateInput  (required)
+     * @return Updated user. (status code 200)
+     *         or Body failed validation. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     *         or User not found. (status code 404)
+     *         or Another account has this email, or this user has no sign-in yet. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.PATCH,
+        value = "/users/{id}/email",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<User> updateUserEmail(
+         @PathVariable("id") String id,
+         @Valid @RequestBody UserEmailUpdateInput userEmailUpdateInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"overtimeEligible\" : true, \"staffArea\" : \"\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"role\" : \"ADMIN\", \"functions\" : [ \"ENGINEER\", \"ENGINEER\" ], \"enrollmentNumber\" : 0, \"name\" : \"name\", \"fullName\" : \"fullName\", \"active\" : true, \"id\" : \"id\", \"email\" : \"email\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

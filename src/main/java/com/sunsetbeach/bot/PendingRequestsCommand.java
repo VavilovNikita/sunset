@@ -4,6 +4,8 @@ import com.sunsetbeach.entity.ShiftChangeRequestEntity;
 import com.sunsetbeach.entity.StaffActionEntity;
 import com.sunsetbeach.entity.StaffBotSettingsEntity;
 import com.sunsetbeach.entity.UserEntity;
+import com.sunsetbeach.entity.BotConversationEntity;
+import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.model.ShiftChangeRequestChannel;
 import com.sunsetbeach.notification.NotificationAction;
@@ -28,23 +30,30 @@ import org.springframework.stereotype.Component;
  *
  * <p>Pressing a button decides through {@link ShiftChangeRequestService#decide}, which re-checks that the
  * person is one of today's deciders <em>now</em> and is idempotent: a request someone else settled meanwhile
- * answers with its current status and changes nothing.
+ * answers with its current status and changes nothing. <b>Reject does not reject yet</b>: it offers "Add a reason" (the next
+ * typed message, shown to the employee) or "Skip", and the request stays waiting until one of them is done - the employee
+ * gets one message, with the reason in it.
  */
 @Component
-public class PendingRequestsCommand implements BotCommandHandler, BotActionHandler {
+public class PendingRequestsCommand implements BotCommandHandler, BotActionHandler, BotDialogueHandler {
 
     private static final int SHOWN = 10;
+    /** The dialogue waiting for the reason; the request's id is in the conversation's {@code entryId}. */
+    private static final String REASON_STATE = "REJECT_REASON";
 
     private final ShiftChangeRequestRepository requestRepository;
     private final ShiftChangeRequestService requestService;
     private final ShiftRequestDeciderService deciderService;
     private final ShiftRequestMessageSync messageSync;
+    private final BotConversations conversations;
 
     public PendingRequestsCommand(
             ShiftChangeRequestRepository requestRepository,
             ShiftChangeRequestService requestService,
             ShiftRequestDeciderService deciderService,
-            ShiftRequestMessageSync messageSync) {
+            ShiftRequestMessageSync messageSync,
+            BotConversations conversations) {
+        this.conversations = conversations;
         this.requestRepository = requestRepository;
         this.requestService = requestService;
         this.deciderService = deciderService;
@@ -102,15 +111,62 @@ public class PendingRequestsCommand implements BotCommandHandler, BotActionHandl
 
     @Override
     public Set<String> kinds() {
-        return Set.of(NotificationAction.Kinds.SHIFT_REQUEST_APPROVE, NotificationAction.Kinds.SHIFT_REQUEST_REJECT);
+        return Set.of(NotificationAction.Kinds.SHIFT_REQUEST_APPROVE, NotificationAction.Kinds.SHIFT_REQUEST_REJECT,
+                NotificationAction.Kinds.SHIFT_REJECT_REASON, NotificationAction.Kinds.SHIFT_REJECT_SKIP);
     }
 
     @Override
     public List<BotReply> handle(BotContext ctx, StaffActionEntity action) {
+        ShiftChangeRequestEntity current = requestRepository.findById(action.getSubjectId()).orElse(null);
+        // A request settled meanwhile falls through to decide(), which answers with its status.
+        if (current != null && "PENDING".equals(current.getStatus())) {
+            if (NotificationAction.Kinds.SHIFT_REQUEST_REJECT.equals(action.getKind())) {
+                requireMayDecide(ctx, current);
+                return List.of(BotReply.text(ctx.t(Key.REJECT_ASK, Map.of("item", requestService.summaryText(current, ctx.language())))).row(
+                        BotReply.Button.of(ctx.t(Key.BTN_ADD_REASON), NotificationAction.Kinds.SHIFT_REJECT_REASON, current.getId()),
+                        BotReply.Button.of(ctx.t(Key.BTN_SKIP), NotificationAction.Kinds.SHIFT_REJECT_SKIP, current.getId())));
+            }
+            if (NotificationAction.Kinds.SHIFT_REJECT_REASON.equals(action.getKind())) {
+                requireMayDecide(ctx, current);
+                conversations.start(ctx.chatId(), ctx.user().getId(), REASON_STATE, current.getId(), null, null);
+                return List.of(BotReply.text(ctx.t(Key.REJECT_ASK_TEXT)));
+            }
+        }
         boolean approve = NotificationAction.Kinds.SHIFT_REQUEST_APPROVE.equals(action.getKind());
+        return decide(ctx, action.getSubjectId(), approve, null, action.getNotificationId() == null);
+    }
+
+    /** As {@link ShiftChangeRequestService#decide} asks it; the dispatcher answers the exception with "not allowed". */
+    private void requireMayDecide(BotContext ctx, ShiftChangeRequestEntity request) {
+        if (!deciderService.mayDecide(ctx.user(), request.getEmployeeUserId(), ctx.today())) {
+            throw new ForbiddenException("You are not one of the people who decide this shift request right now");
+        }
+    }
+
+    // ---- the reason, typed -------------------------------------------------------------------------------
+
+    @Override
+    public String state() {
+        return REASON_STATE;
+    }
+
+    @Override
+    public List<BotReply> onText(BotContext ctx, BotConversationEntity conversation, String text) {
+        if (text.strip().length() > ShiftChangeRequestService.MAX_REASON_LENGTH) {
+            return List.of(BotReply.text(ctx.t(Key.REASON_TOO_LONG)));
+        }
+        conversations.clear(ctx.chatId());
+        try {
+            return decide(ctx, conversation.getEntryId(), false, text, true);
+        } catch (ForbiddenException e) {
+            return List.of(BotReply.text(ctx.t(Key.BOT_NOT_ALLOWED)));
+        }
+    }
+
+    private List<BotReply> decide(BotContext ctx, String requestId, boolean approve, String comment, boolean ownMessage) {
         DecisionResult result;
         try {
-            result = requestService.decide(action.getSubjectId(), ctx.user(), approve, null, ShiftChangeRequestChannel.TELEGRAM);
+            result = requestService.decide(requestId, ctx.user(), approve, comment, ShiftChangeRequestChannel.TELEGRAM);
         } catch (NotFoundException e) {
             return List.of(BotReply.toastOnly(ctx.t(Key.BOT_BUTTON_EXPIRED)));
         }
@@ -130,7 +186,7 @@ public class PendingRequestsCommand implements BotCommandHandler, BotActionHandl
         BotReply reply = BotReply.toastOnly(toast);
         // A message made by the bot's own list isn't covered by ShiftRequestMessageSync (that rewrites the
         // announcements); settle it here. The announcement's own message was already rewritten, buttons gone.
-        if (action.getNotificationId() == null && !"PENDING".equals(r.getStatus())) {
+        if (ownMessage && !"PENDING".equals(r.getStatus())) {
             return List.of(BotReply.text(requestService.summaryText(r, ctx.language()) + "\n\n" + messageSync.outcomeLine(r, ctx.language()))
                     .editCurrent().toast(toast));
         }

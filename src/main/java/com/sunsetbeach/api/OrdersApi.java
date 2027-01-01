@@ -228,7 +228,7 @@ public interface OrdersApi {
 
     /**
      * POST /orders : Open a new order
-     * Requires role &#x60;WAITER&#x60; or above (i.e. any staff role — WAITER is the floor of the hierarchy).
+     * Requires role &#x60;WAITER&#x60; or above (not &#x60;STAFF&#x60;).
      *
      * @param orderCreateInput  (required)
      * @return Order created with status &#x60;OPEN&#x60; and no items. (status code 201)
@@ -321,7 +321,7 @@ public interface OrdersApi {
 
     /**
      * GET /orders/{id} : Get an order by id, with its line items
-     * Requires any authenticated staff session.
+     * Requires role &#x60;WAITER&#x60; or above.
      *
      * @param id  (required)
      * @return The order. (status code 200)
@@ -363,7 +363,7 @@ public interface OrdersApi {
 
     /**
      * GET /orders : List orders
-     * Requires any authenticated staff session - same as &#x60;GET /orders/{id}&#x60;, order visibility has no ownership boundary between staff (the whole floor already needs to see every table). Filters combine with AND; this is the one endpoint that covers both the live floor board (&#x60;status&#x3D;OPEN&#x60;/&#x60;SENT&#x60;) and looking up a closed order (&#x60;status&#x3D;PAID&#x60;/ &#x60;CANCELLED&#x60;) for a dispute or a till reconciliation - there&#39;s no separate \&quot;history\&quot; endpoint. 
+     * Requires role &#x60;WAITER&#x60; or above - same as &#x60;GET /orders/{id}&#x60;, order visibility has no ownership boundary between staff (the whole floor already needs to see every table). Filters combine with AND; this is the one endpoint that covers both the live floor board (&#x60;status&#x3D;OPEN&#x60;/&#x60;SENT&#x60;) and looking up a closed order (&#x60;status&#x3D;PAID&#x60;/ &#x60;CANCELLED&#x60;) for a dispute or a till reconciliation - there&#39;s no separate \&quot;history\&quot; endpoint. 
      *
      * @param status  (optional)
      * @param tableId  (optional)

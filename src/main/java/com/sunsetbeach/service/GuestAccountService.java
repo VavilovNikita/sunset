@@ -247,6 +247,15 @@ public class GuestAccountService {
         return guestAccountRepository.save(account);
     }
 
+    /** "Sign out on all devices": every token of this account is refused from now on. */
+    @Transactional
+    public void signOutEverywhere(String accountId) {
+        GuestAccountEntity account = guestAccountRepository.findById(accountId)
+                .orElseThrow(() -> new UnauthorizedException("Account no longer exists"));
+        account.setTokenVersion(account.getTokenVersion() + 1);
+        guestAccountRepository.save(account);
+    }
+
     /**
      * Every booking linked to this account's Guest card - the same set staff see on that card's
      * stay history ({@code GET /guests/{id}}), including bookings staff linked by hand. An account

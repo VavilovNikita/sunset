@@ -187,7 +187,7 @@ public interface MenuApi {
 
     /**
      * GET /menu/{id} : Get a menu item by id
-     * Requires any authenticated staff session.
+     * Requires role &#x60;WAITER&#x60; or above.
      *
      * @param id  (required)
      * @return The menu item. (status code 200)
@@ -229,7 +229,7 @@ public interface MenuApi {
 
     /**
      * GET /menu : List all menu items
-     * Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER).
+     * Requires role &#x60;WAITER&#x60; or above.
      *
      * @return All menu items. (status code 200)
      *         or No valid JWT. (status code 401)

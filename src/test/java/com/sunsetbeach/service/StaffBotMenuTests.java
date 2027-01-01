@@ -81,6 +81,27 @@ class StaffBotMenuTests extends NotificationTestBase {
     }
 
     @Test
+    void linking_answersWithTheMenuInTheSameMessage() {
+        UserEntity newcomer = user("Nina New", Role.STAFF);
+        UserEntity admin = user("Linking Admin", Role.ADMIN);
+        actAs(admin);
+        String code;
+        try {
+            String link = channelService.createLinkCode(newcomer.getId(), com.sunsetbeach.model.NotificationChannel.TELEGRAM).getUrl();
+            code = link.substring(link.indexOf("start=") + 6);
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+        chat = "chat-" + java.util.UUID.randomUUID();
+        telegram.keyboards.clear();
+        say("/start " + code);
+
+        assertThat(telegram.textsTo(chat)).singleElement().satisfies(t -> assertThat(t).startsWith("Linked: Nina New"));
+        assertThat(lastKeyboardButtons()).contains(t(Key.MENU_SHIFTS, NotificationLanguage.EN), t(Key.MENU_SETTINGS, NotificationLanguage.EN));
+        assertThat(linkRepository.findByChannelAndExternalId("TELEGRAM", chat).orElseThrow().getMenuSignature()).isNotNull();
+    }
+
+    @Test
     void languageChangedInTheBot_answersWithTheNewKeyboardAndCommandsAtOnce() {
         say("/menu");
         assertThat(lastKeyboardButtons()).contains(t(Key.MENU_SETTINGS, NotificationLanguage.EN));

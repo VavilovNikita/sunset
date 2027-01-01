@@ -45,7 +45,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * ADMIN-only rule on /auth/register, all through the actual SecurityConfig + JwtService.
  */
 @WebMvcTest(controllers = {AuthController.class})
-@Import({SecurityConfig.class, JwtService.class, com.sunsetbeach.security.GuestJwtService.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class, UserMapper.class, LoginRateLimiter.class})
+@Import({SecurityConfig.class, JwtService.class, com.sunsetbeach.security.GuestJwtService.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class, UserMapper.class, LoginRateLimiter.class, com.sunsetbeach.config.ClockConfig.class})
 class AuthControllerTests {
 
     private static final String JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long!!";

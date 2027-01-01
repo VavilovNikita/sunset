@@ -718,6 +718,7 @@ public class BookingService {
             String q, String from, String to, BookingStatus status, BookingSortField sort, SortDirection direction, Integer page, Integer pageSize) {
         int pageNumber = page != null ? page : 0;
         int size = pageSize != null ? pageSize : 50;
+        HotelDay.requirePageInReach(pageNumber, size);
         BookingSortField sortField = sort != null ? sort : BookingSortField.CHECK_IN;
         Sort.Direction dir = direction == SortDirection.ASC ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort.Order primary = new Sort.Order(dir, BookingListSpecs.sortProperty(sortField));
@@ -2075,8 +2076,8 @@ public class BookingService {
      */
     private static Specification<BookingEntity> buildSpecification(
             String from, String to, BookingStatus status, String guestName, LocalDate today) {
-        LocalDate fromDate = from != null ? LocalDate.parse(from) : null;
-        LocalDate toDate = to != null ? LocalDate.parse(to) : null;
+        LocalDate fromDate = from != null ? HotelDay.requireSensible("from", LocalDate.parse(from)) : null;
+        LocalDate toDate = to != null ? HotelDay.requireSensible("to", LocalDate.parse(to)) : null;
         String guestNamePattern = guestName != null && !guestName.isBlank() ? "%" + guestName.toLowerCase().trim() + "%" : null;
 
         return (root, query, cb) -> {

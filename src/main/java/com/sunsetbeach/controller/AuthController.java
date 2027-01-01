@@ -56,10 +56,28 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         String email = request.getEmail().trim();
         String ip = ClientIpResolver.resolve(httpRequest);
-        // One bucket per account: the letter case does not make it another one.
-        String limited = email.toLowerCase(java.util.Locale.ROOT);
-        loginRateLimiter.checkAllowed(ip, limited);
+        // Counted now, before the password is looked at; given back below if it was right.
+        LoginRateLimiter.Attempt attempt = loginRateLimiter.begin(ip, email);
+        UserEntity entity;
+        try {
+            entity = userWithPassword(email, request.getPassword());
+        } catch (RuntimeException e) {
+            // An outage is not a guess.
+            attempt.giveBack();
+            throw e;
+        }
+        if (entity == null) {
+            throw new UnauthorizedException("Invalid email or password");
+        }
+        attempt.succeeded();
 
+        StaffPrincipal principal = new StaffPrincipal(entity.getId(), entity.getEmail(), entity.getRole());
+        String token = jwtService.issue(principal, entity.getTokenVersion());
+        return ResponseEntity.ok(new AuthResponse(token, userMapper.toDto(entity)));
+    }
+
+    /** The active user these credentials belong to, or null. */
+    private UserEntity userWithPassword(String email, String password) {
         // A no-login account (see UserCreateInput's own description) has a null email, and
         // `email` here is never null (LoginRequest.email is @NotNull) - so this lookup can never
         // match one, the same way it can never match two different accounts sharing an email.
@@ -73,17 +91,9 @@ public class AuthController {
         // hash in that case - see PasswordTimingNormalization's own javadoc for why a short-circuit
         // here would be a timing oracle for email enumeration.
         boolean passwordOk = passwordEncoder.matches(
-                request.getPassword(),
+                password,
                 entity != null ? entity.getPasswordHash() : PasswordTimingNormalization.DUMMY_HASH);
-        if (entity == null || !entity.isActive() || !passwordOk) {
-            loginRateLimiter.recordFailure(ip, limited);
-            throw new UnauthorizedException("Invalid email or password");
-        }
-        loginRateLimiter.recordSuccess(ip, limited);
-
-        StaffPrincipal principal = new StaffPrincipal(entity.getId(), entity.getEmail(), entity.getRole());
-        String token = jwtService.issue(principal, entity.getTokenVersion());
-        return ResponseEntity.ok(new AuthResponse(token, userMapper.toDto(entity)));
+        return entity != null && entity.isActive() && passwordOk ? entity : null;
     }
 
     /**
@@ -100,6 +110,13 @@ public class AuthController {
         StaffPrincipal refreshed = new StaffPrincipal(updated.getId(), updated.getEmail(), updated.getRole());
         String token = jwtService.issue(refreshed, updated.getTokenVersion());
         return ResponseEntity.ok(new AuthResponse(token, userMapper.toDto(updated)));
+    }
+
+    /** "Sign out on all devices": every token of the caller, this one included, is refused from its next request on. */
+    @PostMapping("/auth/sign-out-everywhere")
+    public ResponseEntity<Void> signOutEverywhere() {
+        userService.signOutEverywhere(currentPrincipal().id());
+        return ResponseEntity.noContent().build();
     }
 
     private static StaffPrincipal currentPrincipal() {

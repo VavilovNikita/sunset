@@ -191,7 +191,7 @@ public class NightAuditService {
     /** The openapi {@code pattern} only guarantees the shape - {@code 2026-02-30} passes it. Same as {@link ReportDateRange}. */
     private static LocalDate parseDate(String value) {
         try {
-            return LocalDate.parse(value);
+            return HotelDay.requireSensible("date", LocalDate.parse(value));
         } catch (DateTimeParseException e) {
             throw ValidationException.field("date", "must be a valid date (YYYY-MM-DD)");
         }

@@ -123,6 +123,32 @@ class UserAccountSecurityTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void updateEmail_isTrimmedAndLowerCased_refusesAnotherPersonsAddress_andEndsEverySession() {
+        UserEntity person = persistUser("password-1");
+        UserEntity other = persistUser("password-2");
+        int version = person.getTokenVersion();
+        String wanted = "new-" + UUID.randomUUID() + "@example.com";
+
+        assertThatThrownBy(() -> userService.updateEmail(person.getId(), " " + other.getEmail().toUpperCase() + " "))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class);
+        assertThat(userService.updateEmail(person.getId(), person.getEmail().toUpperCase()).getEmail()).isEqualTo(person.getEmail());
+        assertThat(userRepository.findById(person.getId()).orElseThrow().getTokenVersion()).as("same address: nobody signed out").isEqualTo(version);
+
+        assertThat(userService.updateEmail(person.getId(), " " + wanted.toUpperCase() + " ").getEmail()).isEqualTo(wanted);
+        UserEntity after = userRepository.findById(person.getId()).orElseThrow();
+        assertThat(after.getTokenVersion()).isEqualTo(version + 1);
+        assertThat(passwordEncoder.matches("password-1", after.getPasswordHash())).as("the password stays").isTrue();
+    }
+
+    @Test
+    void signOutEverywhere_endsEverySession() {
+        UserEntity person = persistUser("password-1");
+        int version = person.getTokenVersion();
+        userService.signOutEverywhere(person.getId());
+        assertThat(userRepository.findById(person.getId()).orElseThrow().getTokenVersion()).isEqualTo(version + 1);
+    }
+
+    @Test
     void updateRole_bumpsTokenVersion() {
         UserEntity target = persistUser("irrelevant1");
         UserEntity caller = persistUser("irrelevant2");
