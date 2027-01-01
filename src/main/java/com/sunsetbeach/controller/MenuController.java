@@ -1,7 +1,9 @@
 package com.sunsetbeach.controller;
 
 import com.sunsetbeach.api.MenuApi;
+import com.sunsetbeach.model.MenuCategoryOrderInput;
 import com.sunsetbeach.model.MenuItem;
+import com.sunsetbeach.model.MenuItemAvailabilityInput;
 import com.sunsetbeach.model.MenuItemImageFromUrlInput;
 import com.sunsetbeach.model.MenuItemInput;
 import com.sunsetbeach.model.OkTrue;
@@ -39,6 +41,16 @@ public class MenuController implements MenuApi {
     @Override
     public ResponseEntity<MenuItem> updateMenuItem(String id, MenuItemInput menuItemInput) {
         return ResponseEntity.ok(menuService.update(id, menuItemInput));
+    }
+
+    @Override
+    public ResponseEntity<MenuItem> setMenuItemAvailability(String id, MenuItemAvailabilityInput input) {
+        return ResponseEntity.ok(menuService.setAvailability(id, input.getIsAvailable()));
+    }
+
+    @Override
+    public ResponseEntity<List<MenuItem>> setMenuCategoryOrder(MenuCategoryOrderInput input) {
+        return ResponseEntity.ok(menuService.setCategoryOrder(input.getCategories()));
     }
 
     @Override

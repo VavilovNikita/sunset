@@ -2,14 +2,18 @@ package com.sunsetbeach.service;
 import com.sunsetbeach.AbstractIntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sunsetbeach.entity.AuditLogEntity;
 import com.sunsetbeach.entity.RoomEntity;
+import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.PriceRangeInput;
+import com.sunsetbeach.model.PricingDay;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.RoomInput;
+import com.sunsetbeach.model.Weekday;
 import com.sunsetbeach.repository.AuditLogRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.security.StaffPrincipal;
@@ -82,6 +86,25 @@ class RoomPricingAuditLogTests extends AbstractIntegrationTest {
 
     private static RoomInput roomInputFrom(RoomEntity room, BigDecimal newBasePrice) {
         return new RoomInput(room.getName(), room.getDescription(), room.getCapacity(), newBasePrice);
+    }
+
+    /** Weekend prices: only the nights that begin on the chosen days, and the history says which. */
+    @Test
+    void setPricing_onChosenWeekdays_leavesTheOtherNightsAlone() {
+        RoomEntity room = createRoom(new BigDecimal("1000.00"));
+        // 1 March 2027 is a Monday.
+        PriceRangeInput weekends = new PriceRangeInput("2027-03-01", "2027-03-14", new BigDecimal("1500"))
+                .weekdays(List.of(Weekday.FRIDAY, Weekday.SATURDAY));
+
+        assertThat(pricingService.setPricing(room.getId(), weekends)).isEqualTo(4);
+
+        List<String> changed = pricingService.getPricing(room.getId(), "2027-03").getDays().stream()
+                .filter(PricingDay::getIsOverride).map(PricingDay::getDate).toList();
+        assertThat(changed).containsExactly("2027-03-05", "2027-03-06", "2027-03-12", "2027-03-13");
+        assertThat(entriesFor(room.getId())).singleElement().extracting(AuditLogEntity::getSummary).asString().contains("Fri, Sat only");
+        assertThatThrownBy(() -> pricingService.setPricing(
+                        room.getId(), new PriceRangeInput("2027-03-01", "2027-03-02", new BigDecimal("1500")).weekdays(List.of(Weekday.SUNDAY))))
+                .isInstanceOf(ValidationException.class);
     }
 
     @Test

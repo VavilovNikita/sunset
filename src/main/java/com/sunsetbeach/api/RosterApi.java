@@ -47,6 +47,7 @@ import com.sunsetbeach.model.ShiftCodeVersionInput;
 import com.sunsetbeach.model.StaffArea;
 import com.sunsetbeach.model.StaffAreaCoverageRule;
 import com.sunsetbeach.model.StaffAreaCoverageRuleInput;
+import com.sunsetbeach.model.TerminalHealth;
 import com.sunsetbeach.model.TodayShiftStatus;
 import com.sunsetbeach.model.ValidationError;
 import org.springframework.http.HttpStatus;
@@ -943,6 +944,47 @@ public interface RosterApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"zone\" : \"zone\", \"now\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * GET /attendance/terminal-health : Whether the fingerprint terminals can be relied on right now
+     * Requires ADMIN or the &#x60;HR&#x60; job function. The one definition of a silent terminal, shared with the late and absence messages and the staff bot: an active terminal not reached for the configured number of minutes. With no active terminal, or a silent one, nobody&#39;s \&quot;late\&quot; or \&quot;missed\&quot; can be trusted - the screens that show &#x60;GET /attendance/today&#x60; say so first. 
+     *
+     * @return The state of the active terminals. (status code 200)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
+     */
+    @RequestMapping(
+        method = RequestMethod.GET,
+        value = "/attendance/terminal-health",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<TerminalHealth> getTerminalHealth(
+        
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"healthy\" : true, \"noActiveTerminal\" : true, \"silentTerminals\" : [ \"silentTerminals\", \"silentTerminals\" ] }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

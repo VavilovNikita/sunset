@@ -4672,6 +4672,89 @@ paths:
               example:
                 error: This menu item has existing order lines and can't be deleted.
 
+  /menu/category-order:
+    patch:
+      operationId: setMenuCategoryOrder
+      tags: [Menu]
+      summary: Put the menu's categories in order
+      description: >
+        Requires role `MANAGER` or above. `GET /menu` and `GET /public/menu` list their items category by category in
+        this order, so the order screen, the order page and the guests' menu all follow it. Categories left out come
+        after the listed ones, food before drinks and then by name. Audited as `MENU_CATEGORY_ORDER_CHANGED`; the same order again writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuCategoryOrderInput"
+      responses:
+        "200":
+          description: The whole menu in its new order, as `GET /menu`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+
+  /menu/{id}/availability:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: setMenuItemAvailability
+      tags: [Menu]
+      summary: Take a menu item off the menu for now, or put it back
+      description: >
+        Requires role `MANAGER` or above. Changes `isAvailable` alone, so a list can switch a sold-out dish off without
+        sending the rest of the item back (`PATCH /menu/{id}` replaces all of it). Lines already on an order stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuItemAvailabilityInput"
+      responses:
+        "200":
+          description: The item as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: No such menu item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /menu/{id}/image:
     parameters:
       - name: id
@@ -12136,6 +12219,28 @@ paths:
         "403":
           $ref: "#/components/responses/ForbiddenAdminOrHr"
 
+  /attendance/terminal-health:
+    get:
+      operationId: getTerminalHealth
+      tags: [Roster]
+      summary: Whether the fingerprint terminals can be relied on right now
+      description: >
+        Requires ADMIN or the `HR` job function. The one definition of a silent terminal, shared with the late and
+        absence messages and the staff bot: an active terminal not reached for the configured number of minutes. With
+        no active terminal, or a silent one, nobody's "late" or "missed" can be trusted - the screens that show
+        `GET /attendance/today` say so first.
+      responses:
+        "200":
+          description: The state of the active terminals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerminalHealth"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+
   /attendance/server-time:
     get:
       operationId: getServerTime
@@ -19518,6 +19623,11 @@ components:
         staffArea:
           $ref: "#/components/schemas/StaffArea"
           description: See `User`'s own description. Omit to leave unset; set later via `PATCH /users/{id}/staff-area` once known.
+        functions:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobFunction"
+          description: Job functions to start with; omitted or empty = none. `HR` while somebody active holds it is a 409, as in `PATCH /users/{id}/functions`.
 
     UserRoleUpdateInput:
       type: object
@@ -19683,6 +19793,13 @@ components:
           minimum: 0
           exclusiveMinimum: true
           description: Coerced to a number server-side (`z.coerce.number()`); a numeric string is also accepted.
+        weekdays:
+          type: array
+          items:
+            $ref: "#/components/schemas/Weekday"
+          description: >
+            Only the nights that begin on these days of the week (a Friday night is the night of Friday to Saturday).
+            Omitted or empty = every night of the range; days the range does not have are a 400.
       # Cross-field rule enforced by Zod .refine(): from <= to.
 
     PricingDay:
@@ -19935,6 +20052,25 @@ components:
           nullable: true
           minimum: 1
           description: Set only for a `SPA`-department item - see `MenuItem.durationMinutes`.
+
+    MenuItemAvailabilityInput:
+      type: object
+      required: [isAvailable]
+      properties:
+        isAvailable:
+          type: boolean
+
+    MenuCategoryOrderInput:
+      type: object
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: Category names as they are on the items, first to last. Each once; one no item has is a 400.
+          items:
+            type: string
 
     Table:
       type: object
@@ -21178,6 +21314,7 @@ components:
         - MENU_ITEM_CREATED
         - MENU_ITEM_UPDATED
         - MENU_ITEM_DELETED
+        - MENU_CATEGORY_ORDER_CHANGED
         - REVENUE_EXPORTED
         - LIFECYCLE_EMAIL_SETTINGS_UPDATED
         - NIGHT_AUDIT_CLOSED
@@ -21506,7 +21643,7 @@ components:
 
     Weekday:
       type: string
-      description: A day of the week, used for an employee's fixed weekly day off.
+      description: A day of the week - an employee's fixed weekly day off, the nights a price range applies to.
       enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
 
     PunchDirection:
@@ -23543,6 +23680,21 @@ components:
             The work day is behind us: nobody is still expected to clock in or out on it. False for
             today and later, and for yesterday while its night shift can still be running. Only a day
             that is over is missed or lacks a clock-out.
+
+    TerminalHealth:
+      type: object
+      required: [healthy, noActiveTerminal, silentTerminals]
+      properties:
+        healthy:
+          type: boolean
+          description: At least one active terminal, and none of them silent.
+        noActiveTerminal:
+          type: boolean
+        silentTerminals:
+          type: array
+          description: Names of the active terminals that do not answer.
+          items:
+            type: string
 
     TodayShiftState:
       type: string

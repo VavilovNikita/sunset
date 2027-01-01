@@ -74,6 +74,7 @@ class StaffDataAccessTests extends NotificationTestBase {
                 "/attendance?employeeUserId=" + id + "&from=2033-05-01&to=2033-05-31",
                 "/attendance?employeeUserId=" + id + "&from=2033-05-01&to=2033-05-31&includeVoided=true",
                 "/attendance/today",
+                "/attendance/terminal-health",
                 "/roster/actuals-export?year=2033&month=5",
                 "/employee-pay-rates?employeeUserId=" + id,
                 "/employee-patterns",

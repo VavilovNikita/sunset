@@ -446,7 +446,8 @@ public class SecurityConfig {
                         // server-time is a diagnostic of the terminals, ADMIN only, so before the GET rule.
                         .requestMatchers("/attendance/server-time", "/attendance/devices", "/attendance/devices/**")
                         .hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
-                        .requestMatchers(HttpMethod.GET, "/attendance", "/attendance/summary", "/attendance/today").access(adminOrHr())
+                        .requestMatchers(HttpMethod.GET, "/attendance", "/attendance/summary", "/attendance/today", "/attendance/terminal-health")
+                        .access(adminOrHr())
                         .requestMatchers("/attendance", "/attendance/**").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         // Payslips: ADMIN or the HR job function, whatever the role - not "MANAGER+ or HR". A salary is
                         // more sensitive than a medical certificate, so a manager without HR gets 403 on every route.

@@ -2,20 +2,24 @@ package com.sunsetbeach.service;
 import com.sunsetbeach.AbstractIntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.entity.TableEntity;
 import com.sunsetbeach.entity.UserEntity;
+import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.JobFunction;
 import com.sunsetbeach.model.MenuDepartment;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.SpaAppointmentCreateInput;
+import com.sunsetbeach.model.StaffArea;
 import com.sunsetbeach.model.StaffBookingCreateInput;
 import com.sunsetbeach.model.User;
+import com.sunsetbeach.model.UserCreateInput;
 import com.sunsetbeach.model.UserFunctionsUpdateInput;
 import com.sunsetbeach.model.UserUpdateResult;
 import com.sunsetbeach.model.Zone;
@@ -120,6 +124,19 @@ class UserFunctionsTests extends AbstractIntegrationTest {
         spaAppointmentService.create(
                 new SpaAppointmentCreateInput(booking.getId(), savedTable.getId(), therapist.getId(), savedTreatment.getId(), checkIn.toString(), "10:00"),
                 actor.getId());
+    }
+
+    /** What a person does and where they belong can be said at once, not only on the list afterwards. */
+    @Test
+    void create_takesTheDepartmentAndTheFunctions_andHoldsHrToOnePerson() {
+        userRepository.findActiveHrHolders().forEach(holder -> holder.setJobFunctions(new String[0]));
+        User first = userService.create(new UserCreateInput("First HR " + UUID.randomUUID())
+                .staffArea(StaffArea.ADMIN).functions(List.of(JobFunction.HR, JobFunction.HR)));
+
+        assertThat(first.getFunctions()).containsExactly(JobFunction.HR);
+        assertThat(first.getStaffArea().get()).isEqualTo(StaffArea.ADMIN);
+        assertThatThrownBy(() -> userService.create(new UserCreateInput("Second HR " + UUID.randomUUID()).functions(List.of(JobFunction.HR))))
+                .isInstanceOf(ConflictException.class);
     }
 
     @Test

@@ -4,7 +4,11 @@ import java.net.URI;
 import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.sunsetbeach.model.Weekday;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.openapitools.jackson.nullable.JsonNullable;
 import java.time.OffsetDateTime;
 import jakarta.validation.Valid;
@@ -26,6 +30,9 @@ public class PriceRangeInput {
   private String to;
 
   private BigDecimal price;
+
+  @Valid
+  private List<Weekday> weekdays = new ArrayList<>();
 
   public PriceRangeInput() {
     super();
@@ -98,6 +105,33 @@ public class PriceRangeInput {
     this.price = price;
   }
 
+  public PriceRangeInput weekdays(List<Weekday> weekdays) {
+    this.weekdays = weekdays;
+    return this;
+  }
+
+  public PriceRangeInput addWeekdaysItem(Weekday weekdaysItem) {
+    if (this.weekdays == null) {
+      this.weekdays = new ArrayList<>();
+    }
+    this.weekdays.add(weekdaysItem);
+    return this;
+  }
+
+  /**
+   * Only the nights that begin on these days of the week (a Friday night is the night of Friday to Saturday). Omitted or empty = every night of the range; days the range does not have are a 400. 
+   * @return weekdays
+   */
+  @Valid 
+  @JsonProperty("weekdays")
+  public List<Weekday> getWeekdays() {
+    return weekdays;
+  }
+
+  public void setWeekdays(List<Weekday> weekdays) {
+    this.weekdays = weekdays;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -109,12 +143,13 @@ public class PriceRangeInput {
     PriceRangeInput priceRangeInput = (PriceRangeInput) o;
     return Objects.equals(this.from, priceRangeInput.from) &&
         Objects.equals(this.to, priceRangeInput.to) &&
-        Objects.equals(this.price, priceRangeInput.price);
+        Objects.equals(this.price, priceRangeInput.price) &&
+        Objects.equals(this.weekdays, priceRangeInput.weekdays);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(from, to, price);
+    return Objects.hash(from, to, price, weekdays);
   }
 
   @Override
@@ -124,6 +159,7 @@ public class PriceRangeInput {
     sb.append("    from: ").append(toIndentedString(from)).append("\n");
     sb.append("    to: ").append(toIndentedString(to)).append("\n");
     sb.append("    price: ").append(toIndentedString(price)).append("\n");
+    sb.append("    weekdays: ").append(toIndentedString(weekdays)).append("\n");
     sb.append("}");
     return sb.toString();
   }

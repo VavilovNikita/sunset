@@ -164,6 +164,9 @@ class PosRoleHierarchyTests {
     private JsonMapper objectMapper;
 
     @MockitoBean
+    private com.sunsetbeach.service.TerminalHealthService terminalHealthService;
+
+    @MockitoBean
     private MenuService menuService;
 
     @MockitoBean
