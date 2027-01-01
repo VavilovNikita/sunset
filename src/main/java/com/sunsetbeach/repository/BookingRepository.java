@@ -50,6 +50,9 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String>,
     @Query("select b from BookingEntity b where b.status = :status and b.source = :source")
     List<BookingEntity> findByStatusAndSourceForUpdate(@Param("status") BookingStatus status, @Param("source") BookingSource source);
 
+    /** The same bookings to read, oldest first: the front desk's web requests. */
+    List<BookingEntity> findByStatusAndSourceOrderByCreatedAtAsc(BookingStatus status, BookingSource source);
+
     /**
      * Arriving-today list for {@code GET /bookings/today} - see {@code BookingOccupancyService}.
      * The trailing {@code Is} is required, not decorative: Spring Data's query-derivation parser

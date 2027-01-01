@@ -11,6 +11,7 @@ import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -112,6 +113,14 @@ public class BookingExpiryService {
         this.spaBookingCancellation = spaBookingCancellation;
         this.gymReservations = gymReservations;
         this.expiryBusinessDays = expiryBusinessDays;
+    }
+
+    /**
+     * From when the sweep cancels a request made at {@code createdAt} (both UTC, as the count of business days is): the
+     * start of the day on which it has waited long enough. Shown to the desk next to each unanswered web request.
+     */
+    public LocalDateTime cancelsAt(LocalDateTime createdAt) {
+        return BusinessDayCounter.addBusinessDays(createdAt.toLocalDate(), expiryBusinessDays).atStartOfDay();
     }
 
     /**

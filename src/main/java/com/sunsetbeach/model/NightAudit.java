@@ -46,6 +46,8 @@ public class NightAudit {
 
   private OccupancyReportRow snapshot;
 
+  private Integer blockedRooms;
+
   private JsonNullable<NightAuditClosure> closure = JsonNullable.<NightAuditClosure>undefined();
 
   public NightAudit() {
@@ -238,6 +240,25 @@ public class NightAudit {
     this.snapshot = snapshot;
   }
 
+  public NightAudit blockedRooms(Integer blockedRooms) {
+    this.blockedRooms = blockedRooms;
+    return this;
+  }
+
+  /**
+   * Active rooms blocked on this night, already taken off `snapshot.roomNightsAvailable`.
+   * @return blockedRooms
+   */
+  
+  @JsonProperty("blockedRooms")
+  public Integer getBlockedRooms() {
+    return blockedRooms;
+  }
+
+  public void setBlockedRooms(Integer blockedRooms) {
+    this.blockedRooms = blockedRooms;
+  }
+
   public NightAudit closure(NightAuditClosure closure) {
     this.closure = JsonNullable.of(closure);
     return this;
@@ -273,12 +294,13 @@ public class NightAudit {
         Objects.equals(this.unpaidBalances, nightAudit.unpaidBalances) &&
         Objects.equals(this.unpaidOrders, nightAudit.unpaidOrders) &&
         Objects.equals(this.snapshot, nightAudit.snapshot) &&
+        Objects.equals(this.blockedRooms, nightAudit.blockedRooms) &&
         Objects.equals(this.closure, nightAudit.closure);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(date, missedArrivals, notArrived, missedDepartures, unpaidBalances, unpaidOrders, snapshot, closure);
+    return Objects.hash(date, missedArrivals, notArrived, missedDepartures, unpaidBalances, unpaidOrders, snapshot, blockedRooms, closure);
   }
 
   @Override
@@ -292,6 +314,7 @@ public class NightAudit {
     sb.append("    unpaidBalances: ").append(toIndentedString(unpaidBalances)).append("\n");
     sb.append("    unpaidOrders: ").append(toIndentedString(unpaidOrders)).append("\n");
     sb.append("    snapshot: ").append(toIndentedString(snapshot)).append("\n");
+    sb.append("    blockedRooms: ").append(toIndentedString(blockedRooms)).append("\n");
     sb.append("    closure: ").append(toIndentedString(closure)).append("\n");
     sb.append("}");
     return sb.toString();

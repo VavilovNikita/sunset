@@ -223,7 +223,7 @@ public class SecurityConfig {
                         // matches exactly one segment, so it needs its own matcher, not a shared one.
                         .requestMatchers(HttpMethod.POST, "/bookings/*/relocate/quote").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         .requestMatchers(HttpMethod.POST, "/bookings/*/relocate").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
-                        .requestMatchers(HttpMethod.POST, "/bookings/*/undo-relocation").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/undo-relocation", "/bookings/*/undo-relocation/quote").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         // Repricing a segment to current rates is a deliberate override of an
                         // already-agreed price, not front-desk administration of a guest's own
                         // request - one tier above the CASHIER-level schedule/relocate operations
@@ -242,7 +242,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/bookings/*/check-in").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         .requestMatchers(HttpMethod.POST, "/bookings/*/check-out").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         .requestMatchers(HttpMethod.GET, "/bookings/*/check-out/preview").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
-                        .requestMatchers(HttpMethod.POST, "/bookings/*/no-show").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/no-show", "/bookings/*/no-show/undo").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         // Folio payments: recording one is money-handling, CASHIER+ same as the
                         // rest of front-desk work above. Listing them is informational (the same
                         // "what's owed" story GET /bookings/*/folio already tells any
@@ -257,6 +257,8 @@ public class SecurityConfig {
                         // Guests: every operation (search, create, read/update/delete a card) is
                         // CASHIER+ alike, same floor as the rest of front-desk reservation work
                         // above - one matcher covers the whole /guests/** surface.
+                        // Merging two cards deletes one and can't be undone: MANAGER+.
+                        .requestMatchers(HttpMethod.POST, "/guests/*/merge").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers("/guests/**").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         // POS module: read endpoints (GET /menu, /tables, /orders/**) are open to any
                         // authenticated staff role, including WAITER - explicitly matched below rather

@@ -94,21 +94,23 @@ public class NightAuditService {
     }
 
     /**
-     * The snapshot is {@link ReportService#occupancy}'s own {@code total} row for a one-night
-     * range - called, never reimplemented, so it can't drift from {@code GET /reports/occupancy}.
+     * The snapshot is {@link ReportService#nightOccupancy}: the occupancy report's {@code total} row for the night with
+     * the blocked rooms taken off, so it reads like the manager report of the same date.
      */
     @Transactional(readOnly = true)
     public NightAudit get(String date) {
         LocalDate day = date == null ? LocalDate.now(clock) : parseDate(date);
         String iso = day.toString();
+        ReportService.NightOccupancy occupancy = reportService.nightOccupancy(day);
         return new NightAudit(
                 iso,
                 toBookingDtos(missedArrivals(day), day, false),
                 toBookingDtos(notArrived(day), day, false),
                 toBookingDtos(missedDepartures(day), day, true),
                 unpaidBalances(day),
-                reportService.occupancy(iso, iso).getTotal(),
+                occupancy.total(),
                 nightAuditRepository.findByDate(day).map(this::toClosureDto).orElse(null))
+                .blockedRooms(occupancy.blockedRooms())
                 .unpaidOrders(openBookingOrders.withoutAGuestInHouse());
     }
 

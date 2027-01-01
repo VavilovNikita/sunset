@@ -3,6 +3,7 @@ package com.sunsetbeach.service;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.model.BookingSortField;
 import com.sunsetbeach.model.OccupancyStatus;
+import com.sunsetbeach.util.SearchText;
 import java.time.LocalDate;
 import java.util.Locale;
 import org.springframework.data.jpa.domain.Specification;
@@ -60,15 +61,15 @@ final class BookingListSpecs {
         String needle = q.trim().toLowerCase(Locale.ROOT);
         // The booking number: the guest is given the last characters of the id ("#1a2b3c4d"), the staff lists show the
         // first. The end is matched from four characters on, or a one-letter search would return a slice of everything.
-        String number = needle.startsWith("#") ? needle.substring(1) : needle;
+        String number = SearchText.literal(needle.startsWith("#") ? needle.substring(1) : needle);
         String ending = number.length() >= 4 ? "%" + number : number;
-        String contains = "%" + needle + "%";
+        String contains = "%" + SearchText.literal(needle) + "%";
         return (root, query, cb) -> cb.or(
-                cb.like(cb.lower(root.get("guestName")), contains),
-                cb.like(cb.lower(root.get("guestEmail")), contains),
-                cb.like(cb.lower(root.get("guestPhone")), contains),
-                cb.like(cb.lower(root.get("externalReference")), contains),
-                cb.like(root.get("id"), number.isEmpty() ? needle : number + "%"),
-                cb.like(root.get("id"), ending.isEmpty() ? needle : ending));
+                SearchText.nameMatches(cb, root.get("guestName"), needle),
+                cb.like(cb.lower(root.get("guestEmail")), contains, SearchText.ESCAPE),
+                SearchText.phoneMatches(cb, root.get("guestPhone"), needle),
+                cb.like(cb.lower(root.get("externalReference")), contains, SearchText.ESCAPE),
+                cb.like(root.get("id"), number.isEmpty() ? needle : number + "%", SearchText.ESCAPE),
+                cb.like(root.get("id"), ending.isEmpty() ? needle : ending, SearchText.ESCAPE));
     }
 }

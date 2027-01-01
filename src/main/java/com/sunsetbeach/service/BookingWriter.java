@@ -44,6 +44,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -924,6 +925,69 @@ public class BookingWriter {
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public ScheduleResult updateSchedule(
             String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, String roomUnitId, boolean earlyDeparture, boolean mayBackdate) {
+        return updateSchedule(bookingId, newCheckIn, newCheckOut, roomUnitId, earlyDeparture, mayBackdate, null);
+    }
+
+    /** The dates of the stay and the room of the part being changed, as a screen showed them. */
+    public record ScheduleSeen(LocalDate checkIn, LocalDate checkOut, String roomUnitId) {
+    }
+
+    /**
+     * The booking is no longer as it was {@code seen} but is exactly as asked for: the same request has been answered
+     * once already and the answer was lost.
+     */
+    @Transactional(readOnly = true)
+    public boolean alreadyAsAsked(String bookingId, LocalDate checkIn, LocalDate checkOut, String roomUnitId, ScheduleSeen seen) {
+        List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        if (segments.isEmpty()
+                || !segments.get(0).getCheckIn().equals(checkIn)
+                || !segments.get(segments.size() - 1).getCheckOut().equals(checkOut)) {
+            return false;
+        }
+        if (seen.checkIn().equals(checkIn) && seen.checkOut().equals(checkOut)) {
+            // Only the room was to change. On a guest in the house that splits the stay at today, the new room last.
+            BookingSegmentEntity last = segments.get(segments.size() - 1);
+            return !Objects.equals(seen.roomUnitId(), roomUnitId)
+                    && Objects.equals(last.getRoomUnitId(), roomUnitId)
+                    && (segments.size() == 1 || last.getCheckIn().equals(LocalDate.now(clock)));
+        }
+        return Stream.of(segments.get(0), segments.get(segments.size() - 1)).anyMatch(s -> Objects.equals(s.getRoomUnitId(), roomUnitId));
+    }
+
+    /** The sentence for a screen that is behind: the booking's dates or the room of the part concerned differ from {@code seen}. Empty: unchanged. */
+    @Transactional(readOnly = true)
+    public Optional<String> changedSince(String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, ScheduleSeen seen) {
+        List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        if (segments.isEmpty()) {
+            return Optional.empty();
+        }
+        LocalDate checkIn = segments.get(0).getCheckIn();
+        LocalDate checkOut = segments.get(segments.size() - 1).getCheckOut();
+        boolean sameDates = checkIn.equals(seen.checkIn()) && checkOut.equals(seen.checkOut());
+        // The part whose room was on the screen: the one this change is about. A change no single part can take is refused
+        // with its own sentence.
+        ScheduleTarget target = resolveScheduleTarget(segments, newCheckIn, newCheckOut, false);
+        BookingSegmentEntity part = target.segment() != null ? target.segment() : segments.get(segments.size() - 1);
+        if (sameDates && (target.isRejected() || Objects.equals(part.getRoomUnitId(), seen.roomUnitId()))) {
+            return Optional.empty();
+        }
+        String room = part.getRoomUnitId() == null
+                ? "no room assigned"
+                : "room " + roomUnitRepository.findById(part.getRoomUnitId()).map(RoomUnitEntity::getLabel).orElse("?");
+        return Optional.of("This booking was changed meanwhile: it is now " + DateText.date(checkIn) + " to " + DateText.date(checkOut) + ", "
+                + room + ". Nothing was changed - look at it again first.");
+    }
+
+    /** {@code seen}: refuses (409) when the booking is no longer as the screen showed it; null compares nothing. */
+    @Transactional(isolation = Isolation.SERIALIZABLE)
+    public ScheduleResult updateSchedule(
+            String bookingId, LocalDate newCheckIn, LocalDate newCheckOut, String roomUnitId, boolean earlyDeparture, boolean mayBackdate,
+            ScheduleSeen seen) {
+        if (seen != null) {
+            changedSince(bookingId, newCheckIn, newCheckOut, seen).ifPresent(changed -> {
+                throw new ConflictException(changed);
+            });
+        }
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
         if (segments.isEmpty()) {
@@ -1904,10 +1968,8 @@ public class BookingWriter {
     public RelocationResult undoRelocation(String bookingId, LocalDate splitDate) {
         BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
         List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
-        BookingSegmentEntity before = segments.stream().filter(s -> s.getCheckOut().equals(splitDate)).findFirst()
-                .orElseThrow(() -> new BadRequestException("No relocation boundary at " + DateText.date(splitDate)));
-        BookingSegmentEntity after = segments.stream().filter(s -> s.getCheckIn().equals(splitDate)).findFirst()
-                .orElseThrow(() -> new BadRequestException("No relocation boundary at " + DateText.date(splitDate)));
+        BookingSegmentEntity before = endingAt(segments, splitDate);
+        BookingSegmentEntity after = startingAt(segments, splitDate);
 
         RoomEntity room = roomRepository.findById(before.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
         RoomEntity discardedRoom = roomRepository.findById(after.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
@@ -1938,25 +2000,15 @@ public class BookingWriter {
             failIfUnassignable(checkUnitAssignable(unit, room.getId(), splitDate, mergedCheckOut, bookingId));
         }
 
-        // Restore from before's own preserved rows wherever they exist; only a genuinely missing
-        // night falls back to today's rate. "after"'s own rows are simply discarded (via
-        // ON DELETE CASCADE when it's deleted below) - they priced a room this booking is
-        // leaving, and that price leaves with it.
-        List<LocalDate> revertingNights = DateRangeUtil.getNights(splitDate, mergedCheckOut);
-        Map<LocalDate, BigDecimal> beforesOwnRates = existingRatesByDate(before.getId());
-        List<LocalDate> missingNights = revertingNights.stream().filter(n -> !beforesOwnRates.containsKey(n)).toList();
-        Map<LocalDate, BigDecimal> freshPricesForMissing = missingNights.isEmpty() ? Map.of() : priceNightsAtCurrentRate(room, missingNights);
-        BigDecimal restoredSum = revertingNights.stream()
-                .map(n -> beforesOwnRates.getOrDefault(n, freshPricesForMissing.get(n)))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        RestoredPrices restored = restoredPrices(before, after, room);
 
         before.setCheckOut(mergedCheckOut);
-        before.setTotalPrice(before.getTotalPrice().add(restoredSum));
+        before.setTotalPrice(before.getTotalPrice().add(restored.sum()));
         segmentRepository.saveAndFlush(before);
         segmentRepository.delete(after);
         segmentRepository.flush();
-        if (!freshPricesForMissing.isEmpty()) {
-            saveNightlyRates(before.getId(), freshPricesForMissing);
+        if (!restored.fresh().isEmpty()) {
+            saveNightlyRates(before.getId(), restored.fresh());
         }
 
         List<BookingSegmentEntity> updated = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
@@ -1966,6 +2018,51 @@ public class BookingWriter {
         return new RelocationResult(saved, discardedRoom, null, discardedUnitLabel, room,
                 before.getRoomUnitId() != null ? roomUnitRepository.findById(before.getRoomUnitId()).orElse(null) : null,
                 null, null, null, null, "");
+    }
+
+    /**
+     * The whole stay's total after {@link #undoRelocation} at {@code splitDate} - the same restored prices, nothing
+     * written. Whether the earlier room is still free is the undo's own question.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal totalAfterUndo(String bookingId, LocalDate splitDate) {
+        List<BookingSegmentEntity> segments = segmentRepository.findByBookingIdOrderByCheckInAsc(bookingId);
+        BookingSegmentEntity before = endingAt(segments, splitDate);
+        BookingSegmentEntity after = startingAt(segments, splitDate);
+        RoomEntity room = roomRepository.findById(before.getRoomId()).orElseThrow(() -> new NotFoundException("Room not found"));
+        return segments.stream()
+                .filter(s -> !s.getId().equals(after.getId()))
+                .map(BookingSegmentEntity::getTotalPrice)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .add(restoredPrices(before, after, room).sum());
+    }
+
+    private static BookingSegmentEntity endingAt(List<BookingSegmentEntity> segments, LocalDate splitDate) {
+        return segments.stream().filter(s -> s.getCheckOut().equals(splitDate)).findFirst()
+                .orElseThrow(() -> new BadRequestException("No relocation boundary at " + DateText.date(splitDate)));
+    }
+
+    private static BookingSegmentEntity startingAt(List<BookingSegmentEntity> segments, LocalDate splitDate) {
+        return segments.stream().filter(s -> s.getCheckIn().equals(splitDate)).findFirst()
+                .orElseThrow(() -> new BadRequestException("No relocation boundary at " + DateText.date(splitDate)));
+    }
+
+    /** What {@code after}'s nights cost back in {@code before}'s room; {@code fresh}: those with no preserved row, at today's rate. */
+    private record RestoredPrices(BigDecimal sum, Map<LocalDate, BigDecimal> fresh) {
+    }
+
+    // Restore from before's own preserved rows wherever they exist; only a genuinely missing
+    // night falls back to today's rate. "after"'s own rows are simply discarded (via
+    // ON DELETE CASCADE when it's deleted by the undo) - they priced a room this booking is
+    // leaving, and that price leaves with it.
+    private RestoredPrices restoredPrices(BookingSegmentEntity before, BookingSegmentEntity after, RoomEntity room) {
+        List<LocalDate> revertingNights = DateRangeUtil.getNights(after.getCheckIn(), after.getCheckOut());
+        Map<LocalDate, BigDecimal> beforesOwnRates = existingRatesByDate(before.getId());
+        List<LocalDate> missingNights = revertingNights.stream().filter(n -> !beforesOwnRates.containsKey(n)).toList();
+        Map<LocalDate, BigDecimal> fresh = missingNights.isEmpty() ? Map.of() : priceNightsAtCurrentRate(room, missingNights);
+        return new RestoredPrices(
+                revertingNights.stream().map(n -> beforesOwnRates.getOrDefault(n, fresh.get(n))).reduce(BigDecimal.ZERO, BigDecimal::add),
+                fresh);
     }
 
     /**
@@ -2449,6 +2546,19 @@ public class BookingWriter {
         return null;
     }
 
+    /** Who has the room on those nights, each with their own nights there - so the desk need not look for the booking in the way. */
+    private UnitConflict alreadyBooked(RoomUnitEntity unit, List<BookingSegmentEntity> overlapping) {
+        List<String> holders = overlapping.stream()
+                .sorted(Comparator.comparing(BookingSegmentEntity::getCheckIn).thenComparing(BookingSegmentEntity::getId))
+                .map(s -> "from " + DateText.date(s.getCheckIn()) + " to " + DateText.date(s.getCheckOut()) + " by "
+                        + bookingRepository.findById(s.getBookingId()).map(BookingEntity::getGuestName).orElse("another guest"))
+                .toList();
+        List<String> shown = holders.size() <= 3
+                ? holders
+                : Stream.concat(holders.stream().limit(2), Stream.of((holders.size() - 2) + " more bookings")).toList();
+        return new UnitConflict("Room " + unit.getLabel() + " is booked " + listed(shown) + ".", false);
+    }
+
     /**
      * The three checks {@code PUT /bookings/{id}/room-unit}, {@code PUT /bookings/{id}/segments/
      * {segmentId}/room-unit}, {@code PATCH /bookings/{id}/schedule}, {@code POST /bookings/staff}
@@ -2471,7 +2581,7 @@ public class BookingWriter {
                 : segmentRepository.findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndBookingIdNot(
                         unit.getId(), BookingStatus.CANCELLED, checkOut, checkIn, excludeBookingId);
         if (!overlapping.isEmpty()) {
-            return new UnitConflict("Room " + unit.getLabel() + " is already booked for an overlapping stay", false);
+            return alreadyBooked(unit, overlapping);
         }
         UnitConflict lived = stillLivedInConflict(
                 unit, checkIn, checkOut, excludeBookingId == null ? Set.of() : Set.of(excludeBookingId));
@@ -2532,7 +2642,7 @@ public class BookingWriter {
                 .findByRoomUnitIdAndBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThanAndIdNotIn(
                         unit.getId(), BookingStatus.CANCELLED, checkOut, checkIn, excludeSegmentIds);
         if (!overlapping.isEmpty()) {
-            return new UnitConflict("Room " + unit.getLabel() + " is already booked for an overlapping stay", false);
+            return alreadyBooked(unit, overlapping);
         }
         Set<String> swapping = segmentRepository.findAllById(excludeSegmentIds).stream()
                 .map(BookingSegmentEntity::getBookingId)

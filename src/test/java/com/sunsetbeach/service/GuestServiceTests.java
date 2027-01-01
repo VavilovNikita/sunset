@@ -409,4 +409,64 @@ class GuestServiceTests extends AbstractIntegrationTest {
         assertThatThrownBy(() -> bookingService.assignGuest("no-such-booking", new BookingGuestLinkInput().guestId(guest.getId())))
                 .isInstanceOf(NotFoundException.class);
     }
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    private String card(String name, String email, String phone, String notes) {
+        Guest guest = guestService.create(new GuestCreateInput(name).email(email).phone(phone).notes(notes));
+        createdGuestIds.add(guest.getId());
+        return guest.getId();
+    }
+
+    /** A cancelled booking moved by a merge keeps its updatedAt: the manager report dates the cancellation by it. */
+    @Test
+    void merge_movesEverythingToTheCardThatStays_andLosesNothingTyped() {
+        String tag = java.util.UUID.randomUUID().toString().substring(0, 8);
+        String kept = card("Ann Lee", null, "0811112222", "Likes tea");
+        String duplicate = card("Lee Ann", "ann-" + tag + "@example.com", "+66 99 000 1111", "Allergic to nuts");
+        jdbc.update("UPDATE \"Guest\" SET vip = true, tags = ARRAY['honeymoon'] WHERE id = ?", duplicate);
+        String accountId = java.util.UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO \"GuestAccount\" (id, email, \"passwordHash\", name, \"guestId\", \"unsubscribeToken\", \"updatedAt\")"
+                + " VALUES (?, ?, 'x', 'Ann', ?, ?, now())", accountId, "ann-" + tag + "@example.com", duplicate, tag);
+        String bookingId = createBooking("Lee Ann").getId();
+        bookingService.assignGuest(bookingId, new BookingGuestLinkInput().guestId(duplicate));
+        jdbc.update("UPDATE \"Booking\" SET \"updatedAt\" = '2030-01-02 03:04' WHERE id = ?", bookingId);
+        try {
+            Guest merged = guestService.merge(kept, new com.sunsetbeach.model.GuestMergeInput(duplicate));
+
+            assertThat(merged.getEmail().get()).isEqualTo("ann-" + tag + "@example.com");
+            assertThat(merged.getPhone().get()).isEqualTo("0811112222");
+            assertThat(merged.getVip()).isTrue();
+            assertThat(merged.getTags()).containsExactly("honeymoon");
+            assertThat(merged.getNotes().get()).contains("Likes tea", "Allergic to nuts", "name Lee Ann", "phone +66 99 000 1111");
+            assertThat(guestRepository.findById(duplicate)).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT \"guestId\" FROM \"GuestAccount\" WHERE id = ?", String.class, accountId)).isEqualTo(kept);
+            assertThat(guestService.getDetail(kept).getBookings()).extracting(com.sunsetbeach.model.Booking::getId).containsExactly(bookingId);
+            assertThat(jdbc.queryForObject("SELECT to_char(\"updatedAt\", 'YYYY-MM-DD HH24:MI') FROM \"Booking\" WHERE id = ?", String.class, bookingId))
+                    .isEqualTo("2030-01-02 03:04");
+        } finally {
+            jdbc.update("DELETE FROM \"GuestAccount\" WHERE id = ?", accountId);
+        }
+    }
+
+    @Test
+    void merge_isRefusedWhole_whenBothHaveAnAccount_orTheNotesDoNotFit() {
+        String tag = java.util.UUID.randomUUID().toString().substring(0, 8);
+        String one = card("Notes One", null, null, "a".repeat(1500));
+        String two = card("Notes One", null, null, "b".repeat(1500));
+        assertThatThrownBy(() -> guestService.merge(one, new com.sunsetbeach.model.GuestMergeInput(two)))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("2,000");
+        assertThat(guestRepository.findById(two)).isPresent();
+        for (String id : List.of(one, two)) {
+            jdbc.update("INSERT INTO \"GuestAccount\" (id, email, \"passwordHash\", name, \"guestId\", \"unsubscribeToken\", \"updatedAt\")"
+                    + " VALUES (?, ?, 'x', 'N', ?, ?, now())", "acc-" + id, tag + id + "@example.com", id, tag + id);
+        }
+        try {
+            assertThatThrownBy(() -> guestService.merge(one, new com.sunsetbeach.model.GuestMergeInput(two)))
+                    .isInstanceOf(ConflictException.class).hasMessageContaining("account");
+        } finally {
+            jdbc.update("DELETE FROM \"GuestAccount\" WHERE id IN (?, ?)", "acc-" + one, "acc-" + two);
+        }
+    }
 }

@@ -634,7 +634,8 @@ class PendingRoomMoveTests extends AbstractIntegrationTest {
         assertThat(holder.getId()).isNotNull();
         BookingScheduleQuote other = bookingService.quoteSchedule(
                 staying.getId(), new BookingScheduleInput(TODAY.toString(), TODAY.plusDays(3).toString()).roomUnitId(taken.getId()));
-        assertThat(other.getReason().get()).isEqualTo("Room " + taken.getLabel() + " is already booked for an overlapping stay");
+        assertThat(other.getReason().get()).isEqualTo("Room " + taken.getLabel() + " is booked from "
+                + DateText.date(TODAY) + " to " + DateText.date(TODAY.plusDays(5)) + " by Holder.");
         assertThat(other.getRelocateFirst()).isNull();
     }
 

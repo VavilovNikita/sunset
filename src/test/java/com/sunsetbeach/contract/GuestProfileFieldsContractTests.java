@@ -245,4 +245,19 @@ class GuestProfileFieldsContractTests extends AbstractIntegrationTest {
         createdBookingIds.add(bookingId);
         return bookingId;
     }
+
+    @Test
+    void merge_isAManagersAction() throws Exception {
+        String kept = createGuestOverHttp("{\"name\":\"Merge Kept\"}").get("id").asText();
+        String duplicate = createGuestOverHttp("{\"name\":\"Merge Duplicate\"}").get("id").asText();
+        String body = "{\"duplicateGuestId\":\"" + duplicate + "\"}";
+        UserEntity user = userRepository.findById(testUserId).orElseThrow();
+        String cashier = "Bearer " + jwtService.issue(new StaffPrincipal(user.getId(), user.getEmail(), Role.CASHIER));
+        mockMvc.perform(post("/guests/{id}/merge", kept).header("Authorization", cashier)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mockMvc.perform(post("/guests/{id}/merge", kept).header("Authorization", authHeader)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mockMvc.perform(post("/guests/{id}/merge", kept).header("Authorization", authHeader)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
+    }
 }

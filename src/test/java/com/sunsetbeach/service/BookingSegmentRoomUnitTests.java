@@ -190,7 +190,7 @@ class BookingSegmentRoomUnitTests extends AbstractIntegrationTest {
         assertThatCode(() -> bookingService.assignSegmentRoomUnit(
                         booking.getId(), segmentId, new RoomUnitAssignmentInput().roomUnitId(unitB.getId())))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("already booked");
+                .hasMessageContaining("is booked from");
     }
 
     /**

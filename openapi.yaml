@@ -1776,9 +1776,9 @@ paths:
       tags: [Guests]
       summary: Search guests by name, email, or phone
       description: >
-        Requires CASHIER or above. Case-insensitive substring match against `name`, `email`, or
-        `phone` - one field checked matches, not all three - same mechanism as the existing
-        `GET /bookings?guestName=` filter, widened to the three fields a guest card actually has.
+        Requires CASHIER or above. Matches `name` (every word typed, in any order, accents ignored), `email`
+        (part of it) or `phone` (digits only: spaces, dashes, `+66` and a leading 0 make no difference) - one
+        field is enough.
         `q` empty or omitted returns every guest (newest first) rather than erroring, matching
         `GET /bookings?guestName=`'s own precedent - useful for a small property's guest list,
         not only for lookup. Powers both the standalone guest search screen and, on the client
@@ -1813,7 +1813,7 @@ paths:
       description: >
         Requires CASHIER or above. Never checks for a likely duplicate itself - `GET /guests?q=`
         is how a caller checks first, and is expected to be called for exactly that reason (see
-        `Guest`'s own description on why merging is out of scope).
+        also `POST /guests/{id}/merge`).
       requestBody:
         required: true
         content:
@@ -1930,6 +1930,54 @@ paths:
               examples:
                 hasBookings:
                   value: { error: "This guest has bookings on record and can't be deleted." }
+
+  /guests/{id}/merge:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: mergeGuests
+      tags: [Guests]
+      summary: Merge a duplicate guest card into this one
+      description: >
+        Requires MANAGER or above. `duplicateGuestId`'s bookings, guest account and email history move to
+        this card, its tags are added, VIP stays if either card had it, a missing email, phone or date of
+        birth is filled from it; its notes, and an email, phone, name or date of birth that differs, are added to this card's notes.
+        Then the duplicate card is deleted. One transaction; cannot be undone. Recorded in the audit log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestMergeInput"
+      responses:
+        "200":
+          description: The card that stays.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Guest"
+        "400":
+          $ref: "#/components/responses/ValidationErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: One of the two cards was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Both cards have a guest account, or the notes of both together are too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /maintenance-tasks:
     get:
@@ -2563,7 +2611,7 @@ paths:
                 blocked:
                   value: { error: "Room 5 is blocked (under renovation) from 2026-08-05 to 2026-08-09" }
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just assigned this room — please try again." }
                 multiSegment:
@@ -2647,7 +2695,7 @@ paths:
                 blocked:
                   value: { error: "Room 5 is blocked (under renovation) from 2026-08-05 to 2026-08-09" }
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just assigned this room — please try again." }
 
@@ -2756,7 +2804,7 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               examples:
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just changed one of these rooms — please try again." }
 
@@ -3291,7 +3339,7 @@ paths:
                 unavailable:
                   value: { error: "Selected room type has no availability for that period" }
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just booked these dates — please try again." }
 
@@ -3347,6 +3395,59 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
         "404":
           description: Booking or room not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /bookings/{id}/undo-relocation/quote:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: quoteBookingRelocationUndo
+      tags: [Bookings]
+      summary: What undoing a relocation would make the stay cost
+      description: >
+        Requires CASHIER or above. Changes nothing. The two totals of the whole booking, before and after
+        `POST /bookings/{id}/undo-relocation` with the same body, for its confirm dialog. Whether the earlier
+        room is still free is answered by the undo itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RelocationUndoInput"
+      responses:
+        "200":
+          description: The totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelocationUndoQuote"
+        "400":
+          description: Body failed validation, or `splitDate` is not an existing segment boundary.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCashierPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The stay is over or cancelled.
           content:
             application/json:
               schema:
@@ -3816,6 +3917,45 @@ paths:
               example:
                 error: "This booking is not awaiting arrival."
 
+  /bookings/{id}/no-show/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: undoBookingNoShow
+      tags: [Bookings]
+      summary: Undo a no-show
+      description: >
+        Requires CASHIER or above, like marking one. The guest is expected again (`EXPECTED`), the room is
+        owed again as before. Only while the stay is not over (`checkInClosedReason` absent) and the booking
+        is not cancelled. Recorded in the audit log.
+      responses:
+        "200":
+          description: The guest is expected again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCashierPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The booking is not a no-show, is cancelled, or its stay is over.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /bookings/{id}/folio:
     parameters:
       - name: id
@@ -4097,8 +4237,9 @@ paths:
           schema:
             type: string
           description: >
-            Case-insensitive substring of the guest name, guest email or guest phone, or of the
-            SiteMinder reference (`externalReference`), or a prefix of the booking id. Blank means
+            The guest name (every word typed, in any order, accents ignored), the guest phone (digits only:
+            spaces, dashes, `+66` and a leading 0 make no difference), part of the guest email or of the
+            SiteMinder reference (`externalReference`), or the start or end of the booking id. Blank means
             no text filter.
         - name: from
           in: query
@@ -8086,8 +8227,9 @@ paths:
         `balanceDue`, the folio's single balance.
 
 
-        **`snapshot`** is exactly `GET /reports/occupancy?from=date&to=date`'s `total` row - the
-        same computation, called, not reimplemented.
+        **`snapshot`** is `GET /reports/occupancy?from=date&to=date`'s `total` row - the same
+        computation, called, not reimplemented - with the rooms out of order that night taken off what was
+        available, as the manager report does (`blockedRooms`), so the two show one occupancy for a night.
       parameters:
         - name: date
           in: query
@@ -15134,6 +15276,13 @@ components:
         open work.
       required: [arrivingToday, departingToday, inHouse]
       properties:
+        webRequests:
+          type: array
+          description: >
+            Booking requests made on the website that nobody has answered (source `PUBLIC`, still `NEW`), oldest
+            first. Each is cancelled by the system at `cancelsAt` unless its status is changed.
+          items:
+            $ref: "#/components/schemas/WebBookingRequest"
         roomConflicts:
           type: array
           description: >
@@ -15154,6 +15303,38 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TodayBoardEntry"
+
+    WebBookingRequest:
+      type: object
+      required: [bookingId, guestName, roomName, checkIn, checkOut, adults, children, requestedAt, cancelsAt]
+      properties:
+        bookingId:
+          type: string
+        guestName:
+          type: string
+          x-sensitive: true
+        roomName:
+          type: string
+          description: The room type asked for.
+        checkIn:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        checkOut:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        adults:
+          type: integer
+        children:
+          type: integer
+        requestedAt:
+          type: string
+          format: date-time
+        cancelsAt:
+          type: string
+          format: date-time
+          description: >
+            From this moment the system cancels it (within about 15 minutes) if it is still unanswered: the
+            second business day after the request.
 
     RoomConflict:
       type: object
@@ -16564,6 +16745,29 @@ components:
           type: string
           nullable: true
           description: The room unit to assign, or `null` to leave/make the booking unassigned.
+        expected:
+          $ref: "#/components/schemas/BookingScheduleSeen"
+
+    BookingScheduleSeen:
+      type: object
+      description: >
+        What the screen showed when the change was made: the stay's dates and the room of the part being
+        changed. If the booking is no longer like that, the change is refused with a 409 naming the present
+        dates and room (the quote answers `available: false` with `changedMeanwhile`) - unless it already has
+        exactly the dates and room asked for, which is an answered repeat of the same request and changes
+        nothing. Left out, nothing is compared.
+      required: [checkIn, checkOut]
+      properties:
+        checkIn:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        checkOut:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        roomUnitId:
+          type: string
+          nullable: true
+          description: The room unit shown; `null` or omitted for none.
 
     RelocationInput:
       type: object
@@ -16613,6 +16817,23 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}-\d{2}$'
           description: The boundary date between the two segments to merge - some segment's `checkOut` equal to the next segment's `checkIn`.
+
+    RelocationUndoQuote:
+      type: object
+      required: [currentTotalPrice, newTotalPrice]
+      properties:
+        currentTotalPrice:
+          type: string
+          description: The whole booking's total now, decimal(10,2) as a string.
+        newTotalPrice:
+          type: string
+          description: Its total after the undo, decimal(10,2) as a string.
+        reopensPaid:
+          type: boolean
+          description: As `RepriceQuote.reopensPaid`.
+        paidWarning:
+          type: string
+          description: As `RepriceQuote.paidWarning`.
 
     BookingRearrangeInput:
       type: object
@@ -16703,6 +16924,11 @@ components:
           type: string
           nullable: true
           description: Set when `available` is `false` - the same wording `PATCH /bookings/{id}/schedule` would reject with.
+        changedMeanwhile:
+          type: boolean
+          description: >
+            True when the booking no longer has the dates and room of `BookingScheduleInput.expected`: somebody
+            changed it, and the screen should be read again. Absent otherwise.
         blockers:
           type: array
           description: >
@@ -17552,13 +17778,9 @@ components:
 
         Deliberately carries no computed/aggregated field (no stay count, no lifetime total, no
         cached last-stay date) - every fact about a guest is reachable by walking to `Booking` via
-        `guestId`, never stored here independently. This is what keeps a future merge (out of
-        scope for now - see `PUT /bookings/{id}/guest`) mechanical: repoint every
-        `Booking.guestId` from one `Guest` to another and delete the loser, with nothing cached
-        anywhere that would need recomputing. The one thing that doesn't merge cleanly even so is
-        `notes` itself - two cards for the same person can each accumulate their own free text
-        before anyone notices, and reconciling two paragraphs is a job for a person reading both,
-        not something a merge operation can do for you.
+        `guestId`, never stored here independently. This is what keeps `POST /guests/{id}/merge` simple:
+        it repoints `Booking.guestId` and deletes the duplicate. `notes` of the two cards are put one after
+        the other, for a person to tidy.
 
         `vip`/`dateOfBirth`/`tags` are staff-entered facts about the person, not computed ones -
         the "no computed field" rule above is untouched by them. They live on `Guest`, not only
@@ -18424,6 +18646,16 @@ components:
             type: string
             maxLength: 50
           x-sensitive: true
+
+    GuestMergeInput:
+      type: object
+      description: Body of `POST /guests/{id}/merge`.
+      required: [duplicateGuestId]
+      properties:
+        duplicateGuestId:
+          type: string
+          minLength: 1
+          description: The card that goes into the other one and is deleted.
 
     GuestUpdateInput:
       type: object
@@ -20335,6 +20567,7 @@ components:
         - BOOKING_CHECK_IN_UNDONE
         - BOOKING_CHECK_OUT_UNDONE
         - BOOKING_NO_SHOW_MARKED
+        - BOOKING_NO_SHOW_UNDONE
         - BOOKING_FOLIO_PAYMENT_RECORDED
         - BOOKING_FOLIO_PAYMENT_CANCELLED
         - BOOKING_FOLIO_REFUNDED
@@ -20377,6 +20610,7 @@ components:
         - GUEST_CREATED
         - GUEST_UPDATED
         - GUEST_DELETED
+        - GUESTS_MERGED
         - BOOKING_GUEST_LINKED
         - SPA_MAP_IMAGE_UPDATED
         - BOOKING_SEGMENT_ROOM_CHANGED
@@ -22883,6 +23117,9 @@ components:
             $ref: "#/components/schemas/OpenBookingOrder"
         snapshot:
           $ref: "#/components/schemas/OccupancyReportRow"
+        blockedRooms:
+          type: integer
+          description: Active rooms blocked on this night, already taken off `snapshot.roomNightsAvailable`.
         closure:
           nullable: true
           description: This date's closure, or null if nobody has closed it yet.

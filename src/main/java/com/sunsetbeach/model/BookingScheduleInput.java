@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.sunsetbeach.model.BookingScheduleSeen;
 import java.util.Arrays;
 import org.openapitools.jackson.nullable.JsonNullable;
 import java.util.NoSuchElementException;
@@ -28,6 +29,8 @@ public class BookingScheduleInput {
   private String checkOut;
 
   private JsonNullable<String> roomUnitId = JsonNullable.<String>undefined();
+
+  private BookingScheduleSeen expected;
 
   public BookingScheduleInput() {
     super();
@@ -98,6 +101,25 @@ public class BookingScheduleInput {
     this.roomUnitId = roomUnitId;
   }
 
+  public BookingScheduleInput expected(BookingScheduleSeen expected) {
+    this.expected = expected;
+    return this;
+  }
+
+  /**
+   * Get expected
+   * @return expected
+   */
+  @Valid 
+  @JsonProperty("expected")
+  public BookingScheduleSeen getExpected() {
+    return expected;
+  }
+
+  public void setExpected(BookingScheduleSeen expected) {
+    this.expected = expected;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -109,7 +131,8 @@ public class BookingScheduleInput {
     BookingScheduleInput bookingScheduleInput = (BookingScheduleInput) o;
     return Objects.equals(this.checkIn, bookingScheduleInput.checkIn) &&
         Objects.equals(this.checkOut, bookingScheduleInput.checkOut) &&
-        equalsNullable(this.roomUnitId, bookingScheduleInput.roomUnitId);
+        equalsNullable(this.roomUnitId, bookingScheduleInput.roomUnitId) &&
+        Objects.equals(this.expected, bookingScheduleInput.expected);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -118,7 +141,7 @@ public class BookingScheduleInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(checkIn, checkOut, hashCodeNullable(roomUnitId));
+    return Objects.hash(checkIn, checkOut, hashCodeNullable(roomUnitId), expected);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -135,6 +158,7 @@ public class BookingScheduleInput {
     sb.append("    checkIn: ").append(toIndentedString(checkIn)).append("\n");
     sb.append("    checkOut: ").append(toIndentedString(checkOut)).append("\n");
     sb.append("    roomUnitId: ").append(toIndentedString(roomUnitId)).append("\n");
+    sb.append("    expected: ").append(toIndentedString(expected)).append("\n");
     sb.append("}");
     return sb.toString();
   }

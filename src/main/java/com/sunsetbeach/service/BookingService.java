@@ -39,6 +39,7 @@ import com.sunsetbeach.model.BookingExtensionBlockerAction;
 import com.sunsetbeach.model.BookingRearrangeInput;
 import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
+import com.sunsetbeach.model.BookingScheduleSeen;
 import com.sunsetbeach.model.BookingSortField;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
@@ -53,6 +54,7 @@ import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationQuote;
 import com.sunsetbeach.model.RelocationRateMode;
 import com.sunsetbeach.model.RelocationUndoInput;
+import com.sunsetbeach.model.RelocationUndoQuote;
 import com.sunsetbeach.model.RepriceInput;
 import com.sunsetbeach.model.RepriceQuote;
 import com.sunsetbeach.model.RoomUnitAssignmentInput;
@@ -1015,9 +1017,15 @@ public class BookingService {
 
     /** @param mayBackdate whether the caller may relocate from a past date - it words the refusal of an extension */
     public Booking updateSchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, boolean mayBackdate) {
+        BookingWriter.ScheduleSeen seen = scheduleSeen(input);
+        if (seen != null && bookingWriter.alreadyAsAsked(
+                bookingId, LocalDate.parse(input.getCheckIn()), LocalDate.parse(input.getCheckOut()),
+                BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId()), seen)) {
+            return getById(bookingId); // a repeat of a request whose answer was lost: done already, nothing to record
+        }
         return applySchedule(bookingId, input, earlyDeparture, mayBackdate,
                 (checkIn, checkOut, roomUnitId) ->
-                        bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate));
+                        bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate, seen));
     }
 
     /**
@@ -1047,6 +1055,15 @@ public class BookingService {
                             + dto.getGuestName() + "'s stay (was " + done[0].fromRoomLabel() + ", for " + moved.guestName() + ")");
         }
         return dto;
+    }
+
+    /** {@code BookingScheduleInput.expected}, or null when the caller says nothing about what it saw. */
+    private static BookingWriter.ScheduleSeen scheduleSeen(BookingScheduleInput input) {
+        BookingScheduleSeen seen = input.getExpected();
+        return seen == null
+                ? null
+                : new BookingWriter.ScheduleSeen(
+                        LocalDate.parse(seen.getCheckIn()), LocalDate.parse(seen.getCheckOut()), seen.getRoomUnitId().orElse(null));
     }
 
     private interface ScheduleWrite {
@@ -1152,6 +1169,13 @@ public class BookingService {
             throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
+        BookingWriter.ScheduleSeen seen = scheduleSeen(input);
+        if (seen != null && !bookingWriter.alreadyAsAsked(bookingId, checkIn, checkOut, roomUnitId, seen)) {
+            Optional<String> changed = bookingWriter.changedSince(bookingId, checkIn, checkOut, seen);
+            if (changed.isPresent()) {
+                return new BookingScheduleQuote("0.00", 0, false, changed.get()).blockers(List.of()).changedMeanwhile(true);
+            }
+        }
         requireMayMoveArrival(
                 bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), checkIn, mayBackdate);
 
@@ -1576,6 +1600,18 @@ public class BookingService {
                         + (result.newUnit() != null ? " (" + result.newUnit().getLabel() + ")" : "") + " from " + DateText.date(splitDate)
                         + RoomMoveNotes.markedDirtyNote(markedDirty));
         return bookingMapper.toDto(saved, currentRoom, result.newUnit(), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
+    }
+
+    /** What {@link #undoRelocation} would make the whole stay cost - for its confirm dialog. */
+    @Transactional(readOnly = true)
+    public RelocationUndoQuote quoteUndoRelocation(String bookingId, RelocationUndoInput input) {
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        requireStayNotEnded(booking);
+        BigDecimal newTotal = bookingWriter.totalAfterUndo(bookingId, LocalDate.parse(input.getSplitDate()));
+        RelocationUndoQuote dto =
+                new RelocationUndoQuote(PriceFormat.asDecimalString(booking.getTotalPrice()), PriceFormat.asDecimalString(newTotal));
+        applyPaidImpact(bookingId, newTotal, dto::reopensPaid, dto::paidWarning);
+        return dto;
     }
 
     /**

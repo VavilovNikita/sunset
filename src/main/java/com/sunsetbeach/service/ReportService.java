@@ -185,6 +185,23 @@ public class ReportService {
                 ReportRows.occupancyRow(null, null, totalUnits, nights, totalSold, totalRevenue));
     }
 
+    record NightOccupancy(OccupancyReportRow total, int blockedRooms) {
+    }
+
+    /**
+     * One night for the night audit: {@link #occupancy}'s total row, with the rooms out of order that night taken off
+     * what was available - the manager report's definition of "available for sale".
+     */
+    @Transactional(readOnly = true)
+    public NightOccupancy nightOccupancy(LocalDate night) {
+        OccupancyReportRow total = occupancy(night.toString(), night.toString()).getTotal();
+        int blocked = Math.toIntExact(outOfOrderUnits(night, activeUnitsByRoom().keySet()));
+        OccupancyReportRow row = ReportRows.occupancyRow(
+                null, null, total.getActiveUnits() - blocked, 1, total.getRoomNightsSold(), new BigDecimal(total.getRoomRevenue()));
+        row.setActiveUnits(total.getActiveUnits());
+        return new NightOccupancy(row, blocked);
+    }
+
     /** One segment's share of a report range: the nights of it inside the range and their prorated price. */
     record SegmentInRange(BookingSegmentEntity segment, long nights, BigDecimal revenue, LocalDate from, LocalDate toExclusive,
                           Map<LocalDate, BigDecimal> overstayNightPrices) {

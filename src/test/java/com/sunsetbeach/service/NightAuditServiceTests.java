@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.AuditLogEntity;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.RoomEntity;
+import com.sunsetbeach.entity.RoomUnitBlockEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.ConflictException;
@@ -15,6 +16,7 @@ import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingStatus;
+import com.sunsetbeach.model.ManagerRoomStatistic;
 import com.sunsetbeach.model.NightAudit;
 import com.sunsetbeach.model.NightAuditBooking;
 import com.sunsetbeach.model.NightAuditCloseInput;
@@ -25,6 +27,7 @@ import com.sunsetbeach.repository.AuditLogRepository;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.RoomRepository;
+import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
 import com.sunsetbeach.repository.UserRepository;
 import com.sunsetbeach.security.StaffPrincipal;
@@ -60,6 +63,7 @@ class NightAuditServiceTests extends AbstractIntegrationTest {
     @Autowired private ReportService reportService;
     @Autowired private RoomRepository roomRepository;
     @Autowired private RoomUnitRepository roomUnitRepository;
+    @Autowired private RoomUnitBlockRepository blockRepository;
     @Autowired private BookingRepository bookingRepository;
     @Autowired private BookingSegmentRepository segmentRepository;
     @Autowired private UserRepository userRepository;
@@ -192,6 +196,29 @@ class NightAuditServiceTests extends AbstractIntegrationTest {
             assertThat(ids(audit.getMissedArrivals())).doesNotContain(done.getId());
             assertThat(ids(audit.getMissedDepartures())).doesNotContain(done.getId());
         }
+    }
+
+    @Test
+    void snapshot_countsABlockedRoomAsNotAvailable_likeTheManagerReport() {
+        persistStay(BookingStatus.CONFIRMED, OccupancyStatus.CHECKED_IN, "2033-03-09", "2033-03-12", "3000.00");
+        RoomUnitEntity broken = new RoomUnitEntity();
+        broken.setRoomId(room.getId());
+        broken.setLabel("NB-" + UUID.randomUUID().toString().substring(0, 8));
+        broken = roomUnitRepository.saveAndFlush(broken);
+        RoomUnitBlockEntity block = new RoomUnitBlockEntity();
+        block.setRoomUnitId(broken.getId());
+        block.setFromDate(LocalDate.parse("2033-03-10"));
+        block.setToDate(LocalDate.parse("2033-03-10"));
+        block.setReason("No water");
+        blockRepository.saveAndFlush(block);
+
+        NightAudit audit = nightAuditService.get("2033-03-10");
+        ManagerRoomStatistic manager = reportService.manager("2033-03-10").getToday().getRooms();
+
+        assertThat(audit.getBlockedRooms()).isEqualTo(manager.getOutOfOrder()).isGreaterThanOrEqualTo(1);
+        assertThat(audit.getSnapshot().getRoomNightsAvailable()).isEqualTo(manager.getAvailableForSale());
+        assertThat(audit.getSnapshot().getRoomNightsSold()).isEqualTo(manager.getOccupied());
+        assertThat(audit.getSnapshot().getOccupancyPercent()).isEqualTo(manager.getOccupancyPercent());
     }
 
     @Test
