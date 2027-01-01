@@ -1520,7 +1520,7 @@ public interface BookingsApi {
      * GET /bookings/search : Search, sort and page bookings (the admin Bookings list)
      * Requires CASHIER or above - same floor and same filters as &#x60;GET /bookings&#x60;, plus a free-text &#x60;q&#x60;, a sort column and server-side paging. A separate operation rather than new parameters on &#x60;GET /bookings&#x60;, because that one returns a bare array that POS charge-to-room, the spa guest picker and the calendar side panels all read whole; changing its response shape would break every one of them. &#x60;from&#x60;/&#x60;to&#x60; widen by &#x60;OverstayRule&#x60; exactly like &#x60;GET /bookings&#x60;. 
      *
-     * @param q Case-insensitive substring of the guest name, guest email or guest phone, or of the SiteMinder reference (&#x60;externalReference&#x60;), or a prefix of the booking id. Blank means no text filter.  (optional)
+     * @param q Case-insensitive substring of the guest name, guest email or guest phone, or of the SiteMinder reference (&#x60;externalReference&#x60;), or the booking number: the first characters of the booking id, or its last ones (four at least, with or without a leading &#x60;#&#x60; - what a guest is given). Blank means no text filter.  (optional)
      * @param from Same as &#x60;GET /bookings&#x60;. (optional)
      * @param to Same as &#x60;GET /bookings&#x60;. (optional)
      * @param status  (optional)

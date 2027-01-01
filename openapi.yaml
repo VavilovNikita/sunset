@@ -4189,8 +4189,9 @@ paths:
             type: string
           description: >
             Case-insensitive substring of the guest name, guest email or guest phone, or of the
-            SiteMinder reference (`externalReference`), or a prefix of the booking id. Blank means
-            no text filter.
+            SiteMinder reference (`externalReference`), or the booking number: the first characters of
+            the booking id, or its last ones (four at least, with or without a leading `#` - what a
+            guest is given). Blank means no text filter.
         - name: from
           in: query
           required: false
@@ -18879,7 +18880,7 @@ components:
         specifically so the frontend can show "order room service" only on a `CHECKED_IN` booking;
         this is a UI convenience only, never the actual gate (every `GuestOrder` write re-checks
         `Booking.occupancyStatus` itself - see that tag's own description).
-      required: [id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, createdAt]
+      required: [id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, adults, children, createdAt]
       properties:
         id:
           type: string
@@ -18906,6 +18907,12 @@ components:
           $ref: "#/components/schemas/BookingStatus"
         occupancyStatus:
           $ref: "#/components/schemas/OccupancyStatus"
+        adults:
+          type: integer
+          description: Adults in the party, as on the booking.
+        children:
+          type: integer
+          description: Children in the party, as on the booking.
         createdAt:
           type: string
           format: date-time
