@@ -164,6 +164,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/maintenance-tasks", "/maintenance-tasks/*/photos/*")
                         .access(waiterPlusOrEngineer())
                         .requestMatchers(HttpMethod.POST, "/maintenance-tasks").access(waiterPlusOrEngineer())
+                        .requestMatchers(HttpMethod.PATCH, "/maintenance-tasks/*/block").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.POST, "/maintenance-tasks/*/block").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/maintenance-tasks/*/status").access(engineerOrManagerPlus())
                         // Availability: CASHIER+, not MANAGER+ as openapi.yaml originally documented -

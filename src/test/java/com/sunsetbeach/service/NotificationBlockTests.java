@@ -210,6 +210,7 @@ class NotificationBlockTests extends NotificationTestBase {
     void anExpiredBlockWithAnOpenTask_isRemindedEveryMorning_untilTheTaskIsDone() {
         MaintenanceTask task = maintenanceTaskService.create(unit.getId(), "AC is broken", List.of(), manager.getId());
         RoomUnitBlockInput input = new RoomUnitBlockInput("2033-05-10", "2033-05-14", "Broken air conditioner");
+        clock.set("2033-05-14T10:00"); // made while it was still running
         var result = maintenanceTaskService.addBlock(task.getId(), input, manager.getId());
         blockIds.add(result.getBlockResult().getBlock().getId());
         notificationRepository.deleteAll(notificationsOf(engineerOnShift));
@@ -236,6 +237,7 @@ class NotificationBlockTests extends NotificationTestBase {
 
     @Test
     void anExpiredBlockWithNoTask_isNotRemindedAbout() {
+        clock.set("2033-05-14T10:00"); // made while it was still running
         block("2033-05-10", "2033-05-14", BlockResponsibleFunction.ENGINEER);
         notificationRepository.deleteAll(notificationsOf(engineerOnShift));
         clock.set(DAY + "T09:30");

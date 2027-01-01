@@ -41,6 +41,10 @@ public class GuestBookingView {
 
   private OccupancyStatus occupancyStatus;
 
+  private Integer adults;
+
+  private Integer children;
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime createdAt;
 
@@ -51,7 +55,7 @@ public class GuestBookingView {
   /**
    * Constructor with only required parameters
    */
-  public GuestBookingView(String id, String roomName, String roomLabel, String checkIn, String checkOut, String totalPrice, BookingStatus status, OccupancyStatus occupancyStatus, OffsetDateTime createdAt) {
+  public GuestBookingView(String id, String roomName, String roomLabel, String checkIn, String checkOut, String totalPrice, BookingStatus status, OccupancyStatus occupancyStatus, Integer adults, Integer children, OffsetDateTime createdAt) {
     this.id = id;
     this.roomName = roomName;
     this.roomLabel = JsonNullable.of(roomLabel);
@@ -60,6 +64,8 @@ public class GuestBookingView {
     this.totalPrice = totalPrice;
     this.status = status;
     this.occupancyStatus = occupancyStatus;
+    this.adults = adults;
+    this.children = children;
     this.createdAt = createdAt;
   }
 
@@ -215,6 +221,44 @@ public class GuestBookingView {
     this.occupancyStatus = occupancyStatus;
   }
 
+  public GuestBookingView adults(Integer adults) {
+    this.adults = adults;
+    return this;
+  }
+
+  /**
+   * Adults in the party, as on the booking.
+   * @return adults
+   */
+  @NotNull 
+  @JsonProperty("adults")
+  public Integer getAdults() {
+    return adults;
+  }
+
+  public void setAdults(Integer adults) {
+    this.adults = adults;
+  }
+
+  public GuestBookingView children(Integer children) {
+    this.children = children;
+    return this;
+  }
+
+  /**
+   * Children in the party, as on the booking.
+   * @return children
+   */
+  @NotNull 
+  @JsonProperty("children")
+  public Integer getChildren() {
+    return children;
+  }
+
+  public void setChildren(Integer children) {
+    this.children = children;
+  }
+
   public GuestBookingView createdAt(OffsetDateTime createdAt) {
     this.createdAt = createdAt;
     return this;
@@ -251,12 +295,14 @@ public class GuestBookingView {
         Objects.equals(this.totalPrice, guestBookingView.totalPrice) &&
         Objects.equals(this.status, guestBookingView.status) &&
         Objects.equals(this.occupancyStatus, guestBookingView.occupancyStatus) &&
+        Objects.equals(this.adults, guestBookingView.adults) &&
+        Objects.equals(this.children, guestBookingView.children) &&
         Objects.equals(this.createdAt, guestBookingView.createdAt);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, createdAt);
+    return Objects.hash(id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, adults, children, createdAt);
   }
 
   @Override
@@ -271,6 +317,8 @@ public class GuestBookingView {
     sb.append("    totalPrice: ").append(toIndentedString(totalPrice)).append("\n");
     sb.append("    status: ").append(toIndentedString(status)).append("\n");
     sb.append("    occupancyStatus: ").append(toIndentedString(occupancyStatus)).append("\n");
+    sb.append("    adults: ").append(toIndentedString(adults)).append("\n");
+    sb.append("    children: ").append(toIndentedString(children)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("}");
     return sb.toString();

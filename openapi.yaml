@@ -1207,6 +1207,42 @@ paths:
               example:
                 error: This room has existing bookings and can't be deleted.
 
+  /rooms/{id}/images/first:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: makeFirstRoomImage
+      tags: [Rooms]
+      summary: Make one of the room's photos the first
+      description: >
+        Requires `MANAGER` or above. The first path of `Room.images` is the picture guests see on the
+        rooms page; the other photos keep their order behind it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomFirstImageInput"
+      responses:
+        "200":
+          description: Room with the photos in the new order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Room not found, or the photo is no longer on it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /rooms/{id}/images:
     parameters:
       - name: id
@@ -1795,6 +1831,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The room already has a block on one of these days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /room-units/{id}/blocks/{blockId}:
     parameters:
@@ -2170,8 +2212,8 @@ paths:
         (same overlap warning, same `fromDate <= toDate` validation) rather than a narrower
         schema - the manager still enters both dates, `toDate` being their best guess at when the
         work finishes (see `PATCH /maintenance-tasks/{id}/status`, which corrects it to the day
-        work actually finished). Rejected if this task already has a block - remove the existing
-        one via `DELETE /room-units/{id}/blocks/{blockId}` first if it needs replacing.
+        work actually finished). Rejected if this task already has a block that has not
+        ended (`PATCH` makes that one longer; one that has run out is replaced) and for a `DONE` task.
       requestBody:
         required: true
         content:
@@ -2199,6 +2241,55 @@ paths:
           $ref: "#/components/responses/ForbiddenManagerPlus"
         "404":
           description: Task not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The task is done, or the room already has a block on one of these days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    patch:
+      operationId: extendMaintenanceTaskBlock
+      tags: [MaintenanceTasks]
+      summary: Make this task's room block last longer
+      description: >
+        Requires `MANAGER` or above. Only a block that has not ended yet, only to a later day; the
+        warning and the two lists of affected bookings are about the added days. A block that has
+        run out is replaced with a new one (`POST`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenanceTaskBlockExtendInput"
+      responses:
+        "200":
+          description: The task and the longer block.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceTaskBlockResult"
+        "400":
+          description: '`toDate` is not later than the block''s last day.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Task not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The task is done, has no block or its block has ended, or another block of the room covers an added day.
           content:
             application/json:
               schema:
@@ -5015,9 +5106,13 @@ paths:
     patch:
       operationId: updateSpaAppointmentStatus
       tags: [Spa]
-      summary: Cancel, mark no-show, or complete a spa appointment
+      summary: Cancel, mark no-show, or complete a spa appointment, or undo the last two
       description: >
-        Requires CASHIER or above. No therapist self-service in v1 - no therapist is signing
+        Requires CASHIER or above. `COMPLETED` and `NO_SHOW` only once the start time has come.
+        `CANCELLED` and `NO_SHOW` take the appointment's treatments off its orders that are not paid
+        yet (an order left empty is cancelled); a paid order stays as it is, see `paidOrderNumber`.
+        `BOOKED` (`MANAGER` or above) undoes `COMPLETED`/`NO_SHOW` on the hotel day it was set,
+        see `mayReturnToBooked`; treatments a no-show took off an order do not return to it. No therapist self-service in v1 - no therapist is signing
         into this system yet, see `JobFunction.THERAPIST`. `COMPLETED` is never set
         automatically by an order closing - the two lifecycles are deliberately independent, see
         `SpaAppointment.orderId`.
@@ -5035,7 +5130,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SpaAppointment"
         "400":
-          description: '`status` is `BOOKED`, or the appointment is already in an end state.'
+          description: The appointment has not started yet (completed, no-show), or is already in the state asked for or in an end state.
           content:
             application/json:
               schema:
@@ -5046,6 +5141,12 @@ paths:
           $ref: "#/components/responses/ForbiddenCashierPlus"
         "404":
           description: Appointment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Back to `BOOKED` on another day than it was marked, the booking is cancelled, or the slot has been given to somebody else.
           content:
             application/json:
               schema:
@@ -15974,7 +16075,9 @@ components:
 
     RoomUnitBlockInput:
       type: object
-      description: Body of `POST /room-units/{id}/blocks`.
+      description: >
+        Body of `POST /room-units/{id}/blocks`. `toDate` may not have passed already (400), and the
+        room may not have another block on any of these days (409, naming it).
       required: [fromDate, toDate, reason]
       properties:
         fromDate:
@@ -15985,6 +16088,7 @@ components:
           pattern: '^\d{4}-\d{2}-\d{2}$'
         reason:
           type: string
+          x-trim: true
           minLength: 1
         responsibleFunction:
           $ref: "#/components/schemas/BlockResponsibleFunction"
@@ -16127,6 +16231,25 @@ components:
         status:
           $ref: "#/components/schemas/MaintenanceTaskStatus"
 
+    RoomFirstImageInput:
+      type: object
+      description: Body of `PUT /rooms/{id}/images/first`.
+      required: [path]
+      properties:
+        path:
+          type: string
+          description: Exact image path as stored in `Room.images`.
+
+    MaintenanceTaskBlockExtendInput:
+      type: object
+      description: Body of `PATCH /maintenance-tasks/{id}/block`.
+      required: [toDate]
+      properties:
+        toDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: The new last day (inclusive).
+
     MaintenanceTaskBlockResult:
       type: object
       description: >
@@ -16145,9 +16268,9 @@ components:
       type: string
       enum: [BOOKED, COMPLETED, CANCELLED, NO_SHOW]
       description: >
-        Forward-only from `BOOKED` in practice: `PATCH /spa-appointments/{id}/status` accepts
-        `COMPLETED`/`CANCELLED`/`NO_SHOW` as targets (never back to `BOOKED`, never between the
-        three end states). `BOOKED` and `COMPLETED` both hold their slot - see `SpaAppointment`'s
+        Forward-only from `BOOKED`: `PATCH /spa-appointments/{id}/status` accepts
+        `COMPLETED`/`CANCELLED`/`NO_SHOW` as targets, never between the three end states; a manager
+        may put a `COMPLETED`/`NO_SHOW` one back to `BOOKED` on the day it was marked. `BOOKED` and `COMPLETED` both hold their slot - see `SpaAppointment`'s
         own description of the exclusion constraints, scoped `WHERE status IN ('BOOKED',
         'COMPLETED')` - completing a treatment must not free its table/therapist while it's still
         running. Only `CANCELLED`/`NO_SHOW` release the slot for a new booking of the same
@@ -16287,6 +16410,17 @@ components:
             `POST /spa-appointments/{id}/bill-missing-treatments` when the first one is already
             paid); they are not listed here, but `Order.spaAppointmentId` names the appointment and
             `missingTreatmentNames` is counted over all of them.
+        paidOrderNumber:
+          type: integer
+          format: int64
+          description: >
+            `Order.number` of an order billing this appointment that is already `PAID`; absent when
+            none is. On a cancelled or no-show appointment it means the guest is still charged.
+        mayReturnToBooked:
+          type: boolean
+          description: >
+            A `COMPLETED`/`NO_SHOW` mark made today (hotel day), which a manager may undo. The slot
+            itself is checked only when it is done.
         missingTreatmentNames:
           type: array
           items:
@@ -16407,8 +16541,8 @@ components:
     SpaAppointmentStatusUpdateInput:
       type: object
       description: >
-        Body of `PATCH /spa-appointments/{id}/status`. Only `COMPLETED`, `CANCELLED`, `NO_SHOW`
-        are legal targets - see `SpaAppointmentStatus`. `cancelReason` is only meaningful (and
+        Body of `PATCH /spa-appointments/{id}/status`. `BOOKED` only undoes `COMPLETED`/`NO_SHOW`,
+        see that endpoint. `cancelReason` is only meaningful (and
         only read) when `status` is `CANCELLED`.
       required: [status]
       properties:
@@ -19256,7 +19390,7 @@ components:
         specifically so the frontend can show "order room service" only on a `CHECKED_IN` booking;
         this is a UI convenience only, never the actual gate (every `GuestOrder` write re-checks
         `Booking.occupancyStatus` itself - see that tag's own description).
-      required: [id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, createdAt]
+      required: [id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, adults, children, createdAt]
       properties:
         id:
           type: string
@@ -19283,6 +19417,12 @@ components:
           $ref: "#/components/schemas/BookingStatus"
         occupancyStatus:
           $ref: "#/components/schemas/OccupancyStatus"
+        adults:
+          type: integer
+          description: Adults in the party, as on the booking.
+        children:
+          type: integer
+          description: Children in the party, as on the booking.
         createdAt:
           type: string
           format: date-time
@@ -20896,6 +21036,7 @@ components:
         - BOOKING_FOLIO_REFUNDED
         - BOOKINGS_EXPORTED
         - ROOM_PRICE_CHANGED
+        - ROOM_FIRST_PHOTO_CHANGED
         - RATE_OVERRIDE_CHANGED
         - ORDER_CLOSED
         - ORDER_CANCELLED

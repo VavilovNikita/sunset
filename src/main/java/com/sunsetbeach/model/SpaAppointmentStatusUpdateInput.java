@@ -16,7 +16,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * Body of &#x60;PATCH /spa-appointments/{id}/status&#x60;. Only &#x60;COMPLETED&#x60;, &#x60;CANCELLED&#x60;, &#x60;NO_SHOW&#x60; are legal targets - see &#x60;SpaAppointmentStatus&#x60;. &#x60;cancelReason&#x60; is only meaningful (and only read) when &#x60;status&#x60; is &#x60;CANCELLED&#x60;. 
+ * Body of &#x60;PATCH /spa-appointments/{id}/status&#x60;. &#x60;BOOKED&#x60; only undoes &#x60;COMPLETED&#x60;/&#x60;NO_SHOW&#x60;, see that endpoint. &#x60;cancelReason&#x60; is only meaningful (and only read) when &#x60;status&#x60; is &#x60;CANCELLED&#x60;. 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")

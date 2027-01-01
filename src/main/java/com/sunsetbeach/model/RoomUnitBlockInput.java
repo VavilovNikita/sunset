@@ -16,7 +16,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * Body of &#x60;POST /room-units/{id}/blocks&#x60;.
+ * Body of &#x60;POST /room-units/{id}/blocks&#x60;. &#x60;toDate&#x60; may not have passed already (400), and the room may not have another block on any of these days (409, naming it). 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -40,7 +40,7 @@ public class RoomUnitBlockInput {
   public RoomUnitBlockInput(String fromDate, String toDate, String reason) {
     this.fromDate = fromDate;
     this.toDate = toDate;
-    this.reason = reason;
+    this.reason = com.sunsetbeach.util.NameText.strip(reason);
   }
 
   public RoomUnitBlockInput fromDate(String fromDate) {
@@ -82,7 +82,7 @@ public class RoomUnitBlockInput {
   }
 
   public RoomUnitBlockInput reason(String reason) {
-    this.reason = reason;
+    this.reason = com.sunsetbeach.util.NameText.strip(reason);
     return this;
   }
 
@@ -97,7 +97,7 @@ public class RoomUnitBlockInput {
   }
 
   public void setReason(String reason) {
-    this.reason = reason;
+    this.reason = com.sunsetbeach.util.NameText.strip(reason);
   }
 
   public RoomUnitBlockInput responsibleFunction(BlockResponsibleFunction responsibleFunction) {

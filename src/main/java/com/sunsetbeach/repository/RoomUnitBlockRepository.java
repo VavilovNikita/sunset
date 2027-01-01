@@ -27,6 +27,10 @@ public interface RoomUnitBlockRepository extends JpaRepository<RoomUnitBlockEnti
 
     Optional<RoomUnitBlockEntity> findByIdAndRoomUnitId(String id, String roomUnitId);
 
+    /** Blocks of one unit sharing a day with [rangeStart, rangeEnd] (both inclusive) - a new or longer block may not. */
+    List<RoomUnitBlockEntity> findByRoomUnitIdAndFromDateLessThanEqualAndToDateGreaterThanEqualOrderByFromDateAsc(
+            String roomUnitId, LocalDate rangeEnd, LocalDate rangeStart);
+
     /** Blocks of the given units overlapping [rangeStart, rangeEnd] (both inclusive) - used to render a month's inventory. */
     List<RoomUnitBlockEntity> findByRoomUnitIdInAndFromDateLessThanEqualAndToDateGreaterThanEqual(
             List<String> roomUnitIds, LocalDate rangeEnd, LocalDate rangeStart);

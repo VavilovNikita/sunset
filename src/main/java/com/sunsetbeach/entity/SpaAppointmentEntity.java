@@ -63,6 +63,9 @@ public class SpaAppointmentEntity {
 
     private String cancelReason;
 
+    /** When it was last marked completed/cancelled/no-show or put back to booked (UTC, V196); null if never, or before V196. */
+    private LocalDateTime statusChangedAt;
+
     @UtcCreationTimestamp
     private LocalDateTime createdAt;
 
@@ -167,5 +170,13 @@ public class SpaAppointmentEntity {
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public LocalDateTime getStatusChangedAt() {
+        return statusChangedAt;
+    }
+
+    public void setStatusChangedAt(LocalDateTime statusChangedAt) {
+        this.statusChangedAt = statusChangedAt;
     }
 }

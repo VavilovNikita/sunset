@@ -27,6 +27,7 @@ import com.sunsetbeach.model.SpaTherapist;
 import com.sunsetbeach.model.StaffBookingCreateInput;
 import com.sunsetbeach.model.SwapSpaAppointmentTableInput;
 import com.sunsetbeach.model.Zone;
+import com.sunsetbeach.support.SpaMarks;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.repository.RoomRepository;
@@ -467,7 +468,7 @@ class SpaAppointmentServiceTests extends AbstractIntegrationTest {
                         new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), treatment.getId(), checkIn.toString(), "10:00"),
                         receptionist.getId())
                 .getAppointment();
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.NO_SHOW), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.NO_SHOW);
 
         assertThatThrownBy(() -> spaAppointmentService.updateStatus(
                         created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.CANCELLED), receptionist.getId()))
@@ -494,7 +495,7 @@ class SpaAppointmentServiceTests extends AbstractIntegrationTest {
                         new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapistA.getId(), treatment.getId(), checkIn.toString(), "10:00"),
                         receptionist.getId())
                 .getAppointment();
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         // Same table, overlapping time, a different therapist - only the table axis is under test.
         assertThatThrownBy(() -> spaAppointmentService.create(
@@ -517,7 +518,7 @@ class SpaAppointmentServiceTests extends AbstractIntegrationTest {
                         new SpaAppointmentCreateInput(booking.getId(), tableA.getId(), therapist.getId(), treatment.getId(), checkIn.toString(), "10:00"),
                         receptionist.getId())
                 .getAppointment();
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         assertThatThrownBy(() -> spaAppointmentService.create(
                         new SpaAppointmentCreateInput(booking.getId(), tableB.getId(), therapist.getId(), treatment.getId(), checkIn.toString(), "10:30"),
@@ -564,7 +565,7 @@ class SpaAppointmentServiceTests extends AbstractIntegrationTest {
                         new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapistA.getId(), treatment.getId(), checkIn.toString(), "10:00"),
                         receptionist.getId())
                 .getAppointment();
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.NO_SHOW), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.NO_SHOW);
 
         SpaAppointment rebooked = spaAppointmentService
                 .create(

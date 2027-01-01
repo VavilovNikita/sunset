@@ -97,6 +97,24 @@ class RoomServiceUploadTests {
         assertThat(Files.exists(uploadsRoot.resolve("rooms").resolve("room-1"))).isFalse();
     }
 
+    @Test
+    void makeFirstImage_movesItToTheFront_keepsTheOthersInOrder_andRefusesAPhotoThatIsGone(@TempDir Path uploadsRoot) {
+        RoomRepository roomRepository = Mockito.mock(RoomRepository.class);
+        RoomEntity room = new RoomEntity();
+        room.setId("room-1");
+        room.setBasePrice(BigDecimal.TEN);
+        ReflectionTestUtils.setField(room, "createdAt", LocalDateTime.of(2026, 1, 1, 0, 0));
+        room.setImages(new String[] {"a", "b", "c"});
+        when(roomRepository.findById("room-1")).thenReturn(Optional.of(room));
+        when(roomRepository.save(any(RoomEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        RoomService service = newService(uploadsRoot, roomRepository);
+
+        assertThat(service.makeFirstImage("room-1", "c").getImages()).containsExactly("c", "a", "b");
+        assertThat(service.makeFirstImage("room-1", "c").getImages()).containsExactly("c", "a", "b");
+        assertThatThrownBy(() -> service.makeFirstImage("room-1", "gone")).isInstanceOf(com.sunsetbeach.error.NotFoundException.class);
+        assertThat(room.getImages()).containsExactly("c", "a", "b");
+    }
+
     // --- deleteImage: path traversal via a crafted `path` value ---
 
     @Test

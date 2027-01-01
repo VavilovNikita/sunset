@@ -1,10 +1,13 @@
 package com.sunsetbeach.controller;
 
 import com.sunsetbeach.api.SpaApi;
+import com.sunsetbeach.error.ForbiddenException;
+import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.SpaAppointment;
 import com.sunsetbeach.model.SpaAppointmentCreateInput;
 import com.sunsetbeach.model.SpaAppointmentResult;
 import com.sunsetbeach.model.SpaAppointmentScheduleInput;
+import com.sunsetbeach.model.SpaAppointmentStatus;
 import com.sunsetbeach.model.SpaAppointmentStatusUpdateInput;
 import com.sunsetbeach.model.SpaAppointmentTreatmentCreateInput;
 import com.sunsetbeach.model.SpaMap;
@@ -55,6 +58,10 @@ public class SpaController implements SpaApi {
 
     @Override
     public ResponseEntity<SpaAppointment> updateSpaAppointmentStatus(String id, SpaAppointmentStatusUpdateInput spaAppointmentStatusUpdateInput) {
+        if (spaAppointmentStatusUpdateInput.getStatus() == SpaAppointmentStatus.BOOKED) {
+            requireMayReturnToBooked();
+            return ResponseEntity.ok(spaAppointmentService.returnToBooked(id));
+        }
         return ResponseEntity.ok(spaAppointmentService.updateStatus(id, spaAppointmentStatusUpdateInput, callerId()));
     }
 
@@ -105,6 +112,14 @@ public class SpaController implements SpaApi {
     @Override
     public ResponseEntity<SpaMap> uploadSpaMapImage(MultipartFile file) {
         return ResponseEntity.status(HttpStatus.CREATED).body(spaMapService.uploadImage(file));
+    }
+
+    /** Undoing a completed or no-show mark is MANAGER+ - the one line to change to open it to CASHIER. */
+    private static void requireMayReturnToBooked() {
+        Role role = ((StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal()).role();
+        if (role != Role.MANAGER && role != Role.ADMIN) {
+            throw new ForbiddenException("Only a manager can put an appointment back to booked.");
+        }
     }
 
     private static String callerId() {

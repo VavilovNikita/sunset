@@ -35,6 +35,7 @@ import com.sunsetbeach.model.SpaAppointmentStatusUpdateInput;
 import com.sunsetbeach.model.SpaAppointmentTreatmentCreateInput;
 import com.sunsetbeach.model.StaffBookingCreateInput;
 import com.sunsetbeach.model.Zone;
+import com.sunsetbeach.support.SpaMarks;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.repository.OrderItemRepository;
@@ -387,7 +388,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
     void cancellingTheBooking_leavesACompletedTreatmentAndItsOrderAlone() {
         SpaAppointment done = book("10:00");
         OrderEntity order = orderFor(done, new OrderItemInput(massage.getId(), 1));
-        spaAppointmentService.updateStatus(done.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, done, SpaAppointmentStatus.COMPLETED);
 
         Booking result = bookingService.updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.CANCELLED));
 
@@ -439,7 +440,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         spaAppointmentService.addTreatment(appointment.getId(), new SpaAppointmentTreatmentCreateInput(facial.getId()), receptionist.getId());
         // The order carries only the massage; the facial was never rung up.
         OrderEntity order = orderFor(appointment, new OrderItemInput(massage.getId(), 1));
-        spaAppointmentService.updateStatus(appointment.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, appointment, SpaAppointmentStatus.COMPLETED);
 
         SpaAppointment topped = spaAppointmentService.billMissingTreatments(appointment.getId(), receptionist.getId());
 
@@ -456,7 +457,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         SpaAppointment appointment = book("10:00");
         spaAppointmentService.addTreatment(appointment.getId(), new SpaAppointmentTreatmentCreateInput(massage.getId()), receptionist.getId());
         OrderEntity order = orderFor(appointment, new OrderItemInput(massage.getId(), 1));
-        spaAppointmentService.updateStatus(appointment.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, appointment, SpaAppointmentStatus.COMPLETED);
 
         spaAppointmentService.billMissingTreatments(appointment.getId(), receptionist.getId());
 
@@ -472,7 +473,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("completed");
 
-        spaAppointmentService.updateStatus(appointment.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, appointment, SpaAppointmentStatus.COMPLETED);
         // Completed, but no order at all.
         assertThatThrownBy(() -> spaAppointmentService.billMissingTreatments(appointment.getId(), receptionist.getId()))
                 .isInstanceOf(ConflictException.class)
@@ -481,7 +482,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         // An order that already carries everything has nothing to add.
         SpaAppointment complete = book("12:00");
         orderFor(complete, new OrderItemInput(massage.getId(), 1));
-        spaAppointmentService.updateStatus(complete.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, complete, SpaAppointmentStatus.COMPLETED);
         assertThatThrownBy(() -> spaAppointmentService.billMissingTreatments(complete.getId(), receptionist.getId()))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("already on its orders");
@@ -493,7 +494,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         spaAppointmentService.addTreatment(appointment.getId(), new SpaAppointmentTreatmentCreateInput(facial.getId()), receptionist.getId());
         OrderEntity paidOrder = orderFor(appointment, new OrderItemInput(massage.getId(), 1));
         markPaid(paidOrder);
-        spaAppointmentService.updateStatus(appointment.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, appointment, SpaAppointmentStatus.COMPLETED);
         // Only the massage is paid for, so the facial is flagged.
         assertThat(scheduledAppointment(appointment).getMissingTreatmentNames()).hasSize(1);
 
@@ -530,7 +531,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         spaAppointmentService.addTreatment(appointment.getId(), new SpaAppointmentTreatmentCreateInput(facial.getId()), receptionist.getId());
         OrderEntity paidOrder = orderFor(appointment, new OrderItemInput(massage.getId(), 1));
         markPaid(paidOrder);
-        spaAppointmentService.updateStatus(appointment.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, appointment, SpaAppointmentStatus.COMPLETED);
         spaAppointmentService.billMissingTreatments(appointment.getId(), receptionist.getId());
         List<String> linked = jdbc.queryForList("select \"orderId\" from \"SpaAppointmentOrder\" where \"spaAppointmentId\" = ?", String.class, appointment.getId());
         // The facial line is taken off the still-open top-up order, so it is missing again.
@@ -555,7 +556,7 @@ class SpaServerRulesTests extends AbstractIntegrationTest {
         Order other = orderService.create(new OrderCreateInput().tableId(spaTable.getId()), receptionist.getId());
         jdbc.update("insert into \"SpaAppointmentOrder\" (\"orderId\", \"spaAppointmentId\") values (?, ?)", other.getId(), appointment.getId());
         orderService.addItems(other.getId(), List.of(new OrderItemInput(facial.getId(), 1)));
-        spaAppointmentService.updateStatus(appointment.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, appointment, SpaAppointmentStatus.COMPLETED);
 
         assertThat(scheduledAppointment(appointment).getMissingTreatmentNames()).isEmpty();
         // Cancel the second order: its facial no longer counts, so it is missing again.
