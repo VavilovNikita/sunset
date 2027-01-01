@@ -74,6 +74,8 @@ public class SecurityConfig {
                         // on their own account without help. See PATCH /users/{id}/password for
                         // the ADMIN-only counterpart that resets *someone else's* password.
                         .requestMatchers(HttpMethod.PATCH, "/auth/password").authenticated()
+                        // Likewise one's own sessions: ending them all needs no role.
+                        .requestMatchers(HttpMethod.POST, "/auth/sign-out-everywhere").authenticated()
                         .requestMatchers(HttpMethod.POST, "/auth/register").hasRole(com.sunsetbeach.model.Role.ADMIN.getValue())
                         // Hard-restricted to ADMIN regardless of RoleHierarchy - MANAGER/CASHIER/WAITER
                         // never get here even though the hierarchy grants them everything below ADMIN
@@ -128,7 +130,7 @@ public class SecurityConfig {
                         // ("owner's dog chewed the carpet, do not sell until replaced") and can carry
                         // internal notes not meant for every role - frontend should treat this list as
                         // MANAGER-only, not assume it follows GET /room-units's visibility.
-                        .requestMatchers(HttpMethod.GET, "/room-units").hasRole(com.sunsetbeach.model.Role.WAITER.getValue())
+                        .requestMatchers(HttpMethod.GET, "/room-units").access(waiterPlusOrEngineer())
                         // Housekeeping status is a deliberately lower bar than the rest of
                         // /room-units/** (MANAGER+ below) - front desk flips this day to day, not
                         // just managers - so it needs its own rule ahead of the catch-all, same
@@ -152,16 +154,16 @@ public class SecurityConfig {
                         // this image is an internal tool, never reachable from the public site.
                         .requestMatchers(HttpMethod.GET, "/property-map", "/property-map/image").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         .requestMatchers(HttpMethod.POST, "/property-map/image").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        // Maintenance tasks: filing and reading are open to any authenticated staff
-                        // role - the person who notices a problem is often the one standing in the
+                        // Maintenance tasks: filing and reading are open to WAITER and above and to the
+                        // ENGINEER function (a STAFF without it has no maintenance page) - the person who notices a problem is often the one standing in the
                         // room, not necessarily a manager, and a role that can file one must be able
                         // to see it again (this project has fixed that asymmetry three times already,
                         // see the /room-units and /rooms notes above/below). Blocking the room stays a
                         // manager decision. Status transitions use .access(...) rather than hasRole()/
                         // hasAuthority() alone - see engineerOrManagerPlus() below for why.
                         .requestMatchers(HttpMethod.GET, "/maintenance-tasks", "/maintenance-tasks/*/photos/*")
-                        .authenticated()
-                        .requestMatchers(HttpMethod.POST, "/maintenance-tasks").authenticated()
+                        .access(waiterPlusOrEngineer())
+                        .requestMatchers(HttpMethod.POST, "/maintenance-tasks").access(waiterPlusOrEngineer())
                         .requestMatchers(HttpMethod.POST, "/maintenance-tasks/*/block").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/maintenance-tasks/*/status").access(engineerOrManagerPlus())
                         // Availability: CASHIER+, not MANAGER+ as openapi.yaml originally documented -
@@ -182,7 +184,7 @@ public class SecurityConfig {
                         // than looking up one booking at a time, so it stays MANAGER+ - and its rule
                         // must come first, since "/bookings/*" below would otherwise also match the
                         // literal path segment "export".
-                        .requestMatchers(HttpMethod.GET, "/bookings/*/folio", "/bookings/*/pos-orders").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/bookings/*/folio", "/bookings/*/pos-orders").hasRole(com.sunsetbeach.model.Role.WAITER.getValue())
                         .requestMatchers(HttpMethod.GET, "/bookings/export").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         // GET /bookings/calendar and GET /bookings/search are matched by the general GET /bookings/* rule
                         // below (same CASHIER+ role, no reason to loosen/tighten it separately) -
@@ -246,9 +248,9 @@ public class SecurityConfig {
                         // Folio payments: recording one is money-handling, CASHIER+ same as the
                         // rest of front-desk work above. Listing them is informational (the same
                         // "what's owed" story GET /bookings/*/folio already tells any
-                        // authenticated role) so it stays open, matching that endpoint's own bar
+                        // floor role) so it starts at WAITER, matching that endpoint's own bar
                         // rather than the write's.
-                        .requestMatchers(HttpMethod.GET, "/bookings/*/folio-payments").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/bookings/*/folio-payments").hasRole(com.sunsetbeach.model.Role.WAITER.getValue())
                         .requestMatchers(HttpMethod.POST, "/bookings/*/folio-payments").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
                         // Taking a payment back or giving money back is the administrator's alone (owner's decision,
                         // 27 December 2026) - stricter than voiding a sent POS line, which is MANAGER+.
@@ -260,8 +262,8 @@ public class SecurityConfig {
                         // Merging two cards deletes one and can't be undone: MANAGER+.
                         .requestMatchers(HttpMethod.POST, "/guests/*/merge").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers("/guests/**").hasRole(com.sunsetbeach.model.Role.CASHIER.getValue())
-                        // POS module: read endpoints (GET /menu, /tables, /orders/**) are open to any
-                        // authenticated staff role, including WAITER - explicitly matched below rather
+                        // POS module: read endpoints (GET /menu, /tables, /orders/**) start at WAITER -
+                        // STAFF ("Staff (no POS)") has none of it. Explicitly matched below rather
                         // than left to fall through to anyRequest(), so the EndpointCoverageTests
                         // guard (every openapi.yaml path must be claimed by a specific rule before the
                         // final anyRequest() catch-all) passes for them too. Mutating endpoints are
@@ -269,7 +271,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/menu", "/menu/*/image", "/menu/*/image/from-url").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/menu/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.DELETE, "/menu/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers(HttpMethod.GET, "/menu", "/menu/*").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/menu", "/menu/*").hasRole(com.sunsetbeach.model.Role.WAITER.getValue())
                         .requestMatchers(HttpMethod.POST, "/tables").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         // PATCH /tables/positions (the spa floor-plan editor's batch save) needs
                         // no separate rule - it isn't the GET carve-out below, so it falls
@@ -278,11 +280,11 @@ public class SecurityConfig {
                         // PATCH /room-units/positions above.
                         .requestMatchers(HttpMethod.PATCH, "/tables/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.DELETE, "/tables/**").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
-                        .requestMatchers(HttpMethod.GET, "/tables").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/tables").hasRole(com.sunsetbeach.model.Role.WAITER.getValue())
                         // Restaurant floor map: read by anyone who can read /tables (a waiter
                         // finding a table); replacing the image is MANAGER+, same as the spa map.
                         // Placing tables is PATCH /tables/positions, already MANAGER+ above.
-                        .requestMatchers(HttpMethod.GET, "/restaurant-map", "/restaurant-map/image").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/restaurant-map", "/restaurant-map/image").hasRole(com.sunsetbeach.model.Role.WAITER.getValue())
                         .requestMatchers(HttpMethod.POST, "/restaurant-map/image").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         // Spa: booking is CASHIER+, same floor as the rest of front-desk reservation
                         // work (GET /bookings, POST /bookings/staff above). READING the half-hour grid
@@ -511,12 +513,14 @@ public class SecurityConfig {
     }
 
     /**
-     * ADMIN > MANAGER > CASHIER > WAITER. Spring Security's authorizeHttpRequests DSL picks up
+     * ADMIN > MANAGER > CASHIER > WAITER > STAFF. STAFF is a person without the POS: nothing in this
+     * file asks for hasRole(STAFF); what they may reach is the {@code authenticated()} rules (own
+     * profile, own schedule, shift codes) and the rules a job function opens. Spring Security's authorizeHttpRequests DSL picks up
      * a RoleHierarchy bean from the context automatically for every hasRole()/hasAnyRole() call
      * built through it (since 6.3 - see AuthorizeHttpRequestsConfigurer#authorizationManagerFactory),
      * so this is the only wiring needed - no explicit expression handler required. The one
      * exception is `/users/**`, matched with a literal hasRole(ADMIN) check above that this
-     * hierarchy does not loosen (WAITER < CASHIER < MANAGER < ADMIN still means only ADMIN
+     * hierarchy does not loosen (STAFF < WAITER < CASHIER < MANAGER < ADMIN still means only ADMIN
      * satisfies it).
      *
      * <p>Job functions (see {@code com.sunsetbeach.model.JobFunction} - ENGINEER, HOUSEKEEPER)
@@ -534,6 +538,7 @@ public class SecurityConfig {
                 ROLE_ADMIN > ROLE_MANAGER
                 ROLE_MANAGER > ROLE_CASHIER
                 ROLE_CASHIER > ROLE_WAITER
+                ROLE_WAITER > ROLE_STAFF
                 """);
     }
 
@@ -553,6 +558,11 @@ public class SecurityConfig {
         managerOrAbove.setRoleHierarchy(roleHierarchy());
         AuthorityAuthorizationManager<RequestAuthorizationContext> engineerFunction = AuthorityAuthorizationManager.hasAuthority("FUNCTION_ENGINEER");
         return AuthorizationManagers.anyOf(managerOrAbove, engineerFunction);
+    }
+
+    /** WAITER-or-above OR FUNCTION_ENGINEER - reading and filing maintenance tasks, and the rooms they are filed for. */
+    private AuthorizationManager<RequestAuthorizationContext> waiterPlusOrEngineer() {
+        return roleOrAboveOr(com.sunsetbeach.model.Role.WAITER, "FUNCTION_ENGINEER");
     }
 
     /** MANAGER-or-above OR FUNCTION_HR - the read gate of the roster and of shift requests. */
@@ -586,9 +596,12 @@ public class SecurityConfig {
     }
 
     private AuthorizationManager<RequestAuthorizationContext> cashierPlusOr(String functionAuthority) {
-        AuthorityAuthorizationManager<RequestAuthorizationContext> cashierOrAbove =
-                AuthorityAuthorizationManager.hasRole(com.sunsetbeach.model.Role.CASHIER.getValue());
-        cashierOrAbove.setRoleHierarchy(roleHierarchy());
-        return AuthorizationManagers.anyOf(cashierOrAbove, AuthorityAuthorizationManager.hasAuthority(functionAuthority));
+        return roleOrAboveOr(com.sunsetbeach.model.Role.CASHIER, functionAuthority);
+    }
+
+    private AuthorizationManager<RequestAuthorizationContext> roleOrAboveOr(com.sunsetbeach.model.Role role, String functionAuthority) {
+        AuthorityAuthorizationManager<RequestAuthorizationContext> roleOrAbove = AuthorityAuthorizationManager.hasRole(role.getValue());
+        roleOrAbove.setRoleHierarchy(roleHierarchy());
+        return AuthorizationManagers.anyOf(roleOrAbove, AuthorityAuthorizationManager.hasAuthority(functionAuthority));
     }
 }

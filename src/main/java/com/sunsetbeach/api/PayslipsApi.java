@@ -9,6 +9,8 @@ import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.Payslip;
 import com.sunsetbeach.model.PayslipCreateInput;
+import com.sunsetbeach.model.PayslipIssueAllInput;
+import com.sunsetbeach.model.PayslipIssueAllResult;
 import com.sunsetbeach.model.PayslipPrepareInput;
 import com.sunsetbeach.model.PayslipPrepareResult;
 import com.sunsetbeach.model.PayslipProfile;
@@ -243,6 +245,61 @@ public interface PayslipsApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"voidReason\" : \"voidReason\", \"title\" : \"title\", \"voidedByName\" : \"voidedByName\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"joinDate\" : \"joinDate\", \"prefilledFrom\" : \"EMPLOYEE_DEFAULTS\", \"codeName\" : \"codeName\", \"id\" : \"id\", \"issuedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"department\" : \"department\", \"lines\" : [ { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" }, { \"displayLabel\" : \"displayLabel\", \"note\" : \"note\", \"side\" : \"INCOME\", \"amount\" : \"amount\", \"allowsNote\" : true, \"id\" : \"id\", \"position\" : 0, \"label\" : \"label\" } ], \"issuedByName\" : \"issuedByName\", \"addressEn\" : \"addressEn\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeName\" : \"employeeName\", \"period\" : \"period\", \"companyNameTh\" : \"companyNameTh\", \"addressTh\" : \"addressTh\", \"totalIncome\" : \"totalIncome\", \"totalDeduction\" : \"totalDeduction\", \"netIncome\" : \"netIncome\", \"position\" : \"position\", \"voidedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"employeeUserId\" : \"employeeUserId\", \"status\" : \"DRAFT\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * POST /payslips/issue-all : Issue every draft of a month
+     * Requires ADMIN or &#x60;HR&#x60;. Issues each draft of &#x60;period&#x60; by the rule of &#x60;POST /payslips/{id}/issue&#x60;, each in its own transaction and with its own audit entry. A draft that cannot be issued is listed in &#x60;failed&#x60; with the reason and does not stop the others. &#x60;expectedDrafts&#x60; is the number the caller was shown: another number now is a 409 and nothing is issued. 
+     *
+     * @param payslipIssueAllInput  (required)
+     * @return What was issued, and what was not. (status code 200)
+     *         or Bad &#x60;period&#x60;. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
+     *         or The number of drafts is not the one shown any more. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/payslips/issue-all",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<PayslipIssueAllResult> issueAllPayslips(
+         @Valid @RequestBody PayslipIssueAllInput payslipIssueAllInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"issuedCount\" : 0, \"failed\" : [ { \"employeeName\" : \"employeeName\", \"reason\" : \"reason\", \"id\" : \"id\" }, { \"employeeName\" : \"employeeName\", \"reason\" : \"reason\", \"id\" : \"id\" } ] }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

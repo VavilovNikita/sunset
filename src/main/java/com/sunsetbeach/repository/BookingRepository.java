@@ -40,15 +40,9 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String>,
      * needs to run its own business-day-aware date math per row (skipping weekends), which isn't
      * expressible as a single SQL cutoff predicate. This table is small for a hotel of this size,
      * so fetching the whole (normally tiny or empty) NEW/PUBLIC set every sweep is cheap.
-     * Every row is locked {@code FOR UPDATE} - the expiry sweep's
-     * read. Unlocked, a booking staff confirmed (or marked PAID, with its ledger posting) while the
-     * sweep ran was written back to CANCELLED from the sweep's stale copy (audit finding H5); now
-     * the staff change waits for the sweep, or the sweep for it, and a booking no longer NEW is
-     * not returned.
+     * Not locked: the sweep locks and re-reads each one in its own transaction before touching it.
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select b from BookingEntity b where b.status = :status and b.source = :source")
-    List<BookingEntity> findByStatusAndSourceForUpdate(@Param("status") BookingStatus status, @Param("source") BookingSource source);
+    List<BookingEntity> findByStatusAndSource(BookingStatus status, BookingSource source);
 
     /** The same bookings to read, oldest first: the front desk's web requests. */
     List<BookingEntity> findByStatusAndSourceOrderByCreatedAtAsc(BookingStatus status, BookingSource source);

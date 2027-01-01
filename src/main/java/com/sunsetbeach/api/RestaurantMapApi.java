@@ -32,7 +32,7 @@ public interface RestaurantMapApi {
 
     /**
      * GET /restaurant-map : Get the restaurant map&#39;s background image and its tables&#39; open orders
-     * Requires any authenticated staff session, same floor as &#x60;GET /tables&#x60; and the POS board it sits next to - a waiter finding a table is exactly who reads this. Only replacing the image is MANAGER+ (&#x60;POST /restaurant-map/image&#x60;), and placing tables stays the existing MANAGER+ &#x60;PATCH /tables/positions&#x60;. Mirrors &#x60;GET /spa-map&#x60; in shape: every non-SPA table (placed or not, active or not), each with the ids of its open (&#x60;OPEN&#x60;/&#x60;SENT&#x60;) orders - one query for those orders across all tables, never one per table. 
+     * Requires role &#x60;WAITER&#x60; or above, same floor as &#x60;GET /tables&#x60; and the POS board it sits next to - a waiter finding a table is exactly who reads this. Only replacing the image is MANAGER+ (&#x60;POST /restaurant-map/image&#x60;), and placing tables stays the existing MANAGER+ &#x60;PATCH /tables/positions&#x60;. Mirrors &#x60;GET /spa-map&#x60; in shape: every non-SPA table (placed or not, active or not), each with the ids of its open (&#x60;OPEN&#x60;/&#x60;SENT&#x60;) orders - one query for those orders across all tables, never one per table. 
      *
      * @return The restaurant map. (status code 200)
      *         or No valid JWT. (status code 401)
@@ -67,7 +67,7 @@ public interface RestaurantMapApi {
 
     /**
      * GET /restaurant-map/image : Serve the restaurant map&#39;s background image
-     * Requires any authenticated staff session. Mirrors &#x60;GET /spa-map/image&#x60; exactly - staff-only, not under the public &#x60;/uploads/_**&#x60;, no filename in the path. 
+     * Requires role &#x60;WAITER&#x60; or above. Mirrors &#x60;GET /spa-map/image&#x60; exactly - staff-only, not under the public &#x60;/uploads/_**&#x60;, no filename in the path. 
      *
      * @return The image file. (status code 200)
      *         or No valid JWT. (status code 401)

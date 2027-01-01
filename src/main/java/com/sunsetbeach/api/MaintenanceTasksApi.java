@@ -92,7 +92,7 @@ public interface MaintenanceTasksApi {
 
     /**
      * POST /maintenance-tasks : File a maintenance task against a physical room
-     * Requires any authenticated staff session - the person who notices a problem is usually the one standing in the room, not necessarily a manager. Creates the task with status &#x60;OPEN&#x60; and no block (see &#x60;POST /maintenance-tasks/{id}/block&#x60; for that, &#x60;MANAGER&#x60; or above only). Photos are optional (zero or more, not every problem is photographable) and validated/stored the same way as &#x60;POST /rooms/{id}/images&#x60;/&#x60;POST /property-map/image&#x60; (see &#x60;ImageUploadValidator&#x60;): content-sniffed type, 8MB cap each, randomized filenames. Unlike room photos these are never reachable under &#x60;/uploads/_**&#x60; - see &#x60;GET /maintenance-tasks/{id}/photos/{filename}&#x60;. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function - the person who notices a problem is usually the one standing in the room, not necessarily a manager. Creates the task with status &#x60;OPEN&#x60; and no block (see &#x60;POST /maintenance-tasks/{id}/block&#x60; for that, &#x60;MANAGER&#x60; or above only). Photos are optional (zero or more, not every problem is photographable) and validated/stored the same way as &#x60;POST /rooms/{id}/images&#x60;/&#x60;POST /property-map/image&#x60; (see &#x60;ImageUploadValidator&#x60;): content-sniffed type, 8MB cap each, randomized filenames. Unlike room photos these are never reachable under &#x60;/uploads/_**&#x60; - see &#x60;GET /maintenance-tasks/{id}/photos/{filename}&#x60;. 
      *
      * @param roomUnitId  (required)
      * @param description  (required)
@@ -145,7 +145,7 @@ public interface MaintenanceTasksApi {
 
     /**
      * GET /maintenance-tasks/{id}/photos/{filename} : Serve one photo attached to a maintenance task
-     * Requires any authenticated staff session. Staff-only, like &#x60;GET /property-map/image&#x60; - not reachable under &#x60;/uploads/_**&#x60;: a photo of, say, a broken air conditioner in a guest room is not public-site content the way a room&#39;s own marketing photos are. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function. Staff-only, like &#x60;GET /property-map/image&#x60; - not reachable under &#x60;/uploads/_**&#x60;: a photo of, say, a broken air conditioner in a guest room is not public-site content the way a room&#39;s own marketing photos are. 
      *
      * @param id  (required)
      * @param filename  (required)
@@ -184,7 +184,7 @@ public interface MaintenanceTasksApi {
 
     /**
      * GET /maintenance-tasks : List maintenance tasks
-     * Requires any authenticated staff session - the same floor as filing one (&#x60;POST&#x60;, below). A role that can file a task must be able to see it again; this project already treats that \&quot;can act but can&#39;t see\&quot; asymmetry as a bug it has introduced and fixed three times elsewhere (see &#x60;SecurityConfig&#x60;&#39;s own notes on &#x60;/room-units&#x60;/&#x60;/rooms&#x60;/&#x60;/availability&#x60;). No filters - the admin board loads every task and filters client-side (see &#x60;MaintenanceTaskBoard.tsx&#x60;); a &#x60;status&#x60;/&#x60;roomUnitId&#x60; query filter used to exist here but was never sent by any real caller and was removed. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function - the same floor as filing one (&#x60;POST&#x60;, below). A role that can file a task must be able to see it again; this project already treats that \&quot;can act but can&#39;t see\&quot; asymmetry as a bug it has introduced and fixed three times elsewhere (see &#x60;SecurityConfig&#x60;&#39;s own notes on &#x60;/room-units&#x60;/&#x60;/rooms&#x60;/&#x60;/availability&#x60;). No filters - the admin board loads every task and filters client-side (see &#x60;MaintenanceTaskBoard.tsx&#x60;); a &#x60;status&#x60;/&#x60;roomUnitId&#x60; query filter used to exist here but was never sent by any real caller and was removed. 
      *
      * @return Every task, newest first. (status code 200)
      *         or No valid JWT. (status code 401)

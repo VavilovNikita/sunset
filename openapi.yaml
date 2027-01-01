@@ -392,6 +392,21 @@ paths:
               example:
                 error: Current password is incorrect
 
+  /auth/sign-out-everywhere:
+    post:
+      operationId: signOutEverywhere
+      tags: [Auth]
+      summary: Sign yourself out on all devices
+      description: >
+        Requires a valid JWT of any staff role. Increments the caller's `tokenVersion`: every token
+        issued to this account so far, the one making this call included, is rejected on its next
+        request. The ordinary sign-out only forgets the token on one device.
+      responses:
+        "204":
+          description: Signed out everywhere.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /guest-auth/register:
     post:
       operationId: registerGuestAccount
@@ -810,6 +825,26 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Current password is incorrect
+
+  /guest/sign-out-everywhere:
+    post:
+      operationId: guestSignOutEverywhere
+      tags: [GuestAccount]
+      summary: Sign yourself out on all devices
+      description: >
+        The guest counterpart of `POST /auth/sign-out-everywhere`: increments this account's
+        `tokenVersion`, so every guest token issued so far stops working, this one included.
+      security:
+        - guestBearerAuth: []
+      responses:
+        "204":
+          description: Signed out everywhere.
+        "401":
+          description: Missing/invalid guest token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /guest/orders:
     get:
@@ -1419,7 +1454,7 @@ paths:
       tags: [RoomUnits]
       summary: List physical rooms
       description: >
-        Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER) - room numbers
+        Requires role `WAITER` or above, or the `ENGINEER` job function (they file tasks by room) - room numbers
         aren't sensitive, and e.g. a CASHIER needs this to pick a candidate before calling
         `PUT /bookings/{id}/room-unit`. Manual blocks (`GET /room-units/{id}/blocks`) are a
         separate, more restricted resource - see that operation.
@@ -2011,7 +2046,7 @@ paths:
       tags: [MaintenanceTasks]
       summary: List maintenance tasks
       description: >
-        Requires any authenticated staff session - the same floor as filing one (`POST`, below).
+        Requires role `WAITER` or above, or the `ENGINEER` job function - the same floor as filing one (`POST`, below).
         A role that can file a task must be able to see it again; this project already treats
         that "can act but can't see" asymmetry as a bug it has introduced and fixed three times
         elsewhere (see `SecurityConfig`'s own notes on `/room-units`/`/rooms`/`/availability`).
@@ -2034,7 +2069,7 @@ paths:
       tags: [MaintenanceTasks]
       summary: File a maintenance task against a physical room
       description: >
-        Requires any authenticated staff session - the person who notices a problem is usually
+        Requires role `WAITER` or above, or the `ENGINEER` job function - the person who notices a problem is usually
         the one standing in the room, not necessarily a manager. Creates the task with status
         `OPEN` and no block (see `POST /maintenance-tasks/{id}/block` for that, `MANAGER` or
         above only). Photos are optional (zero or more, not every problem is photographable) and
@@ -2088,7 +2123,7 @@ paths:
       tags: [MaintenanceTasks]
       summary: Serve one photo attached to a maintenance task
       description: >
-        Requires any authenticated staff session. Staff-only, like `GET /property-map/image` -
+        Requires role `WAITER` or above, or the `ENGINEER` job function. Staff-only, like `GET /property-map/image` -
         not reachable under `/uploads/**`: a photo of, say, a broken air conditioner in a guest
         room is not public-site content the way a room's own marketing photos are.
       parameters:
@@ -3994,7 +4029,7 @@ paths:
       tags: [Bookings]
       summary: Get what a booking has been charged, paid, and still owes
       description: >
-        Requires any authenticated staff session. See `BookingFolio` - `balanceDue` there is the
+        Requires role `WAITER` or above. See `BookingFolio` - `balanceDue` there is the
         one figure for "how much to collect", the same number `CheckOutResult`,
         `TodayBoardEntry` and the property map report as `outstandingBalance`.
       responses:
@@ -4027,7 +4062,7 @@ paths:
       tags: [Bookings]
       summary: List the settlement history behind a booking's folio balance
       description: >
-        Requires any authenticated staff session - same floor as `GET /bookings/{id}/folio`,
+        Requires role `WAITER` or above - same floor as `GET /bookings/{id}/folio`,
         which this explains the arithmetic of. Ordered oldest first.
       responses:
         "200":
@@ -4220,7 +4255,7 @@ paths:
       tags: [Bookings]
       summary: List POS orders charged to a booking's room folio
       description: >
-        Requires any authenticated staff session. One entry per `Order` that has a `Payment`
+        Requires role `WAITER` or above. One entry per `Order` that has a `Payment`
         with `method=ROOM_CHARGE` and `bookingId` equal to this booking (built from the same
         underlying query `BookingService.computeFolio` sums over - see that method's Javadoc).
         Each entry carries a short item breakdown so the admin "Room charges" view can render
@@ -4391,7 +4426,7 @@ paths:
       operationId: listMenuItems
       tags: [Menu]
       summary: List all menu items
-      description: Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER).
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: All menu items.
@@ -4451,7 +4486,7 @@ paths:
       operationId: getMenuItem
       tags: [Menu]
       summary: Get a menu item by id
-      description: Requires any authenticated staff session.
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: The menu item.
@@ -4687,7 +4722,7 @@ paths:
       operationId: listTables
       tags: [Tables]
       summary: List all tables
-      description: Requires any authenticated staff session.
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: All tables.
@@ -5420,7 +5455,7 @@ paths:
       tags: [RestaurantMap]
       summary: Get the restaurant map's background image and its tables' open orders
       description: >
-        Requires any authenticated staff session, same floor as `GET /tables` and the POS board
+        Requires role `WAITER` or above, same floor as `GET /tables` and the POS board
         it sits next to - a waiter finding a table is exactly who reads this. Only replacing the
         image is MANAGER+ (`POST /restaurant-map/image`), and placing tables stays the existing
         MANAGER+ `PATCH /tables/positions`. Mirrors `GET /spa-map` in shape: every non-SPA table
@@ -5442,7 +5477,7 @@ paths:
       tags: [RestaurantMap]
       summary: Serve the restaurant map's background image
       description: >
-        Requires any authenticated staff session. Mirrors `GET /spa-map/image` exactly -
+        Requires role `WAITER` or above. Mirrors `GET /spa-map/image` exactly -
         staff-only, not under the public `/uploads/**`, no filename in the path.
       responses:
         "200":
@@ -5687,7 +5722,7 @@ paths:
       tags: [Printers]
       summary: List print jobs
       description: >
-        Requires role `WAITER` or above (i.e. any staff role) - but what comes back depends on
+        Requires role `WAITER` or above (not `STAFF`) - but what comes back depends on
         who's asking. `ADMIN`/`MANAGER` see every document type. `CASHIER`/`WAITER` only see
         `KITCHEN_TICKET`/`BAR_TICKET`/`PREBILL` jobs - `Z_REPORT` (shift cash reconciliation) and
         `GUEST_RECEIPT` (booking/payment detail) are cashier/management information, filtered
@@ -5834,7 +5869,7 @@ paths:
       tags: [Orders]
       summary: List orders
       description: >
-        Requires any authenticated staff session - same as `GET /orders/{id}`, order visibility
+        Requires role `WAITER` or above - same as `GET /orders/{id}`, order visibility
         has no ownership boundary between staff (the whole floor already needs to see every
         table). Filters combine with AND; this is the one endpoint that covers both the live
         floor board (`status=OPEN`/`SENT`) and looking up a closed order (`status=PAID`/
@@ -5900,7 +5935,7 @@ paths:
       operationId: createOrder
       tags: [Orders]
       summary: Open a new order
-      description: Requires role `WAITER` or above (i.e. any staff role — WAITER is the floor of the hierarchy).
+      description: Requires role `WAITER` or above (not `STAFF`).
       requestBody:
         required: true
         content:
@@ -5942,7 +5977,7 @@ paths:
       operationId: getOrder
       tags: [Orders]
       summary: Get an order by id, with its line items
-      description: Requires any authenticated staff session.
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: The order.
@@ -8957,7 +8992,7 @@ paths:
         `email`/`password` (see `UserCreateInput`) - a dishwasher who becomes a receptionist, say.
         Sets both at once; the account can log in immediately afterward. Rejected with 409 if the
         target already has an email - this endpoint's only job is the no-login-to-login
-        transition, not changing an existing login email (there is no such operation today).
+        transition; an existing email is changed with `PATCH /users/{id}/email`.
       requestBody:
         required: true
         content:
@@ -9113,6 +9148,59 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: User not found
+
+  /users/{id}/email:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateUserEmail
+      tags: [Users]
+      summary: Correct the email a staff user signs in with
+      description: >
+        Requires role `ADMIN`. For a mistyped address or a changed mailbox. The address is trimmed and
+        stored in lower case. Bumps `tokenVersion`, so every token already issued to this user stops
+        working on its next request (an administrator changing their own email signs in again too); the password stays
+        the same. 409 if another account has the address (letter case ignored), or if this user has no
+        sign-in yet (`PATCH /users/{id}/credentials` gives one). Saving the same address changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserEmailUpdateInput"
+      responses:
+        "200":
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Another account has this email, or this user has no sign-in yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /users/{id}/name:
     parameters:
@@ -10629,6 +10717,46 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenAdminOrHr"
+
+  /payslips/issue-all:
+    post:
+      operationId: issueAllPayslips
+      tags: [Payslips]
+      summary: Issue every draft of a month
+      description: >
+        Requires ADMIN or `HR`. Issues each draft of `period` by the rule of `POST /payslips/{id}/issue`, each in
+        its own transaction and with its own audit entry. A draft that cannot be issued is listed in `failed`
+        with the reason and does not stop the others. `expectedDrafts` is the number the caller was shown:
+        another number now is a 409 and nothing is issued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipIssueAllInput"
+      responses:
+        "200":
+          description: What was issued, and what was not.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipIssueAllResult"
+        "400":
+          description: Bad `period`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "409":
+          description: The number of drafts is not the one shown any more.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /payslips/{id}:
     parameters:
@@ -14723,9 +14851,12 @@ components:
   schemas:
     Role:
       type: string
-      enum: [ADMIN, MANAGER, CASHIER, WAITER]
+      enum: [ADMIN, MANAGER, CASHIER, WAITER, STAFF]
       description: >
-        Hierarchical: ADMIN > MANAGER > CASHIER > WAITER (see RoleHierarchy bean). A role
+        Hierarchical: ADMIN > MANAGER > CASHIER > WAITER > STAFF (see RoleHierarchy bean). `STAFF`
+        ("Staff (no POS)") is for people who never touch the till: it signs in, reads its own
+        schedule and the shift codes, and opens whatever its job functions open - no orders, tables,
+        menu, folios, shifts or print queue (those start at `WAITER`). A role
         check written as e.g. "CASHIER" is satisfied by CASHIER, MANAGER, or ADMIN. `/users/**`
         is the one exception — hard-restricted to ADMIN regardless of hierarchy.
 
@@ -14734,7 +14865,7 @@ components:
       enum: [ENGINEER, HOUSEKEEPER, THERAPIST, HR]
       description: >
         A second, independent authorization axis alongside `Role` — a sideways job, not a step
-        on the ADMIN > MANAGER > CASHIER > WAITER ladder. A function grants access to specific
+        on the ADMIN > MANAGER > CASHIER > WAITER > STAFF ladder. A function grants access to specific
         endpoints on its own, without granting anything else and without being expressed as a
         role comparison; it never appears in the RoleHierarchy bean. `User.functions` is a set
         (zero or more, no duplicates) — see that schema. `THERAPIST` marks a staff account as a
@@ -19200,7 +19331,7 @@ components:
           description: Hashed with bcrypt (cost 10) before storage; never stored or returned in plaintext.
         role:
           $ref: "#/components/schemas/Role"
-          default: MANAGER
+          default: WAITER
         overtimeEligible:
           type: boolean
           default: true
@@ -19330,15 +19461,25 @@ components:
           nullable: true
           description: Send an area to assign it, or explicit `null` to clear it - omitting the field entirely is rejected.
 
+    UserEmailUpdateInput:
+      type: object
+      description: Body of `PATCH /users/{id}/email`. Trimmed and stored in lower case.
+      required: [email]
+      properties:
+        email:
+          type: string
+          x-trim: true
+          format: email
+          maxLength: 200
+
     UserCredentialsInput:
       type: object
       description: >
         Body of `PATCH /users/{id}/credentials` - turns a no-login account (see `UserCreateInput`)
         into one that can authenticate. Both fields are required: unlike `PATCH /users/{id}/password`,
         there is no existing password to reset, and unlike a plain email change, this account has
-        no email to begin with. Only valid while the target account has no email yet - see that
-        operation's own description for why changing an *existing* login email is deliberately not
-        this endpoint's job.
+        no email to begin with. Only valid while the target account has no email yet - an existing
+        one is changed with `PATCH /users/{id}/email`.
       required: [email, password]
       properties:
         email:
@@ -20773,6 +20914,8 @@ components:
         - USER_STAFF_AREA_CHANGED
         - USER_FULL_NAME_CHANGED
         - USER_NAME_CHANGED
+        - USER_EMAIL_CHANGED
+        - USER_SIGNED_OUT_EVERYWHERE
         - ROOM_UNIT_CREATED
         - ROOM_UNIT_UPDATED
         - ROOM_UNIT_DELETED
@@ -21814,6 +21957,40 @@ components:
         period:
           type: string
           pattern: '^\d{4}-\d{2}$'
+
+    PayslipIssueAllInput:
+      type: object
+      required: [period, expectedDrafts]
+      properties:
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        expectedDrafts:
+          type: integer
+          minimum: 1
+          description: How many drafts the person confirmed.
+
+    PayslipIssueFailure:
+      type: object
+      required: [id, employeeName, reason]
+      properties:
+        id:
+          type: string
+        employeeName:
+          type: string
+        reason:
+          type: string
+
+    PayslipIssueAllResult:
+      type: object
+      required: [issuedCount, failed]
+      properties:
+        issuedCount:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipIssueFailure"
 
     PayslipPrepareResult:
       type: object
@@ -25202,6 +25379,7 @@ components:
           $ref: "#/components/schemas/ShiftChangeRequestChannel"
         reason:
           type: string
+          x-sensitive: true
           description: The employee's reason (up to 300 characters). Absent when none was required or given.
         shiftDate:
           type: string
@@ -25235,6 +25413,7 @@ components:
           format: date-time
         decisionComment:
           type: string
+          x-sensitive: true
         expiredReason:
           type: string
           description: Our own words for why a request became `EXPIRED`.
@@ -25257,8 +25436,11 @@ components:
           enum: [APPROVE, REJECT]
         comment:
           type: string
+          x-sensitive: true
           maxLength: 300
-          description: Shown to the employee with the decision.
+          description: >
+            Optional, for a rejection above all: why. Shown to the employee with the decision (their Telegram message,
+            their list of requests) and to whoever reads the requests.
 
     ShiftRequestDeciders:
       type: object

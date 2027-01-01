@@ -53,7 +53,7 @@ record ReportDateRange(LocalDate from, LocalDate to) {
      */
     private static LocalDate parseDate(String field, String value) {
         try {
-            return LocalDate.parse(value);
+            return HotelDay.requireSensible(field, LocalDate.parse(value));
         } catch (DateTimeParseException e) {
             throw ValidationException.field(field, "must be a valid date (YYYY-MM-DD)");
         }

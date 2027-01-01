@@ -167,6 +167,8 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public List<Order> list(OrderStatus status, String tableId, LocalDate from, LocalDate to, OrderDateBasis dateBasis, String shiftId) {
+        HotelDay.requireSensible("from", from);
+        HotelDay.requireSensible("to", to);
         // Order carries no shiftId (only Payment does, and only once the order is closed - see
         // ShiftsApi) - resolve the membership the same way ShiftService's own reconciliation
         // does, then filter on Order.id, rather than a Criteria subquery.

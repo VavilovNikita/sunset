@@ -1,6 +1,7 @@
 package com.sunsetbeach.notification;
 
 import com.sunsetbeach.model.NotificationLanguage;
+import com.sunsetbeach.model.StaffArea;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
@@ -75,6 +76,36 @@ public final class BotText {
     /** {@code N1 09:00-18:00}, or just the code for a shift with no times. */
     public static String shift(String code, String times) {
         return times == null || times.isBlank() ? code : code + " " + times;
+    }
+
+    /** A department as people call it, not as the code spells it ({@code FRONT_OFFICE}). The English names are the payslip's. */
+    public static String area(StaffArea area, NotificationLanguage language) {
+        return switch (language) {
+            case EN -> switch (area) {
+                case ADMIN -> "Admin";
+                case FRONT_OFFICE -> "Front Office";
+                case MAINTENANCE -> "Maintenance";
+                case HOUSEKEEPING -> "Housekeeping";
+                case RESTAURANT -> "Restaurant";
+                case KITCHEN -> "Kitchen";
+            };
+            case TH -> switch (area) {
+                case ADMIN -> "ธุรการ";
+                case FRONT_OFFICE -> "แผนกต้อนรับ";
+                case MAINTENANCE -> "แผนกช่าง";
+                case HOUSEKEEPING -> "แผนกแม่บ้าน";
+                case RESTAURANT -> "ห้องอาหาร";
+                case KITCHEN -> "ครัว";
+            };
+            case RU -> switch (area) {
+                case ADMIN -> "Администрация";
+                case FRONT_OFFICE -> "Ресепшен";
+                case MAINTENANCE -> "Техслужба";
+                case HOUSEKEEPING -> "Служба уборки";
+                case RESTAURANT -> "Ресторан";
+                case KITCHEN -> "Кухня";
+            };
+        };
     }
 
     /** Puts {@code key.EN}, {@code key.TH} and {@code key.RU} into {@code params}. */

@@ -148,7 +148,7 @@ public class NotificationLogService {
             return null;
         }
         try {
-            return LocalDate.parse(value);
+            return HotelDay.requireSensible(name, LocalDate.parse(value));
         } catch (DateTimeParseException e) {
             throw new BadRequestException("'" + name + "' must be a date like 2026-10-17");
         }

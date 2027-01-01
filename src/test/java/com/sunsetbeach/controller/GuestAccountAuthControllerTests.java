@@ -46,7 +46,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @WebMvcTest(controllers = {GuestAccountAuthController.class})
 @Import({SecurityConfig.class, JwtService.class, GuestJwtService.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class,
-        GuestAccountMapper.class, GuestAccountAuthRateLimiter.class, GuestAccountLoginRateLimiter.class,
+        GuestAccountMapper.class, GuestAccountAuthRateLimiter.class, GuestAccountLoginRateLimiter.class, com.sunsetbeach.config.ClockConfig.class,
         com.sunsetbeach.config.ClockConfig.class})
 class GuestAccountAuthControllerTests {
 

@@ -186,7 +186,7 @@ class StaffBotScreenTests extends NotificationTestBase {
         maintenanceTaskService.updateStatus(viaAdmin.getId(), MaintenanceTaskStatus.DONE);
         SecurityContextHolderClear.clear();
         // The bot's: a button pressed from the engineer's own chat.
-        press(chat, button(engineer, com.sunsetbeach.notification.NotificationAction.Kinds.TASK_DONE, viaBot.getId()));
+        press(chat, button(engineer, com.sunsetbeach.notification.NotificationAction.Kinds.TASK_DONE_YES, viaBot.getId()));
 
         var botTask = maintenanceTaskRepository.findById(viaBot.getId()).orElseThrow();
         var adminTask = maintenanceTaskRepository.findById(viaAdmin.getId()).orElseThrow();
@@ -213,7 +213,7 @@ class StaffBotScreenTests extends NotificationTestBase {
         java.util.concurrent.atomic.AtomicReference<MaintenanceTaskStatus> statusWhenAnswered = new java.util.concurrent.atomic.AtomicReference<>();
         telegram.onAnswer = () -> statusWhenAnswered.set(maintenanceTaskRepository.findById(task.getId()).orElseThrow().getStatus());
 
-        press(chat, button(engineer, "TASK_DONE", task.getId()));
+        press(chat, button(engineer, "TASK_DONE_YES", task.getId()));
 
         assertThat(statusWhenAnswered.get()).as("still open when the press was answered").isEqualTo(MaintenanceTaskStatus.OPEN);
         assertThat(maintenanceTaskRepository.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.DONE);
@@ -223,9 +223,34 @@ class StaffBotScreenTests extends NotificationTestBase {
         MaintenanceTask second = maintenanceTaskService.create(roomUnit().getId(), "Loose handle", List.of(), manager.getId());
         telegram.answerFailure = new com.sunsetbeach.notification.TelegramClient.TelegramException(
                 com.sunsetbeach.notification.TelegramClient.TelegramException.Kind.REJECTED, "Telegram refused the request (HTTP 400)");
-        press(chat, button(engineer, "TASK_DONE", second.getId()));
+        press(chat, button(engineer, "TASK_DONE_YES", second.getId()));
 
         assertThat(maintenanceTaskRepository.findById(second.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.DONE);
+    }
+
+    @Test
+    void done_asksOnceBeforeClosing_andNoLeavesTheTaskOpen() {
+        UserEntity engineer = user("Eddy Engineer", Role.STAFF, "ENGINEER");
+        String chat = link(engineer);
+        MaintenanceTask blocked = taskWithBlock(roomUnit(), "Leaking tap", TODAY.minusDays(2), TODAY.plusDays(4));
+        MaintenanceTask plain = maintenanceTaskService.create(roomUnit().getId(), "Loose handle", List.of(), manager.getId());
+
+        press(chat, button(engineer, "TASK_DONE", blocked.getId()));
+        var ask = telegram.edits.get(telegram.edits.size() - 1);
+        assertThat(ask.text()).contains("Leaking tap").endsWith("Close the task? The room goes back on sale.");
+        assertThat(ask.buttons().stream().flatMap(List::stream)).extracting(b -> b.text()).containsExactly("Yes", "No");
+        assertThat(maintenanceTaskRepository.findById(blocked.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.OPEN);
+
+        press(chat, ask.buttons().get(0).get(1).callbackData());
+        assertThat(maintenanceTaskRepository.findById(blocked.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.OPEN);
+        assertThat(telegram.edits.get(telegram.edits.size() - 1).text()).contains("Leaking tap").doesNotContain("Close the task?");
+
+        press(chat, ask.buttons().get(0).get(0).callbackData());
+        assertThat(maintenanceTaskRepository.findById(blocked.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.DONE);
+
+        // No block: nothing goes back on sale, so nothing says it does.
+        press(chat, button(engineer, "TASK_DONE", plain.getId()));
+        assertThat(telegram.edits.get(telegram.edits.size() - 1).text()).endsWith("Close the task?");
     }
 
     @Test
@@ -241,8 +266,8 @@ class StaffBotScreenTests extends NotificationTestBase {
         press(chat, button(engineer, "TASK_START", task.getId()));
         assertThat(telegram.answers).last().isEqualTo("");
 
-        press(chat, button(engineer, "TASK_DONE", task.getId()));
-        press(chat, button(engineer, "TASK_DONE", task.getId()));
+        press(chat, button(engineer, "TASK_DONE_YES", task.getId()));
+        press(chat, button(engineer, "TASK_DONE_YES", task.getId()));
         press(chat, button(engineer, "TASK_START", task.getId()));
         assertThat(maintenanceTaskRepository.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.DONE);
         assertThat(telegram.answers).last().isEqualTo("");
@@ -256,7 +281,7 @@ class StaffBotScreenTests extends NotificationTestBase {
         UserEntity engineer = user("Eddy Engineer", Role.WAITER, "ENGINEER");
         String chat = link(engineer);
         MaintenanceTask task = maintenanceTaskService.create(roomUnit().getId(), "Broken lock", List.of(), manager.getId());
-        String done = button(engineer, "TASK_DONE", task.getId());
+        String done = button(engineer, "TASK_DONE_YES", task.getId());
 
         engineer.setJobFunctions(new String[0]);
         userRepository.saveAndFlush(engineer);
@@ -271,7 +296,7 @@ class StaffBotScreenTests extends NotificationTestBase {
         engineer.setJobFunctions(new String[] {"ENGINEER"});
         userRepository.saveAndFlush(engineer);
         botSettings(s -> s.setEngineerTasksEnabled(false));
-        press(chat, button(engineer, "TASK_DONE", task.getId()));
+        press(chat, button(engineer, "TASK_DONE_YES", task.getId()));
         assertThat(maintenanceTaskRepository.findById(task.getId()).orElseThrow().getStatus()).isEqualTo(MaintenanceTaskStatus.OPEN);
     }
 
@@ -282,8 +307,8 @@ class StaffBotScreenTests extends NotificationTestBase {
         String chat1 = link(first);
         String chat2 = link(second);
         MaintenanceTask task = taskWithBlock(roomUnit(), "Dead socket", TODAY.minusDays(1), TODAY.plusDays(3));
-        String done1 = button(first, "TASK_DONE", task.getId());
-        String done2 = button(second, "TASK_DONE", task.getId());
+        String done1 = button(first, "TASK_DONE_YES", task.getId());
+        String done2 = button(second, "TASK_DONE_YES", task.getId());
 
         CyclicBarrier barrier = new CyclicBarrier(2);
         ExecutorService pool = Executors.newFixedThreadPool(2);

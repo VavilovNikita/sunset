@@ -621,7 +621,7 @@ public interface BookingsApi {
 
     /**
      * GET /bookings/{id}/folio : Get what a booking has been charged, paid, and still owes
-     * Requires any authenticated staff session. See &#x60;BookingFolio&#x60; - &#x60;balanceDue&#x60; there is the one figure for \&quot;how much to collect\&quot;, the same number &#x60;CheckOutResult&#x60;, &#x60;TodayBoardEntry&#x60; and the property map report as &#x60;outstandingBalance&#x60;. 
+     * Requires role &#x60;WAITER&#x60; or above. See &#x60;BookingFolio&#x60; - &#x60;balanceDue&#x60; there is the one figure for \&quot;how much to collect\&quot;, the same number &#x60;CheckOutResult&#x60;, &#x60;TodayBoardEntry&#x60; and the property map report as &#x60;outstandingBalance&#x60;. 
      *
      * @param id  (required)
      * @return The booking&#39;s folio total. (status code 200)
@@ -748,7 +748,7 @@ public interface BookingsApi {
 
     /**
      * GET /bookings/{id}/pos-orders : List POS orders charged to a booking&#39;s room folio
-     * Requires any authenticated staff session. One entry per &#x60;Order&#x60; that has a &#x60;Payment&#x60; with &#x60;method&#x3D;ROOM_CHARGE&#x60; and &#x60;bookingId&#x60; equal to this booking (built from the same underlying query &#x60;BookingService.computeFolio&#x60; sums over - see that method&#39;s Javadoc). Each entry carries a short item breakdown so the admin \&quot;Room charges\&quot; view can render without a follow-up &#x60;GET /orders/{id}&#x60; per row. 
+     * Requires role &#x60;WAITER&#x60; or above. One entry per &#x60;Order&#x60; that has a &#x60;Payment&#x60; with &#x60;method&#x3D;ROOM_CHARGE&#x60; and &#x60;bookingId&#x60; equal to this booking (built from the same underlying query &#x60;BookingService.computeFolio&#x60; sums over - see that method&#39;s Javadoc). Each entry carries a short item breakdown so the admin \&quot;Room charges\&quot; view can render without a follow-up &#x60;GET /orders/{id}&#x60; per row. 
      *
      * @param id  (required)
      * @return Room-charge orders for this booking, oldest first. Empty array if none. (status code 200)
@@ -834,7 +834,7 @@ public interface BookingsApi {
 
     /**
      * GET /bookings/{id}/folio-payments : List the settlement history behind a booking&#39;s folio balance
-     * Requires any authenticated staff session - same floor as &#x60;GET /bookings/{id}/folio&#x60;, which this explains the arithmetic of. Ordered oldest first. 
+     * Requires role &#x60;WAITER&#x60; or above - same floor as &#x60;GET /bookings/{id}/folio&#x60;, which this explains the arithmetic of. Ordered oldest first. 
      *
      * @param id  (required)
      * @return This booking&#39;s folio payments. (status code 200)

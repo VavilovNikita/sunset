@@ -113,6 +113,36 @@ public interface GuestAccountApi {
 
 
     /**
+     * POST /guest/sign-out-everywhere : Sign yourself out on all devices
+     * The guest counterpart of &#x60;POST /auth/sign-out-everywhere&#x60;: increments this account&#39;s &#x60;tokenVersion&#x60;, so every guest token issued so far stops working, this one included. 
+     *
+     * @return Signed out everywhere. (status code 204)
+     *         or Missing/invalid guest token. (status code 401)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/guest/sign-out-everywhere",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<Void> guestSignOutEverywhere(
+        
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * GET /guest/bookings : This guest&#39;s booking history
      * Every &#x60;Booking&#x60; linked (&#x60;guestId&#x60;) to this account&#39;s own &#x60;Guest&#x60; card, newest (&#x60;createdAt&#x60;) first - past, current, and future stays alike, and exactly the set staff see on that card (see the &#x60;GuestAccount&#x60; tag&#39;s own description). An account with no card link (its email matched more than one &#x60;Guest&#x60;, so none was picked) falls back to every &#x60;Booking&#x60; whose &#x60;guestEmail&#x60; matches the account&#39;s own email, case-insensitively. Deliberately narrow, guest-facing &#x60;GuestBookingView&#x60;, never the staff &#x60;Booking&#x60; shape (no &#x60;paymentNote&#x60;, &#x60;source&#x60;, &#x60;guestId&#x60;/&#x60;guest&#x60;, &#x60;roomUnitId&#x60;/&#x60;roomUnit&#x60;, occupancy timestamps, or anything else staff-internal). 
      *

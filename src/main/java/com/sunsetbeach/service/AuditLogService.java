@@ -311,14 +311,15 @@ public class AuditLogService {
             throw ValidationException.field("entityId", "Choose a record type to look up one record.");
         }
 
-        LocalDate fromDate = from != null ? LocalDate.parse(from) : null;
-        LocalDate toDate = to != null ? LocalDate.parse(to) : null;
+        LocalDate fromDate = from != null ? HotelDay.requireSensible("from", LocalDate.parse(from)) : null;
+        LocalDate toDate = to != null ? HotelDay.requireSensible("to", LocalDate.parse(to)) : null;
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
             throw new BadRequestException("from must be on or before to");
         }
 
         int pageNumber = page != null ? page : 0;
         int size = pageSize != null ? pageSize : 50;
+        HotelDay.requirePageInReach(pageNumber, size);
 
         Specification<AuditLogEntity> spec = buildSpecification(actorEmail, action, entityType, entityId, fromDate, toDate, clock.getZone());
         if (!callerIsAdmin) {

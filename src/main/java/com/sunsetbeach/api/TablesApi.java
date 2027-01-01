@@ -145,7 +145,7 @@ public interface TablesApi {
 
     /**
      * GET /tables : List all tables
-     * Requires any authenticated staff session.
+     * Requires role &#x60;WAITER&#x60; or above.
      *
      * @return All tables. (status code 200)
      *         or No valid JWT. (status code 401)

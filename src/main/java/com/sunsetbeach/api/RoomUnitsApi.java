@@ -347,7 +347,7 @@ public interface RoomUnitsApi {
 
     /**
      * GET /room-units : List physical rooms
-     * Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER) - room numbers aren&#39;t sensitive, and e.g. a CASHIER needs this to pick a candidate before calling &#x60;PUT /bookings/{id}/room-unit&#x60;. Manual blocks (&#x60;GET /room-units/{id}/blocks&#x60;) are a separate, more restricted resource - see that operation. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function (they file tasks by room) - room numbers aren&#39;t sensitive, and e.g. a CASHIER needs this to pick a candidate before calling &#x60;PUT /bookings/{id}/room-unit&#x60;. Manual blocks (&#x60;GET /room-units/{id}/blocks&#x60;) are a separate, more restricted resource - see that operation. 
      *
      * @param roomId Filter to units of a single room type. (optional)
      * @return Matching room units. (status code 200)

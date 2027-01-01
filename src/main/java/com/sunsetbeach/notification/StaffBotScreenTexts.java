@@ -45,6 +45,11 @@ final class StaffBotScreenTexts {
         add(TASK_NO_BLOCK, "No block.", "ไม่มีการปิดห้อง", "Блока нет.");
         add(BTN_TASK_START, "Start", "เริ่มงาน", "Начать");
         add(BTN_TASK_DONE, "Done", "เสร็จแล้ว", "Готово");
+        add(TASK_ASK_CLOSE, "{task}\n\nClose the task?", "{task}\n\nปิดงานนี้หรือไม่?", "{task}\n\nЗакрыть задачу?");
+        add(TASK_ASK_CLOSE_ROOM, "{task}\n\nClose the task? The room goes back on sale.",
+                "{task}\n\nปิดงานนี้หรือไม่? ห้องจะกลับมาเปิดขาย", "{task}\n\nЗакрыть задачу? Комната вернётся в продажу.");
+        add(BTN_YES, "Yes", "ใช่", "Да");
+        add(BTN_NO, "No", "ไม่", "Нет");
         add(TOAST_TASK_STARTED, "Started.", "เริ่มงานแล้ว", "Начата.");
         add(TOAST_TASK_DONE, "Done.", "เสร็จแล้ว", "Готово.");
         add(TOAST_TASK_ALREADY, "Already {status}.", "สถานะปัจจุบัน: {status}", "Уже: {status}.");
