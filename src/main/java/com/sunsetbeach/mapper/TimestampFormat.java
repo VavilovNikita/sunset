@@ -17,6 +17,8 @@ public final class TimestampFormat {
 
     private static final DateTimeFormatter READABLE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final DateTimeFormatter READABLE_WITH_OFFSET = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss xxx");
+
     private TimestampFormat() {
     }
 
@@ -50,6 +52,11 @@ public final class TimestampFormat {
      */
     public static String readable(LocalDateTime value) {
         return value.truncatedTo(ChronoUnit.SECONDS).format(READABLE) + " UTC";
+    }
+
+    /** Hotel wall-clock with its offset ("2026-08-09 03:26:40 +07:00"), for files read next to the till: the hour staff remember, and no doubt about the zone. */
+    public static String readableWithOffset(LocalDateTime utcValue, Clock clock) {
+        return utcValue.atOffset(ZoneOffset.UTC).atZoneSameInstant(clock.getZone()).format(READABLE_WITH_OFFSET);
     }
 
     /**

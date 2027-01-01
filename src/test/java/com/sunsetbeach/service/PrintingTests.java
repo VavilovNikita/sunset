@@ -1026,7 +1026,7 @@ class PrintingTests extends AbstractIntegrationTest {
             shiftService.open(cashier.getId(), new ShiftOpenInput());
             orderService.close(order.getId(), new CloseOrderInput(PaymentMethod.ROOM_CHARGE).bookingId(booking.getId()), cashier.getId());
             PrintJobEntity receipt = jobsFor(order.getId()).stream().filter(j -> j.getSummary().startsWith("Guest receipt")).findFirst().orElseThrow();
-            assertThat(decode(receipt)).contains("Charged to room: " + second);
+            assertThat(decode(receipt)).contains("Charged to room: " + second + " (");
         }
     }
 
@@ -1067,5 +1067,112 @@ class PrintingTests extends AbstractIntegrationTest {
 
         assertThat(orderService.getById(order.getId()).getItems()).extracting(i -> i.getMenuItemId())
                 .containsExactly(kitchenItem.getId(), barItem.getId());
+    }
+
+    /** One basket: every line is written in the same millisecond, and the random id used to decide which came first. */
+    @Test
+    void oneBasket_keepsItsOrder_onScreenAndOnTheTicket() throws IOException {
+        try (FakePrinter fake = new FakePrinter()) {
+            persistPrinter(PrinterDepartment.KITCHEN, fake.port());
+            List<String> names = List.of("Soup", "Starter", "Salad", "Main", "Side", "Cheese", "Dessert", "Coffee");
+            List<MenuItemEntity> dishes = names.stream().map(n -> persistMenuItem(n, MenuDepartment.KITCHEN, "50.00")).toList();
+            Order order = orderService.create(new OrderCreateInput(), cashier.getId());
+            orderService.addItems(order.getId(), dishes.stream().map(d -> new OrderItemInput(d.getId(), 1)).toList());
+            entityManager.flush();
+            entityManager.createNativeQuery("UPDATE \"OrderItem\" SET \"createdAt\" = now() WHERE \"orderId\" = ?1").setParameter(1, order.getId()).executeUpdate();
+            entityManager.clear();
+
+            assertThat(sendOrder(order.getId()).getItems()).extracting(i -> i.getMenuItemId()).containsExactlyElementsOf(dishes.stream().map(MenuItemEntity::getId).toList());
+            assertThat(orderService.list(null, null, null, null, null, null)).filteredOn(o -> o.getId().equals(order.getId())).singleElement()
+                    .satisfies(o -> assertThat(o.getItems()).extracting(i -> i.getMenuItemId()).containsExactlyElementsOf(dishes.stream().map(MenuItemEntity::getId).toList()));
+            assertThat(decode(jobsFor(order.getId()).get(0))).containsSubsequence(names);
+        }
+    }
+
+    /** The guest's round goes to the kitchen alone; the waiter's Send afterwards prints only the waiter's lines: nothing twice, nothing missed. */
+    @Test
+    void aGuestsRoundOnAnOrderNotSentYet_printsAtOnce_andTheWaitersSendPrintsTheRest() throws IOException {
+        try (FakePrinter fake = new FakePrinter()) {
+            persistPrinter(PrinterDepartment.KITCHEN, fake.port());
+            MenuItemEntity soup = persistMenuItem("Tom Yum", MenuDepartment.KITCHEN, "120.00");
+            Order order = orderService.create(new OrderCreateInput(), cashier.getId());
+            orderService.addItems(order.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
+            assertThat(jobsFor(order.getId())).isEmpty();
+
+            orderService.addGuestItems(
+                    order.getId(), order.getGuestAccessToken().get(), List.of(new OrderItemInput(soup.getId(), 1), new OrderItemInput(kitchenItem.getId(), 2)), null);
+
+            List<PrintJobEntity> afterGuest = jobsFor(order.getId());
+            assertThat(afterGuest).hasSize(1);
+            assertThat(decode(afterGuest.get(0))).contains("1x Tom Yum").contains("2x Caesar Salad").doesNotContain("1x Caesar Salad");
+            Order open = orderService.getById(order.getId());
+            assertThat(open.getStatus()).isEqualTo(com.sunsetbeach.model.OrderStatus.OPEN);
+            assertThat(open.getItems()).extracting(i -> i.getSentAt().orElse(null) != null).containsExactly(false, true, true);
+
+            Order sent = sendOrder(order.getId());
+
+            List<PrintJobEntity> afterSend = jobsFor(order.getId());
+            assertThat(afterSend).hasSize(2);
+            PrintJobEntity waiters = afterSend.stream().filter(j -> !j.getId().equals(afterGuest.get(0).getId())).findFirst().orElseThrow();
+            assertThat(decode(waiters)).contains("1x Caesar Salad").doesNotContain("Tom Yum").doesNotContain("2x Caesar Salad");
+            assertThat(sent.getItems()).allSatisfy(i -> assertThat(i.getSentAt().orElse(null)).isNotNull());
+            assertThat(sent.getTotal()).isEqualTo("420.00");
+        }
+    }
+
+    /** With no printer the guest is told to tell somebody: the kitchen has no paper and no screen of its own. */
+    @Test
+    void aGuestsRoundWithNoPrinter_tellsTheGuest() {
+        Order order = orderService.create(new OrderCreateInput(), cashier.getId());
+
+        com.sunsetbeach.model.GuestOrderView view = orderService.addGuestItems(
+                order.getId(), order.getGuestAccessToken().get(), List.of(new OrderItemInput(kitchenItem.getId(), 1)), null);
+
+        assertThat(view.getStaffNotice()).contains("tell a member of staff");
+        assertThat(orderService.getGuestOrderView(order.getId(), order.getGuestAccessToken().get()).getStaffNotice()).isNull();
+    }
+
+    /** The menu price changed between two taps: the second portion is sold at the new price, the first stays as agreed. */
+    @Test
+    void aPriceChangedWhileOrdering_startsALineOfItsOwn() {
+        Order order = orderService.create(new OrderCreateInput(), cashier.getId());
+        orderService.addItems(order.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
+        kitchenItem.setPrice(new BigDecimal("130.00"));
+        menuItemRepository.saveAndFlush(kitchenItem);
+
+        Order changed = orderService.addItems(order.getId(), List.of(new OrderItemInput(kitchenItem.getId(), 1)));
+
+        assertThat(changed.getItems()).extracting(i -> i.getUnitPrice()).containsExactly("100.00", "130.00");
+        assertThat(changed.getTotal()).isEqualTo("230.00");
+    }
+
+    /** English prints the same under any code page; only the letters in question show whether it is the right one. */
+    @Test
+    void theTestPage_printsTheLettersThePrinterIsSetUpFor() throws IOException {
+        try (FakePrinter fake = new FakePrinter()) {
+            PrinterEntity printer = persistPrinter(PrinterDepartment.KITCHEN, fake.port());
+            printerService.testPrint(printer.getId());
+            assertThat(decode(lastTestPage(printer))).contains("crème brûlée").contains("TIS620");
+
+            printer.setCodepage(PrinterCodepage.TIS620);
+            printerRepository.saveAndFlush(printer);
+            printerService.testPrint(printer.getId());
+            assertThat(printJobRepository.findAll().stream().filter(j -> j.getPrinterId().equals(printer.getId()))
+                    .map(j -> new String(j.getPayload(), PrinterCodepages.charset(PrinterCodepage.TIS620))))
+                    .anySatisfy(t -> assertThat(t).contains("ผัดไทย ต้มยำกุ้ง"));
+        }
+    }
+
+    private PrintJobEntity lastTestPage(PrinterEntity printer) {
+        return printJobRepository.findAll().stream().filter(j -> j.getPrinterId().equals(printer.getId())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void aPrinterOutsideTheHotelNetwork_isRefusedOnItsAddress() {
+        for (String host : new String[] {"8.8.8.8", "169.254.169.254"}) {
+            assertThatThrownBy(() -> printerService.create(new PrinterInput("Elsewhere", PrinterDepartment.BAR, host).isActive(false)))
+                    .isInstanceOf(com.sunsetbeach.error.ValidationException.class)
+                    .hasMessageContaining("hotel network");
+        }
     }
 }

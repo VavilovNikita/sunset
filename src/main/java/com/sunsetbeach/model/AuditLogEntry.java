@@ -35,6 +35,8 @@ public class AuditLogEntry {
 
   private String actorEmail;
 
+  private String actorName;
+
   private JsonNullable<Role> actorRole = JsonNullable.<Role>undefined();
 
   private AuditAction action;
@@ -120,6 +122,25 @@ public class AuditLogEntry {
 
   public void setActorEmail(String actorEmail) {
     this.actorEmail = actorEmail;
+  }
+
+  public AuditLogEntry actorName(String actorName) {
+    this.actorName = actorName;
+    return this;
+  }
+
+  /**
+   * The acting account's name as it is now, for the screen to show instead of an address. Absent for a system or import entry and for an account without a name - `actorEmail` says who it was then. 
+   * @return actorName
+   */
+  
+  @JsonProperty("actorName")
+  public String getActorName() {
+    return actorName;
+  }
+
+  public void setActorName(String actorName) {
+    this.actorName = actorName;
   }
 
   public AuditLogEntry actorRole(Role actorRole) {
@@ -248,6 +269,7 @@ public class AuditLogEntry {
     return Objects.equals(this.id, auditLogEntry.id) &&
         Objects.equals(this.actorUserId, auditLogEntry.actorUserId) &&
         Objects.equals(this.actorEmail, auditLogEntry.actorEmail) &&
+        Objects.equals(this.actorName, auditLogEntry.actorName) &&
         equalsNullable(this.actorRole, auditLogEntry.actorRole) &&
         Objects.equals(this.action, auditLogEntry.action) &&
         Objects.equals(this.entityType, auditLogEntry.entityType) &&
@@ -262,7 +284,7 @@ public class AuditLogEntry {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, actorUserId, actorEmail, hashCodeNullable(actorRole), action, entityType, hashCodeNullable(entityId), summary, createdAt);
+    return Objects.hash(id, actorUserId, actorEmail, actorName, hashCodeNullable(actorRole), action, entityType, hashCodeNullable(entityId), summary, createdAt);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -279,6 +301,7 @@ public class AuditLogEntry {
     sb.append("    id: ").append(toIndentedString(id)).append("\n");
     sb.append("    actorUserId: ").append(toIndentedString(actorUserId)).append("\n");
     sb.append("    actorEmail: ").append(toIndentedString(actorEmail)).append("\n");
+    sb.append("    actorName: ").append(toIndentedString(actorName)).append("\n");
     sb.append("    actorRole: ").append(toIndentedString(actorRole)).append("\n");
     sb.append("    action: ").append(toIndentedString(action)).append("\n");
     sb.append("    entityType: ").append(toIndentedString(entityType)).append("\n");

@@ -77,6 +77,8 @@ public abstract class AbstractIntegrationTest {
         registry.add("app.notifications.delivery-interval-ms", () -> "3600000");
         registry.add("app.notifications.telegram.poll-interval-ms", () -> "3600000");
         registry.add("app.notifications.retention-cron", () -> "-");
+        // Test printers are sockets on this machine; what production refuses is PrinterAddressGuardTests.
+        registry.add("app.printing.allow-local-addresses", () -> "true");
         // Hourly at :05: a run of the suite over that minute claimed the test day, and the tests that call the sweep found it done.
         registry.add("app.housekeeping.vacated-rooms-cron", () -> "-");
         // The overstay sweep would charge nights behind a test's back; tests call OverstayChargeService themselves.

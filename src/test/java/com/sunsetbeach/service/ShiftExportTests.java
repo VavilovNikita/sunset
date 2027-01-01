@@ -241,14 +241,16 @@ class ShiftExportTests extends AbstractIntegrationTest {
     }
 
     @Test
-    void exportCsv_cashierColumn_showsEmailNotUserId() {
+    void exportCsv_cashierColumn_showsTheNameNotTheUserId() {
+        cashier.setName("Cara Cashier");
+        userRepository.saveAndFlush(cashier);
         ShiftEntity shift = persistShift(new BigDecimal("0.00"), null);
         OrderEntity order = persistOrder(null);
         persistPayment(shift, PaymentMethod.CASH, "50.00", order, null);
 
         String csv = shiftService.exportCsv(shift.getId());
 
-        assertThat(csv).contains(cashier.getEmail());
+        assertThat(csv).contains("Cara Cashier").doesNotContain(cashier.getEmail());
         assertThat(csv).doesNotContain(cashier.getId());
     }
 
@@ -260,9 +262,9 @@ class ShiftExportTests extends AbstractIntegrationTest {
 
         String csv = shiftService.exportCsv(shift.getId());
 
-        // "yyyy-MM-dd HH:mm:ss UTC" - a space between date and time, not the millisecond ISO
+        // The hotel's time with its offset - a space between date and time, not the millisecond ISO
         // instant ("yyyy-MM-ddTHH:mm:ss.SSSZ") used elsewhere in the API.
-        assertThat(csv).containsPattern("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} UTC");
+        assertThat(csv).containsPattern("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} \\+07:00");
         assertThat(csv).doesNotContainPattern("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z");
     }
 
@@ -299,6 +301,11 @@ class ShiftExportTests extends AbstractIntegrationTest {
         ShiftSummary summary = shiftService.getSummary(shift.getId(), cashier.getId(), Role.CASHIER);
 
         assertThat(csv).contains("Expected cash (float + cash payments + folio cash),1650.00");
+        // The totals count this money, so every payment of it is a row of its own - and a shift without any has no such table.
+        List<String> folioRows = List.of(csv.split("\r\n")).stream().filter(l -> l.contains("Payment,Folio Guest – Shift Folio Room")).toList();
+        assertThat(folioRows).hasSize(2);
+        assertThat(folioRows.get(0)).contains("+07:00,CASH,450.00,Payment,");
+        assertThat(folioRows.get(1)).contains(",CARD,7000.00,Payment,");
         assertThat(summary.getTotals().getCash()).isEqualTo("200.00");
         assertThat(summary.getTotals().getFolioCash()).isEqualTo("450.00");
         assertThat(summary.getTotals().getFolioCard()).isEqualTo("7000.00");

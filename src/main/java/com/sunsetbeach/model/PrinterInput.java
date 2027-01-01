@@ -92,7 +92,7 @@ public class PrinterInput {
   }
 
   /**
-   * Get host
+   * The printer's address on the hotel network: a private IPv4 address, or a name that resolves to one. This server's own address, a link-local one and anything public are a 400 on `host`, asked when the host changes; the same check runs before every connection. 
    * @return host
    */
   @NotNull @Size(min = 1, max = 255) 

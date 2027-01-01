@@ -59,6 +59,14 @@ final class OrderInputRules {
         }
     }
 
+    /** The order's total is a column too: refused in words instead of failing at the write. */
+    static BigDecimal requireFits(BigDecimal total) {
+        if (MoneyText.isTooLarge(total)) {
+            throw ValidationException.field("quantity", "The order's total would be too large");
+        }
+        return total;
+    }
+
     /** Blank and {@code null} are the same "no note" for merge-matching purposes. */
     static String normalizeNote(String note) {
         if (note == null || note.isBlank()) {

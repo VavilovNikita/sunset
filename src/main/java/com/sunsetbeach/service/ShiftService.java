@@ -1,6 +1,5 @@
 package com.sunsetbeach.service;
 
-import com.sunsetbeach.util.MoneyText;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
@@ -19,6 +18,7 @@ import com.sunsetbeach.mapper.ShiftMapper;
 import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
+import com.sunsetbeach.model.FolioPaymentKind;
 import com.sunsetbeach.model.OrderStatus;
 import com.sunsetbeach.model.PrintDocumentType;
 import com.sunsetbeach.model.PrintLayoutDocument;
@@ -34,19 +34,22 @@ import com.sunsetbeach.model.ShiftSummary;
 import com.sunsetbeach.model.ShiftTotals;
 import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.repository.BookingRepository;
+import com.sunsetbeach.repository.FolioPaymentRepository;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.repository.OrderItemRepository;
 import com.sunsetbeach.repository.OrderRepository;
-import com.sunsetbeach.repository.FolioPaymentRepository;
 import com.sunsetbeach.repository.PaymentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.ShiftRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.MoneyText;
+import com.sunsetbeach.util.UserNames;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +88,7 @@ public class ShiftService {
     private final Clock clock;
 
     private final PrintLayoutService printLayoutService;
+    private final OrderRooms orderRooms;
 
     public ShiftService(
             ShiftRepository shiftRepository,
@@ -101,7 +105,9 @@ public class ShiftService {
             PrintService printService,
             AuditLogService auditLogService,
             PrintLayoutService printLayoutService,
+            OrderRooms orderRooms,
             Clock clock) {
+        this.orderRooms = orderRooms;
         this.clock = clock;
         this.printLayoutService = printLayoutService;
         this.shiftRepository = shiftRepository;
@@ -344,16 +350,23 @@ public class ShiftService {
         ShiftSummary summary = shiftMapper.toSummaryDto(shift, computeTotals(id));
         // Who opened/closed the drawer, same lookup as list() - a CASHIER can't call GET /users
         // to resolve the ids themselves.
-        userRepository.findById(shift.getOpenedByUserId()).map(UserEntity::getEmail).ifPresent(summary::setOpenedByEmail);
+        userRepository.findById(shift.getOpenedByUserId()).ifPresent(u -> {
+            summary.setOpenedByEmail(u.getEmail());
+            summary.setOpenedByName(UserNames.of(u));
+        });
         if (shift.getClosedByUserId() != null) {
-            userRepository.findById(shift.getClosedByUserId()).map(UserEntity::getEmail).ifPresent(summary::setClosedByEmail);
+            userRepository.findById(shift.getClosedByUserId()).ifPresent(u -> {
+                summary.setClosedByEmail(u.getEmail());
+                summary.setClosedByName(UserNames.of(u));
+            });
         }
         return summary;
     }
 
     /**
-     * The Z-report: one row per payment (in plain-language terms a manager can actually
+     * The Z-report: one row per POS payment (in plain-language terms a manager can actually
      * reconcile a cash drawer against - see {@link #describeOrder} / {@link #describeGuestRoom}),
+     * then one per folio payment taken in the shift (the totals count that money, so the file has to list it),
      * followed by a totals block ending in the number that closing a shift is actually for: how
      * far the physically recounted cash is from what the drawer should hold.
      */
@@ -378,29 +391,51 @@ public class ShiftService {
         Map<String, TableEntity> tablesById =
                 tableRepository.findAllById(tableIds).stream().collect(Collectors.toMap(TableEntity::getId, t -> t));
 
-        List<String> bookingIds = payments.stream().map(PaymentEntity::getBookingId).filter(Objects::nonNull).distinct().toList();
+        List<FolioPaymentEntity> folioPayments = folioPaymentRepository.findByShiftIdOrderByCreatedAtAsc(id);
+        List<String> bookingIds = Stream.concat(
+                        payments.stream().map(PaymentEntity::getBookingId), folioPayments.stream().map(FolioPaymentEntity::getBookingId))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
         Map<String, BookingEntity> bookingsById =
                 bookingRepository.findAllById(bookingIds).stream().collect(Collectors.toMap(BookingEntity::getId, b -> b));
-        List<String> roomIds = bookingsById.values().stream().map(BookingEntity::getRoomId).distinct().toList();
-        Map<String, String> roomNamesById =
-                roomRepository.findAllById(roomIds).stream().collect(Collectors.toMap(RoomEntity::getId, RoomEntity::getName));
 
-        List<String> userIds = payments.stream().map(PaymentEntity::getRecordedByUserId).distinct().toList();
-        Map<String, String> cashierEmailsById =
-                userRepository.findAllById(userIds).stream().collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
+        List<String> userIds = Stream.concat(
+                        payments.stream().map(PaymentEntity::getRecordedByUserId), folioPayments.stream().map(FolioPaymentEntity::getRecordedByUserId))
+                .distinct()
+                .toList();
+        Map<String, String> namesById = UserNames.byId(userRepository.findAllById(userIds));
 
         CsvBuilder csv = new CsvBuilder();
         csv.row("Time", "Method", "Amount", "Order", "Guest / Room", "Cashier", "Payment ID", "Order ID");
         for (PaymentEntity p : payments) {
             csv.row(
-                    TimestampFormat.readable(p.getCreatedAt()),
+                    TimestampFormat.readableWithOffset(p.getCreatedAt(), clock),
                     p.getMethod().getValue(),
                     PriceFormat.asDecimalString(p.getAmount()),
                     describeOrder(ordersById.get(p.getOrderId()), itemsByOrderId, menuItemNames, tablesById),
-                    describeGuestRoom(p.getBookingId(), bookingsById, roomNamesById),
-                    cashierEmailsById.getOrDefault(p.getRecordedByUserId(), p.getRecordedByUserId()),
+                    describeGuestRoom(p.getBookingId(), p.getCreatedAt(), bookingsById),
+                    namesById.getOrDefault(p.getRecordedByUserId(), p.getRecordedByUserId()),
                     p.getId(),
                     p.getOrderId());
+        }
+
+        if (!folioPayments.isEmpty()) {
+            csv.row();
+            csv.row("Folio payments at reception");
+            csv.row("Time", "Method", "Amount", "Kind", "Guest / Room", "Recorded by", "Reason", "Booking", "Folio payment ID");
+            for (FolioPaymentEntity p : folioPayments) {
+                csv.row(
+                        TimestampFormat.readableWithOffset(p.getCreatedAt(), clock),
+                        p.getMethod().getValue(),
+                        PriceFormat.asDecimalString(p.getAmount()),
+                        folioKindLabel(p.getKind()),
+                        describeGuestRoom(p.getBookingId(), p.getCreatedAt(), bookingsById),
+                        namesById.getOrDefault(p.getRecordedByUserId(), p.getRecordedByUserId()),
+                        p.getReason() != null ? p.getReason() : "",
+                        "#" + shortId(p.getBookingId()),
+                        p.getId());
+            }
         }
 
         appendSummary(csv, shift, PaymentAggregation.aggregate(payments), folioTotals(shift.getId()));
@@ -409,7 +444,7 @@ public class ShiftService {
                 AuditAction.SHIFT_EXPORTED,
                 AuditEntityType.SHIFT,
                 shift.getId(),
-                "Exported shift report (" + payments.size() + " payment(s))");
+                "Exported shift report (" + (payments.size() + folioPayments.size()) + " payment(s))");
 
         return csv.toString();
     }
@@ -480,10 +515,9 @@ public class ShiftService {
                 .distinct()
                 .toList();
         List<UserEntity> users = userRepository.findAllById(userIds);
-        Map<String, String> emailsById = users.stream().collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
-        // The name when the account has one, otherwise the email - the screen shows one label per person.
-        Map<String, String> namesById = users.stream().collect(Collectors.toMap(
-                UserEntity::getId, u -> u.getName() != null && !u.getName().isBlank() ? u.getName().trim() : u.getEmail()));
+        Map<String, String> emailsById = new java.util.HashMap<>();
+        users.forEach(u -> emailsById.put(u.getId(), u.getEmail()));
+        Map<String, String> namesById = UserNames.byId(users);
 
         return shifts.stream()
                 .map(shift -> {
@@ -572,18 +606,22 @@ public class ShiftService {
         return (id.length() > 8 ? id.substring(0, 8) : id).toUpperCase();
     }
 
-    /** "Jane Doe – Ocean View Suite" for a ROOM_CHARGE payment, "—" for everything else. */
-    private static String describeGuestRoom(
-            String bookingId, Map<String, BookingEntity> bookingsById, Map<String, String> roomNamesById) {
-        if (bookingId == null) {
-            return "—";
-        }
-        BookingEntity booking = bookingsById.get(bookingId);
+    private static String folioKindLabel(FolioPaymentKind kind) {
+        return switch (kind) {
+            case PAYMENT -> "Payment";
+            case REFUND -> "Refund";
+            case CANCELLATION -> "Cancellation";
+        };
+    }
+
+    /** "Jane Doe – 101 (Garden Villa)" for a payment on a booking, "—" for everything else. The room is the one the guest was in then. */
+    private String describeGuestRoom(String bookingId, LocalDateTime paidAtUtc, Map<String, BookingEntity> bookingsById) {
+        BookingEntity booking = bookingId == null ? null : bookingsById.get(bookingId);
         if (booking == null) {
             return "—";
         }
-        String room = roomNamesById.get(booking.getRoomId());
-        return room == null || room.isBlank() ? booking.getGuestName() : booking.getGuestName() + " – " + room;
+        String room = orderRooms.describeAt(booking, paidAtUtc);
+        return room.isBlank() ? booking.getGuestName() : booking.getGuestName() + " – " + room;
     }
 
     /**

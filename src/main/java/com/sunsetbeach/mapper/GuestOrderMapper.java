@@ -32,7 +32,9 @@ public class GuestOrderMapper {
         List<GuestOrderItem> guestItems = items.stream()
                 .map(item -> toGuestItem(item, menuItemsById))
                 .toList();
-        return new GuestOrderView(order.getId(), order.getStatus(), locationLabel, guestItems, PriceFormat.asDecimalString(order.getTotal()));
+        return new GuestOrderView(order.getId(), order.getStatus(), locationLabel, guestItems, PriceFormat.asDecimalString(order.getTotal()))
+                .number(order.getNumber())
+                .createdAt(TimestampFormat.toUtc(order.getCreatedAt()));
     }
 
     private static GuestOrderItem toGuestItem(OrderItemEntity item, Map<String, MenuItemEntity> menuItemsById) {

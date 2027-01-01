@@ -32,6 +32,10 @@ public class OrderItemEntity {
 
     private LocalDateTime sentAt;
 
+    /** Filled by the database (V187): what tells lines written in the same millisecond apart. Only read in {@code ORDER BY}. */
+    @Column(insertable = false, updatable = false)
+    private Long lineNo;
+
     public String getId() {
         return id;
     }

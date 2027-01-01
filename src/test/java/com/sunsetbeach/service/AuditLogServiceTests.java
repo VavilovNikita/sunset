@@ -52,6 +52,9 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private com.sunsetbeach.repository.UserRepository userRepository;
+
     private final List<String> createdIds = new java.util.ArrayList<>();
     private String actorEmail;
 
@@ -210,5 +213,31 @@ class AuditLogServiceTests extends AbstractIntegrationTest {
         AuditLogPage all = auditLogService.search(actorEmail, null, null, null, null, null, 0, 50, true);
         assertThat(all.getTotalCount()).isEqualTo(3);
         assertThat(all.getItems()).hasSize(3);
+    }
+
+    /** The screen names people, so a name typed into its filter finds them; the address recorded at the time still does too. */
+    @Test
+    void search_returnsTheAccountsName_andFindsByIt() {
+        String name = "Nok " + UUID.randomUUID();
+        com.sunsetbeach.entity.UserEntity user = new com.sunsetbeach.entity.UserEntity();
+        user.setEmail(actorEmail);
+        user.setName(name);
+        user.setPasswordHash("irrelevant-for-this-test");
+        user.setRole(Role.MANAGER);
+        String userId = userRepository.saveAndFlush(user).getId();
+        try {
+            authenticateAs(userId, actorEmail, Role.MANAGER);
+            String entityId = "booking-" + UUID.randomUUID();
+            recordAndTrack(AuditAction.BOOKING_CREATED, AuditEntityType.BOOKING, entityId, "Findable by name");
+
+            AuditLogPage byName = auditLogService.search(name.toUpperCase(java.util.Locale.ROOT), null, null, null, null, null, 0, 50, true);
+
+            assertThat(byName.getItems()).singleElement().satisfies(e -> {
+                assertThat(e.getActorName()).isEqualTo(name);
+                assertThat(e.getActorEmail()).isEqualTo(actorEmail);
+            });
+        } finally {
+            userRepository.deleteById(userId);
+        }
     }
 }

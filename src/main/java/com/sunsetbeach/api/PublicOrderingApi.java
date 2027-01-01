@@ -35,7 +35,7 @@ public interface PublicOrderingApi {
 
     /**
      * POST /public/orders/{id}/items : Add items to an order as a guest (public)
-     * Unauthenticated - gated entirely by &#x60;token&#x60;, same 404-for-everything contract as &#x60;GET /public/orders/{id}&#x60; (see &#x60;OrderService#requireGuestAccess&#x60;). Delegates straight into &#x60;OrderService#addItems&#x60; - the same merge-into-unsent-line and re-order-ticket-print behavior &#x60;POST /orders/{id}/items&#x60; gives staff, not a second implementation of it. Rate limited per &#x60;token&#x60; (&#x60;GuestOrderRateLimiter&#x60;, same shape as &#x60;BookingRateLimiter&#x60;) - this is the app&#39;s second unauthenticated write endpoint after &#x60;POST /bookings&#x60;, and one QR code being hammered shouldn&#39;t be able to flood the kitchen printer. 
+     * Unauthenticated - gated entirely by &#x60;token&#x60;, same 404-for-everything contract as &#x60;GET /public/orders/{id}&#x60; (see &#x60;OrderService#requireGuestAccess&#x60;). Goes through &#x60;OrderService#addItems&#x60; like &#x60;POST /orders/{id}/items&#x60;, with one difference: what the guest sends is printed in the kitchen/bar at once even while the order is still &#x60;OPEN&#x60; (the waiter has not pressed Send), as lines of their own marked &#x60;sentAt&#x60;. The waiter&#39;s unsent lines stay unsent and are not merged into, the order stays &#x60;OPEN&#x60;, and the waiter&#39;s Send later prints only what is still unsent. Rate limited per &#x60;token&#x60; (&#x60;GuestOrderRateLimiter&#x60;, same shape as &#x60;BookingRateLimiter&#x60;) - this is the app&#39;s second unauthenticated write endpoint after &#x60;POST /bookings&#x60;, and one QR code being hammered shouldn&#39;t be able to flood the kitchen printer. 
      *
      * @param id  (required)
      * @param token  (required)
@@ -62,7 +62,7 @@ public interface PublicOrderingApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"total\" : \"total\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
+                    String exampleString = "{ \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -110,7 +110,7 @@ public interface PublicOrderingApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"total\" : \"total\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
+                    String exampleString = "{ \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

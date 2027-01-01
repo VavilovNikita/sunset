@@ -812,6 +812,32 @@ paths:
                 error: Current password is incorrect
 
   /guest/orders:
+    get:
+      operationId: listGuestOrders
+      tags: [GuestOrder]
+      summary: List the guest's own room-service orders of the stay in progress
+      description: >
+        What the room-service page shows when the guest comes back to it: the orders this guest placed
+        themselves on their own booking(s) that are `CHECKED_IN` now, newest first, whatever their status
+        (a closed one is listed so the guest doesn't think it was lost and order again). Orders rung up by
+        staff on the same booking (a spa bill, a takeaway) are not in it. Empty when the guest is not in the house.
+      security:
+        - guestBearerAuth: []
+      responses:
+        "200":
+          description: The guest's room-service orders, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GuestOrderView"
+        "401":
+          description: Missing/invalid/expired guest token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
     post:
       operationId: submitGuestOrder
       tags: [GuestOrder]
@@ -4405,6 +4431,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenManagerPlus"
+        "409":
+          description: Another item of this category already has this name (letter case and spacing ignored).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: '"Pad Thai" is already in Mains.'
 
   /menu/{id}:
     parameters:
@@ -4471,6 +4505,14 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Menu item not found
+        "409":
+          description: Another item of this category already has this name (letter case and spacing ignored). Asked only when the name or the category changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: '"Pad Thai" is already in Mains.'
     delete:
       operationId: deleteMenuItem
       tags: [Menu]
@@ -4685,6 +4727,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenManagerPlus"
+        "409":
+          description: Another table of this zone already has this label (letter case and spacing ignored).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: There is already a table T5 in this zone.
 
   /tables/positions:
     patch:
@@ -4774,7 +4824,9 @@ paths:
               example:
                 error: Table not found
         "409":
-          description: The table has an open order or booked treatments that the change would hide.
+          description: >
+            The table has an open order or booked treatments that the change would hide, or the new label is already
+            taken in the zone (asked only when the label or the zone changes).
           content:
             application/json:
               schema:
@@ -5870,6 +5922,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: '`onlyIfTableFree` was sent and the table already has an open order.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: "Table 4 already has order #30 (Anna). Nothing was added."
 
   /orders/{id}:
     parameters:
@@ -5967,8 +6027,9 @@ paths:
 
 
         **Merging**: an input line is merged into an existing line (quantity added, no new row)
-        when both `menuItemId` and the (trimmed, blank-as-null) `note` match an existing line
-        that has `OrderItem.sentAt: null` - i.e. a line still waiting to be dispatched. A line
+        when `menuItemId`, the (trimmed, blank-as-null) `note` and the price match an existing line
+        that has `OrderItem.sentAt: null` - i.e. a line still waiting to be dispatched. An item whose
+        menu price changed since the line was added starts a line of its own at the new price. A line
         that already has `sentAt` set is never merged into, even on an exact match: the kitchen
         already has a physical ticket for that quantity, and silently bumping it on-screen would
         leave the two out of sync with no way to tell. The new input becomes its own (unsent)
@@ -6535,14 +6596,20 @@ paths:
         payment dump: identifiers that only make sense to a database (order/booking/cashier
         UUIDs) are replaced with what a manager actually needs to read - the order's
         table/zone and item composition (or a short fallback if there's no table), the guest
-        name and room for ROOM_CHARGE payments, and the cashier's email. The underlying
+        name and room for ROOM_CHARGE payments, and the cashier's name. The underlying
         `Payment.id`/`Order.id` are kept as the last two columns for support/audit lookups,
-        not as the first thing a human sees. Timestamps are seconds-precision (`yyyy-MM-dd
-        HH:mm:ss "UTC"`), not the millisecond ISO instant used elsewhere in the API.
+        not as the first thing a human sees. Times are the hotel's, with the offset
+        (`yyyy-MM-dd HH:mm:ss +07:00`), as in `GET /bookings/export`.
 
 
         The file opens with a UTF-8 BOM and a `sep=,` directive line - see `GET
         /bookings/export`'s description for why.
+
+
+        When money was taken against a booking's folio during the shift, a second table follows after a blank
+        line: one row per folio payment (a cancellation and a refund are rows of their own with a negative
+        amount), with the guest, the room, the booking and the reason. Its sums are the "Folio payments at
+        reception" lines of the totals.
 
 
         After the payment rows, a blank line separates a totals block (label, value per row):
@@ -6566,7 +6633,11 @@ paths:
                 type: string
                 example: |
                   Time,Method,Amount,Order,Guest / Room,Cashier,Payment ID,Order ID
-                  2026-08-08 20:26:40 UTC,ROOM_CHARGE,1080.00,Bar – Bar Seat 3: 2× Mojito; 1× Caesar salad,Jane Doe – Ocean View Suite,cashier@sunsetbeach.example,aa89f455-...,5de7944d-...
+                  2026-08-09 03:26:40 +07:00,ROOM_CHARGE,1080.00,Bar – Bar Seat 3: 2× Mojito; 1× Caesar salad,Jane Doe – 301 (Ocean View Suite),Cara Cashier,aa89f455-...,5de7944d-...
+
+                  Folio payments at reception,
+                  Time,Method,Amount,Kind,Guest / Room,Recorded by,Reason,Booking,Folio payment ID
+                  2026-08-09 04:10:02 +07:00,CASH,500.00,Payment,Jane Doe – 301 (Ocean View Suite),Cara Cashier,,#C65B5E8D,0b1c...
 
                   Summary,
                   Cash,3200.00
@@ -8130,7 +8201,7 @@ paths:
           schema:
             type: string
           description: >
-            Case-insensitive substring match against the actor's email as it was recorded at the
+            Case-insensitive substring match against the account's current name, or against the actor's email as it was recorded at the
             time of the action (not a live lookup against the current `User` table - see
             `AuditLogEntry.actorEmail`). Filtering by email rather than user id avoids forcing a
             MANAGER caller through the ADMIN-only `GET /users` just to find an id to filter by.
@@ -9590,9 +9661,12 @@ paths:
       summary: Add items to an order as a guest (public)
       description: >
         Unauthenticated - gated entirely by `token`, same 404-for-everything contract as
-        `GET /public/orders/{id}` (see `OrderService#requireGuestAccess`). Delegates straight
-        into `OrderService#addItems` - the same merge-into-unsent-line and re-order-ticket-print
-        behavior `POST /orders/{id}/items` gives staff, not a second implementation of it. Rate
+        `GET /public/orders/{id}` (see `OrderService#requireGuestAccess`). Goes through
+        `OrderService#addItems` like `POST /orders/{id}/items`, with one difference: what the guest
+        sends is printed in the kitchen/bar at once even while the order is still `OPEN` (the waiter
+        has not pressed Send), as lines of their own marked `sentAt`. The waiter's unsent lines stay
+        unsent and are not merged into, the order stays `OPEN`, and the waiter's Send later prints
+        only what is still unsent. Rate
         limited per `token` (`GuestOrderRateLimiter`, same shape as `BookingRateLimiter`) - this
         is the app's second unauthenticated write endpoint after `POST /bookings`, and one QR
         code being hammered shouldn't be able to flood the kitchen printer.
@@ -14731,6 +14805,10 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: >
+            The printer's address on the hotel network: a private IPv4 address, or a name that resolves to one. This
+            server's own address, a link-local one and anything public are a 400 on `host`, asked when the host changes;
+            the same check runs before every connection.
         port:
           type: integer
           minimum: 1
@@ -19461,6 +19539,7 @@ components:
           type: number
           minimum: 0
           exclusiveMinimum: true
+          description: At most 99999999.99 (400 on `price`), two decimals.
         isAvailable:
           type: boolean
           default: true
@@ -19688,6 +19767,9 @@ components:
           description: "`null` for a room-service order opened by a guest, not a staff member - see this schema's own description."
         openedByEmail:
           type: string
+        openedByName:
+          type: string
+          description: The opener's name (their email when the account has no name) - what screens show.
         total:
           type: string
           description: Decimal(10,2) rendered as a string, e.g. `"1250.00"`.
@@ -19771,6 +19853,9 @@ components:
         voidedByEmail:
           type: string
           description: Same denormalization as `Order.openedByEmail`; falls back to the raw id for a deleted user.
+        voidedByName:
+          type: string
+          description: Who voided it by name (their email when the account has no name) - what screens show.
         voidedAt:
           type: string
           format: date-time
@@ -19833,6 +19918,13 @@ components:
             restaurant, bar or other non-spa table (`tableId` set) must come with at least one item
             here - an empty one only holds the table busy - and is a 400 otherwise. A spa-zone table
             is exempt, for the same create-first reason as the spa door.
+        onlyIfTableFree:
+          type: boolean
+          default: false
+          description: >
+            `true` refuses the order with 409 when `tableId` already has an `OPEN`/`SENT` order, so the screen can ask
+            "open it, or start a separate bill?" - two waiters who opened the same free table used to get two orders
+            without a word. Omitted or `false` opens the order whatever is on the table (a separate bill is legitimate).
         spaAppointmentId:
           type: string
           nullable: true
@@ -20043,6 +20135,20 @@ components:
         total:
           type: string
           description: Decimal(10,2) rendered as a string, e.g. `"1250.00"` — same server-computed total as `Order.total`.
+        number:
+          type: integer
+          format: int64
+          description: The order number printed on every ticket and receipt (`Order.number`).
+        createdAt:
+          type: string
+          format: date-time
+          description: When the order was opened.
+        staffNotice:
+          type: string
+          description: >
+            Only on the answer to a request that had to print: a sentence for the guest when a station has no
+            active printer, so nobody was told about the order by the system (the staff's `Order.printWarning`,
+            in the guest's words). Absent otherwise.
 
     Payment:
       type: object
@@ -20207,6 +20313,12 @@ components:
         closedByEmail:
           type: string
           description: Who closed the shift; absent while it is still open.
+        openedByName:
+          type: string
+          description: The opener's name (their email when the account has no name) - what screens show.
+        closedByName:
+          type: string
+          description: The closer's name (their email when the account has no name). Absent while the shift is open.
 
     ShiftListItem:
       type: object
@@ -20761,6 +20873,11 @@ components:
             still say who did it. For a system-initiated action (see `actorUserId`), this is the
             fixed literal `"system@sunsetbeach.internal"`, not a real address (for the SiteMinder
             import, `"siteminder@sunsetbeach.internal"`).
+        actorName:
+          type: string
+          description: >
+            The acting account's name as it is now, for the screen to show instead of an address. Absent for a
+            system or import entry and for an account without a name - `actorEmail` says who it was then.
         actorRole:
           allOf:
             - $ref: "#/components/schemas/Role"
@@ -22080,6 +22197,9 @@ components:
           type: integer
         updatedByEmail:
           type: string
+        updatedByName:
+          type: string
+          description: Who set it by name (their email when the account has no name) - what screens show.
         updatedAt:
           type: string
           format: date-time

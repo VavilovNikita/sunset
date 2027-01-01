@@ -248,6 +248,18 @@ private, so do not forward a controller's port to the internet.
 
 Migrations V146 (table) and V147 (audit values) only add things; rolling back to the previous build is safe.
 
+## Receipt and kitchen printers
+
+Nothing to set. A printer's address has to be on a private network (10/8, 172.16/12, 192.168/16; a name that resolves to
+such an address is fine) and not this server's own; it is checked when the address is changed and before every job. A
+saved printer that fails the check keeps its row, and its jobs stay in Print queue with the reason. Before updating, look
+once at the saved addresses (`SELECT name, host FROM "Printer"`): one with a public address would stop printing.
+
+`PRINTING_ALLOW_LOCAL_ADDRESSES=true` lets 127.0.0.1 and this machine's own addresses through. It is for a local stand
+with a fake printer; never set it on the production server.
+
+V187 numbers order lines (additive); rolling back to the previous build is safe.
+
 ## Staff notifications (Telegram)
 
 Late / absence / terminal / room-block messages to staff, over a Telegram bot. The server **polls** Telegram

@@ -25,6 +25,11 @@ public class GuestOrderController implements GuestOrderApi {
     }
 
     @Override
+    public ResponseEntity<List<GuestOrderView>> listGuestOrders() {
+        return ResponseEntity.ok(roomServiceOrderingService.listForCurrentStay(CurrentGuest.email()));
+    }
+
+    @Override
     public ResponseEntity<GuestOrderView> submitGuestOrder(GuestOrderSubmitInput guestOrderSubmitInput, String idempotencyKey) {
         rateLimiter.checkAllowedAndRecord(CurrentGuest.id());
         GuestOrderView view = roomServiceOrderingService.submit(

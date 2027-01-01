@@ -127,7 +127,7 @@ public final class PrintRenderer {
         d.orderHead(c.head());
         d.divider();
         for (Row item : c.items()) {
-            d.twoColumn(item.label(), item.amount(), style.itemSize(), false);
+            d.item(item.label(), item.amount(), style.itemSize());
         }
         d.divider();
         d.twoColumn("TOTAL", c.total(), style.totalSize(), style.totalBold());
@@ -203,6 +203,7 @@ public final class PrintRenderer {
     // ---- shared layout ---------------------------------------------------------------------
 
     private static final class Doc {
+        private static final String ITEM_INDENT = "   ";
         private final Style style;
         private final int columns;
         private final boolean fontB;
@@ -261,6 +262,24 @@ public final class PrintRenderer {
         /** Label left, value right, label cut to fit - the same rule as {@link EscPosBuilder#twoColumn}. */
         void twoColumn(String left, String right, int size, boolean bold) {
             lines.add(new Line(PrintRenderer.twoColumn(left, right, columns / size), false, bold, size, fontB));
+        }
+
+        /**
+         * A dish and its price. A name too long for the line wraps instead of being cut, and always keeps a space before
+         * the amount: "Grilled salmon with lemon bu1,250.00" read as one word. Short names print as they always did.
+         */
+        void item(String label, String amount, int size) {
+            int width = columns / size;
+            if (label.length() + 1 + amount.length() <= width) {
+                twoColumn(label, amount, size, false);
+                return;
+            }
+            int nameWidth = width - amount.length() - 1 - ITEM_INDENT.length();
+            List<String> parts = wrap(label, Math.max(1, nameWidth));
+            twoColumn(parts.get(0), amount, size, false);
+            for (String part : parts.subList(1, parts.size())) {
+                plain(ITEM_INDENT + part, size);
+            }
         }
 
         void footer() {
