@@ -171,14 +171,14 @@ class ReportInHouseAndManagerTests extends AbstractIntegrationTest {
      *   <li>C: house use, expected, unassigned, 11-10 -> 11-13, ฿1500 (฿500 tonight), walk-in, 2 adults. Arrival.
      *   <li>D: cancelled on N (updatedAt 05:00Z). Not occupied, not an arrival.
      *   <li>D2: cancelled at 18:00Z = 01:00 Bangkok on N+1. Not a cancellation for N.
-     *   <li>E: no-show marked on N, 11-10 -> 11-12, ฿2000 (฿1000 tonight). Still occupies the room. Arrival.
+     *   <li>E: no-show marked on N, 11-10 -> 11-12, ฿2000 (฿1000 tonight). Nobody came: no room night, no revenue. Arrival.
      *   <li>F: checked out, departs N.
      *   <li>G: arrives N+1, 11-11 -> 11-13.
      * </ul>
-     * Occupied 4 (A, B, C, E), comp 1, house use 1, without both 2; revenue ฿2500, ADR ฿625.
+     * Occupied 3 (A, B, C), comp 1, house use 1, without both 1; revenue ฿1500, ADR ฿500.
      * In house A + B: 2 rooms, 3 adults, 1 child, 4 guests, 2.00 per room, in-house revenue ฿1000
      * -> ฿250 per guest, length of stay (4 + 1) / 2 = 2.50, 1 comp guest. Revenue per in-house
-     * guest ฿2500 / 4 = ฿625. Tomorrow: G arrives, B departs, occupied A, C, E, G = 4.
+     * guest ฿1500 / 4 = ฿375. Tomorrow: G arrives, B departs, occupied A, C, G = 3.
      */
     @Test
     void manager_matchesHandComputedFigures() {
@@ -215,15 +215,15 @@ class ReportInHouseAndManagerTests extends AbstractIntegrationTest {
         assertThat(today.getRooms().getTotalRooms()).isEqualTo(totalRooms);
         assertThat(today.getRooms().getOutOfOrder()).isEqualTo(1);
         assertThat(today.getRooms().getAvailableForSale()).isEqualTo(available);
-        assertThat(today.getRooms().getOccupied()).isEqualTo(4);
+        assertThat(today.getRooms().getOccupied()).isEqualTo(3);
         assertThat(today.getRooms().getOccupied())
                 .isEqualTo(reportService.occupancy("2033-11-10", "2033-11-10").getTotal().getRoomNightsSold());
         assertThat(today.getRooms().getComplimentary()).isEqualTo(1);
         assertThat(today.getRooms().getHouseUse()).isEqualTo(1);
-        assertThat(today.getRooms().getOccupiedExcludingCompAndHouseUse()).isEqualTo(2);
-        assertThat(today.getRooms().getOccupancyPercent().get()).isEqualTo(ratio(400, available));
-        assertThat(today.getRooms().getAverageRatePerOccupiedRoom().get()).isEqualTo("625.00");
-        assertThat(today.getRooms().getAverageRevenuePerAvailableRoom().get()).isEqualTo(ratio(2500, available));
+        assertThat(today.getRooms().getOccupiedExcludingCompAndHouseUse()).isEqualTo(1);
+        assertThat(today.getRooms().getOccupancyPercent().get()).isEqualTo(ratio(300, available));
+        assertThat(today.getRooms().getAverageRatePerOccupiedRoom().get()).isEqualTo("500.00");
+        assertThat(today.getRooms().getAverageRevenuePerAvailableRoom().get()).isEqualTo(ratio(1500, available));
 
         InHouseReport inHouse = reportService.inHouse("2033-11-10");
         assertThat(today.getGuests().getAdultsInHouse()).isEqualTo(3).isEqualTo(inHouse.getTotal().getAdults());
@@ -241,15 +241,15 @@ class ReportInHouseAndManagerTests extends AbstractIntegrationTest {
         assertThat(today.getAccounts().getNoShows()).isEqualTo(1);
         assertThat(today.getAccounts().getWalkInRooms()).isEqualTo(1);
 
-        assertThat(today.getRevenue().getRoomRevenue()).isEqualTo("2500.00");
-        assertThat(today.getRevenue().getAverageRevenuePerInHouseGuest().get()).isEqualTo("625.00");
+        assertThat(today.getRevenue().getRoomRevenue()).isEqualTo("1500.00");
+        assertThat(today.getRevenue().getAverageRevenuePerInHouseGuest().get()).isEqualTo("375.00");
 
         assertThat(today.getTomorrow().getDate()).isEqualTo("2033-11-11");
         assertThat(today.getTomorrow().getArrivals()).isEqualTo(1);
         assertThat(today.getTomorrow().getDepartures()).isEqualTo(1);
-        assertThat(today.getTomorrow().getOccupied()).isEqualTo(4);
+        assertThat(today.getTomorrow().getOccupied()).isEqualTo(3);
         assertThat(today.getTomorrow().getAvailableForSale()).isEqualTo(available); // R3's first block runs through the 11th
-        assertThat(today.getTomorrow().getOccupancyPercent().get()).isEqualTo(ratio(400, available));
+        assertThat(today.getTomorrow().getOccupancyPercent().get()).isEqualTo(ratio(300, available));
 
         ManagerReportDay lastYear = report.getLastYear();
         assertThat(lastYear.getRooms().getOccupied()).isEqualTo(1);

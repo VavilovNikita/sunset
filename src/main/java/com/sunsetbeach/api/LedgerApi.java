@@ -146,7 +146,7 @@ public interface LedgerApi {
      * @param from First entry date, inclusive (Asia/Bangkok). (required)
      * @param to Last entry date, inclusive (Asia/Bangkok). (required)
      * @return The entries, with their lines. (status code 200)
-     *         or &#x60;from&#x60;/&#x60;to&#x60; missing, not a valid date, or &#x60;from&#x60; after &#x60;to&#x60;. (status code 400)
+     *         or &#x60;from&#x60;/&#x60;to&#x60; missing, not a valid date, &#x60;from&#x60; after &#x60;to&#x60;, or more than 366 days. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      */

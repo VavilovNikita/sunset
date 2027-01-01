@@ -145,8 +145,7 @@ public class ReportService {
     // --- GET /reports/occupancy ---------------------------------------------------------------
 
     /**
-     * Segments, not bookings, and only {@code CANCELLED} excluded - the same population
-     * {@link AvailabilityService}/{@link BookingCalendarService} treat as occupying a room type.
+     * Segments, not bookings: {@link #segmentsInRange}, the population every room report shares.
      * Grouped by {@code roomId}, never {@code roomUnitId}: an unassigned segment still occupies
      * one unit of its type.
      */
@@ -204,6 +203,10 @@ public class ReportService {
      * non-{@code CANCELLED} booking, clipped to the range's nights, its {@code totalPrice}
      * prorated to them unrounded. One definition, so the reports always agree for the same range.
      *
+     * <p>Left out: a booking nobody came for ({@link BookingFolioCalculator#nobodyCame} - marked no-show, or its dates are
+     * over and the guest never checked in). Nobody slept there and the room is not owed, so it is neither a sold night nor
+     * revenue. Availability still holds those nights until the booking is cancelled or shortened - a different question.
+     *
      * <p>Plus every {@link OverstayRule} overstay's nights in the range, as a slice of the last
      * segment's room. A guest still checked in past {@code checkOut} is physically in that room,
      * so it is occupied and they are in the house. Nothing was agreed for those nights, so each
@@ -218,8 +221,10 @@ public class ReportService {
     List<SegmentInRange> segmentsInRange(ReportDateRange range) {
         LocalDate rangeEnd = range.to().plusDays(1); // exclusive, like a checkOut
         List<SegmentInRange> slices = new ArrayList<>();
-        for (BookingSegmentEntity segment : segmentRepository.findByBooking_StatusNotAndCheckInLessThanAndCheckOutGreaterThan(
-                BookingStatus.CANCELLED, rangeEnd, range.from())) {
+        LocalDate today = LocalDate.now(clock);
+        for (Object[] found : segmentRepository.findOverlappingWithBooking(BookingStatus.CANCELLED, rangeEnd, range.from())) {
+            BookingSegmentEntity segment = (BookingSegmentEntity) found[0];
+            if (BookingFolioCalculator.nobodyCame((BookingEntity) found[1], today)) continue;
             long segmentNights = ChronoUnit.DAYS.between(segment.getCheckIn(), segment.getCheckOut());
             LocalDate clippedStart = ReportFormatting.max(segment.getCheckIn(), range.from());
             LocalDate clippedEnd = ReportFormatting.min(segment.getCheckOut(), rangeEnd);
@@ -269,7 +274,8 @@ public class ReportService {
             for (String id : leftIds) {
                 BookingEntity booking = bookings.get(id);
                 BookingSegmentEntity last = lastSegments.get(id);
-                if (booking == null || last == null || booking.getStatus() == BookingStatus.CANCELLED) continue;
+                if (booking == null || last == null || booking.getStatus() == BookingStatus.CANCELLED
+                        || BookingFolioCalculator.nobodyCame(booking, today)) continue;
                 List<OverstayChargeEntity> charged = chargesByBooking.get(id);
                 BigDecimal revenue = charged.stream().map(OverstayChargeEntity::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
                 Map<LocalDate, BigDecimal> nightPrices = new java.util.TreeMap<>();
@@ -704,7 +710,7 @@ public class ReportService {
      */
     @Transactional(readOnly = true)
     public ForecastReport forecast(String from, String to) {
-        ReportDateRange range = ReportDateRange.parse(from, to).requireAtMostAYear();
+        ReportDateRange range = ReportDateRange.parse(from, to);
         Map<String, String> roomOfUnit = activeUnitsByRoom();
         Map<String, Long> unitsByRoom = roomOfUnit.values().stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
         Map<String, String> roomNames = roomRepository.findAll().stream().collect(Collectors.toMap(RoomEntity::getId, RoomEntity::getName));
@@ -728,9 +734,16 @@ public class ReportService {
                 roomOfArrivalNight.put(slice.segment().getBookingId(), slice.segment().getRoomId());
             }
         }
-        // An arrival's own first night is always one of tonight's slices (checkOut > checkIn), so
-        // falling back to the booking's roomId - its last segment's room - is only a safety net.
-        for (BookingEntity arrival : bookingRepository.findByStatusNotAndCheckInIs(BookingStatus.CANCELLED, date)) {
+        // An arrival's own first night is one of tonight's slices, unless nobody came (no slice, but still a booked arrival):
+        // then its first segment says the room type. The booking's own roomId is its last segment's.
+        List<BookingEntity> arrivals = bookingRepository.findByStatusNotAndCheckInIs(BookingStatus.CANCELLED, date);
+        List<String> withoutSlice = arrivals.stream().map(BookingEntity::getId).filter(id -> !roomOfArrivalNight.containsKey(id)).toList();
+        if (!withoutSlice.isEmpty()) {
+            segmentRepository.findByBookingIdIn(withoutSlice).stream()
+                    .filter(segment -> segment.getCheckIn().equals(date))
+                    .forEach(segment -> roomOfArrivalNight.put(segment.getBookingId(), segment.getRoomId()));
+        }
+        for (BookingEntity arrival : arrivals) {
             byRoom.computeIfAbsent(roomOfArrivalNight.getOrDefault(arrival.getId(), arrival.getRoomId()), k -> new ForecastTally()).arrivals++;
         }
         for (BookingEntity departure : bookingRepository.findByStatusNotAndCheckOut(BookingStatus.CANCELLED, date)) {

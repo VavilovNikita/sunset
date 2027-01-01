@@ -6580,8 +6580,9 @@ paths:
 
         **Room money is in the totals only when it was taken at the desk.** A room paid through the
         folio (`POST /bookings/{id}/folio-payments` takes the room as well as POS charges) is a
-        `FolioPayment` like any other. A booking marked `PAID` by hand - an OTA prepayment, a bank
-        transfer - has no date, method or amount of its own and is in no total. The workbook
+        `FolioPayment` like any other (an OTA prepayment or a bank transfer is one with method
+        `OTHER`). Only an older booking marked `PAID` by hand, before a payment had to be recorded with
+        it, has no date, method or amount of its own and is in no total. The workbook
         therefore totals exactly two channels, and says so on its Summary sheet:
 
         - **POS payments received**: `Payment` rows with method `CASH`, `CARD` or `OTHER`.
@@ -6597,16 +6598,20 @@ paths:
 
         Four sheets. "Summary": one row per day in the range (days with nothing collected
         included, as zeros), then a totals row, then notes explaining the above. "POS payments":
-        every `Payment` in the range, `ROOM_CHARGE` included and marked as not counted, with its
-        order, table and the booking it was charged to. "Room charge settlements": every
-        `FolioPayment` in the range, with its booking and the booking's `guestName` (the name
-        stored on the booking, not a live guest-card lookup). "Paid bookings (info)":
-        bookings whose status is `PAID` now and whose check-out falls in the range, with
-        `totalPrice`. That sheet is for reference only. It is what the booking says today, not a
-        record of when or how it was paid, and none of it is added to any total.
+        every `Payment` in the range, `ROOM_CHARGE` included and marked as not counted, with the
+        order's receipt number ("#1234"), its table and, for an order charged to a room, the guest
+        and the room they were in that day (otherwise the guest name typed on the order, if any).
+        "Room charge settlements": every `FolioPayment` in the range, with the booking's number as the
+        guest sees it ("#" and the last 8 characters of its id), its `guestName` (the name
+        stored on the booking, not a live guest-card lookup) and the room. "Paid bookings (info)":
+        bookings whose status is `PAID` now and whose check-out falls in the range, with their rooms
+        and `totalPrice`. That sheet is for reference only and none of it is added to any total: the
+        money for those rooms is on "Room charge settlements", on the day it was taken. No row shows an
+        internal id.
 
 
-        Amounts are numeric cells with two decimals, so they can be summed in Excel.
+        Amounts are numeric cells with two decimals, so they can be summed in Excel, and dates are
+        real Excel dates, so they can be filtered by month.
       parameters:
         - name: from
           in: query
@@ -6658,14 +6663,21 @@ paths:
 
 
         **Room-nights sold** counts every night of every `BookingSegment` whose booking is not
-        `CANCELLED` (any other status counts, `NEW` included, same as availability) that falls
+        `CANCELLED` (any other status counts, `NEW` included) that falls
         inside the range. A segment that starts before `from` or ends after `to` counts only the
         nights inside it. A segment with no physical room assigned yet still counts for its room
         type. A guest still `CHECKED_IN` after `checkOut` (`OverstayRule`) also counts, for every
-        night from `checkOut` through tonight, in their last segment's room type and at zero
-        revenue - they are physically in the room, but nothing was agreed or priced for those
-        nights. This is the one population every room report reads (top production, market
-        segment, the manager report, the forecast and the in-house list), so they agree.
+        night from `checkOut` through tonight, in their last segment's room type, at the price
+        charged for that night (`OverstayCharge`). This is the one population every room report
+        reads (top production, market segment, the revenue statistic, the manager report, the
+        forecast and the in-house list), so they agree.
+
+
+        **A booking nobody came for is not counted**, neither its nights nor its price: one marked
+        `NO_SHOW`, and one whose `checkOut` has passed with the guest never checked in (still
+        `EXPECTED`). The room is not owed for either (see `BookingFolio.roomCharged`). Availability
+        still holds a no-show's remaining nights until the booking is cancelled or shortened, so for
+        tonight and later a room can be unsold here and not yet free to sell.
 
 
         **Room revenue** is each such segment's `totalPrice`, prorated to the nights inside the
@@ -6712,7 +6724,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OccupancyReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -6775,7 +6787,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PosSalesMixReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -6854,7 +6866,7 @@ paths:
 
         **What counts** is exactly what `GET /reports/occupancy` counts: every night of every
         `BookingSegment` whose booking is not `CANCELLED` (any other status counts, `NEW`
-        included) that falls inside the range, with `from`/`to` as inclusive nights. `revenue` is
+        included), not a no-show and not a past stay nobody arrived for, that falls inside the range, with `from`/`to` as inclusive nights. `revenue` is
         each such segment's `totalPrice` prorated to the nights inside the range, summed unrounded
         and rounded to two decimals once. The rows' `roomNights`/`revenue` therefore sum to
         `GET /reports/occupancy`'s `total.roomNightsSold`/`total.roomRevenue` for the same range.
@@ -6886,7 +6898,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TopProductionReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -6921,7 +6933,8 @@ paths:
 
 
         **What counts** is the same population as `GET /reports/top-production` and
-        `GET /reports/occupancy`: nights of non-`CANCELLED` bookings' segments inside the range,
+        `GET /reports/occupancy`: nights of non-`CANCELLED` bookings' segments inside the range (no
+        no-show, no past stay nobody arrived for),
         revenue prorated to those nights and rounded once. `guests` is `adults + children` summed
         over the distinct bookings with at least one night in the range - a booking counts once
         however many of its nights (or segments, after a relocation) fall inside it. It is a head
@@ -6955,7 +6968,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MarketSegmentReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -7053,10 +7066,10 @@ paths:
 
 
         **A counted booking** is `CONFIRMED` or `PAID` (the workbook's "Confirmed"). `NEW` (the
-        workbook's "Enquiry"), `CANCELLED` and a no-show are not counted. This is narrower than
-        `GET /reports/occupancy`, which counts every non-cancelled booking: for the same nights the
-        tracker's `bookedRoomNights` equals occupancy's `roomNightsSold` minus the nights of `NEW`
-        and no-show bookings. The nights themselves are the same population as every other room
+        workbook's "Enquiry"), `CANCELLED`, a no-show and a past stay nobody arrived for are not
+        counted. The last two are left out of `GET /reports/occupancy` too, which does count `NEW`: for
+        the same nights the tracker's `bookedRoomNights` equals occupancy's `roomNightsSold` minus the
+        nights of `NEW` bookings. The nights themselves are the same population as every other room
         report (`ReportService`): segment nights, plus the nights of a guest staying past
         `checkOut` (`OverstayCharge`). Complimentary and house-use stays are counted by their
         channel like any other booking - the workbook has no such split.
@@ -7305,7 +7318,8 @@ paths:
         `occupied` - room-nights sold for this one night, exactly
         `GET /reports/occupancy?from=date&to=date`'s `total.roomNightsSold` (every non-`CANCELLED`
         booking's segment covering the night, checked in or not, plus an overdue guest still checked
-        in past `checkOut` - see `GET /reports/occupancy`). `complimentary` / `houseUse` -
+        in past `checkOut`, without no-shows and past stays nobody arrived for - see
+        `GET /reports/occupancy`). `complimentary` / `houseUse` -
         the occupied rooms whose booking `purpose` is `COMPLIMENTARY` / `HOUSE_USE`;
         `occupiedExcludingCompAndHouseUse` = `occupied - complimentary - houseUse`.
         `occupancyPercent` = `occupied / availableForSale × 100` - out-of-order rooms are taken
@@ -7325,7 +7339,8 @@ paths:
 
 
         **Account count.** `arrivals` / `departures` - non-`CANCELLED` bookings whose `checkIn` /
-        `checkOut` is `date`, whatever their `occupancyStatus`. `walkInRooms` - those arrivals
+        `checkOut` is `date`, whatever their `occupancyStatus` (a no-show is still a booked arrival
+        here, and is counted in `noShows`; it is not in `occupied`). `walkInRooms` - those arrivals
         with `channel` `WALK_IN`. `cancellations` / `noShows` are approximations: no booking
         records *when* it was cancelled or marked no-show, so they count bookings that are `CANCELLED`
         / `NO_SHOW` *now* and whose `updatedAt` falls on `date` (hotel-local). Any later edit to
@@ -7404,7 +7419,8 @@ paths:
         **Occupied** - room-nights sold for that one night, exactly
         `GET /reports/occupancy?from=date&to=date`'s `roomNightsSold` (per room type, and `total`
         for the property): every non-`CANCELLED` booking's segment covering the night, checked in
-        or not, a segment with no physical room assigned yet included.
+        or not, a segment with no physical room assigned yet included; a no-show and a past stay
+        nobody arrived for are not (they stay in arrivals and departures, like in the manager report).
 
 
         **Total rooms** / **out of order** - the manager report's room statistic, per room type:
@@ -7600,7 +7616,8 @@ paths:
         code stored on any transaction. These three are every revenue source this system records:
 
         - `ROOM` - exactly `GET /reports/occupancy`'s `total.roomRevenue` for the same range: every
-          night inside the range of every non-`CANCELLED` booking's segments (`NEW` included), each
+          night inside the range of every non-`CANCELLED` booking's segments (`NEW` included, no-shows
+          and past stays nobody arrived for not), each
           segment's `totalPrice` prorated to those nights. The agreed room price, not money
           collected.
 
@@ -7669,7 +7686,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/RevenueStatisticReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -7853,7 +7870,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/JournalEntry"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -20067,10 +20084,14 @@ components:
     BookingPosOrder:
       type: object
       description: One `Order` that was closed with `method=ROOM_CHARGE` against this booking.
-      required: [orderId, amount, paidAt, items]
+      required: [orderId, orderNumber, amount, paidAt, items]
       properties:
         orderId:
           type: string
+        orderNumber:
+          type: integer
+          format: int64
+          description: '`Order.number` - the number printed on the receipt ("#1234").'
         amount:
           type: string
           description: The `Payment.amount` recorded when this order was closed - decimal(10,2) rendered as a string.
@@ -20106,7 +20127,7 @@ components:
         paid, the deposit of a cancelled booking): what `POST .../folio-refunds` can give back. A `CANCELLED` booking owes nothing
         for the room - `roomTotal` and `earlyDepartureFee` still show what it was priced at, but
         neither counts in `folioTotal`.
-      required: [roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, creditBalance, roomChargeCount, overstayNights, overstayTotal, overstayIncludesTonight]
+      required: [roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, creditBalance, roomChargeCount, overstayNights, overstayTotal, overstayIncludesTonight, roomCharged, vatRate, vatIncluded]
       properties:
         roomTotal:
           type: string
@@ -20169,6 +20190,21 @@ components:
             Number of ROOM_CHARGE payments this stay has ever generated (a raw historical count,
             not "how many are still unsettled") - same count as `GET /bookings/{id}/pos-orders`
             would return entries.
+        roomCharged:
+          type: string
+          description: >
+            The room as it counts in `folioTotal`: `roomTotal` + `earlyDepartureFee`, or `0.00` when the
+            room is not owed (a cancelled booking, a no-show, a past stay nobody arrived for) -
+            decimal(10,2) rendered as a string. What the printed bill reads to say "not charged".
+        vatRate:
+          type: string
+          description: The VAT rate in percent (`GET /settings/vat`, e.g. "7.00") `vatIncluded` was computed with - the stored rate at the moment of the request.
+        vatIncluded:
+          type: string
+          description: >
+            The VAT already inside `folioTotal` (`folioTotal × vatRate / (100 + vatRate)`, half-up to two
+            decimals). Every price is VAT-inclusive: this is a breakdown for the guest's printed bill,
+            never an addition.
 
     FolioPaymentMethod:
       type: string

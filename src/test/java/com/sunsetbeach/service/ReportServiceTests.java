@@ -77,6 +77,7 @@ import org.springframework.transaction.annotation.Transactional;
 class ReportServiceTests extends AbstractIntegrationTest {
 
     @Autowired private ReportService reportService;
+    @Autowired private LedgerService ledgerService;
     @Autowired private RoomRepository roomRepository;
     @Autowired private RoomUnitRepository roomUnitRepository;
     @Autowired private BookingRepository bookingRepository;
@@ -219,6 +220,20 @@ class ReportServiceTests extends AbstractIntegrationTest {
     void occupancy_fromAfterTo_isRejected() {
         assertThatThrownBy(() -> reportService.occupancy("2033-07-12", "2033-07-10")).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> reportService.occupancy("2033-02-30", "2033-03-01")).isInstanceOf(ValidationException.class);
+    }
+
+    /** Every range report has the limit, and a whole leap year still fits. */
+    @Test
+    void aPeriodLongerThanAYear_isRefusedByEveryRangeReport() {
+        String from = "2032-01-01", tooFar = "2033-01-01";
+        List<java.util.function.Consumer<String>> reports = List.of(
+                to -> reportService.occupancy(from, to), to -> reportService.topProduction(from, to), to -> reportService.marketSegment(from, to),
+                to -> reportService.posSalesMix(from, to), to -> reportService.revenueStatistic(from, to), to -> reportService.forecast(from, to),
+                to -> ledgerService.listEntries(from, to));
+        for (java.util.function.Consumer<String> report : reports) {
+            assertThatThrownBy(() -> report.accept(tooFar)).isInstanceOf(ValidationException.class);
+        }
+        assertThat(reportService.occupancy(from, "2032-12-31").getNights()).isEqualTo(366);
     }
 
     // --- Top production / market segment --------------------------------------------------------

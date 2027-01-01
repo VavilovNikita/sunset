@@ -92,6 +92,15 @@ public class BookingFolioCalculator {
                 && booking.getCheckOut().isBefore(today);
     }
 
+    /**
+     * Nobody slept in the room this booking was made for: marked no-show, or its dates are over and the guest never checked
+     * in. The room is not owed ({@link FolioBreakdown#roomOwed}), and the reports count no room night and no room revenue
+     * for it ({@link ReportService#segmentsInRange}). A cancelled booking is a separate question, asked before this one.
+     */
+    public static boolean nobodyCame(BookingEntity booking, java.time.LocalDate today) {
+        return booking.getOccupancyStatus() == OccupancyStatus.NO_SHOW || neverArrivedAndOver(booking, today);
+    }
+
     public static boolean debtHasFallenDue(BookingEntity booking, BigDecimal balanceDue, java.time.LocalDate today) {
         if (balanceDue.signum() <= 0) {
             return false;
