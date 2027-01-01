@@ -55,7 +55,11 @@ final class BookingInputRules {
     }
 
     static BigDecimal parseFolioAmount(FolioPaymentInput input) {
-        BigDecimal amount = MoneyText.parse("amount", input.getAmount());
+        return parseFolioAmount(input.getAmount());
+    }
+
+    static BigDecimal parseFolioAmount(String text) {
+        BigDecimal amount = MoneyText.parse("amount", text);
         if (amount.signum() <= 0) {
             throw ValidationException.field("amount", "amount must be greater than zero");
         }

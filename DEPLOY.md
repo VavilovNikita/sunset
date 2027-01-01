@@ -74,6 +74,13 @@ If the count is 0, a code-only rollback is still safe. If it's above 0, restore 
 
 Deploy sunset-beach together with it: its folio and check-out screens read the fields V132 serves.
 
+## V180/V181: rollback once a payment has been cancelled or refunded
+
+Both migrations only add (two audit actions, three columns on `FolioPayment` with defaults). The previous build sums the
+signed rows correctly, but it cannot read the new audit actions, so History fails on a page that holds one. Check before a
+code-only rollback: `SELECT count(*) FROM "FolioPayment" WHERE kind <> 'PAYMENT';` - 0 is safe.
+Deploy sunset-beach together with it.
+
 ## V159-V162: booking tracker (additive - nothing destructive)
 
 V159 adds `CTRIP`, `HOTELBEDS`, `AGENT` to the `BookingChannel` enum, V160 three `AuditAction` values, V161 the tables

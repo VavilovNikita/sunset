@@ -444,7 +444,7 @@ public class ShiftService {
         }
 
         boolean isEmpty() {
-            return total().signum() == 0;
+            return cash.signum() == 0 && card.signum() == 0 && other.signum() == 0;
         }
     }
 

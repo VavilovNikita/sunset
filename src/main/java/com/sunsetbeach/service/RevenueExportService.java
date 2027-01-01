@@ -263,7 +263,7 @@ public class RevenueExportService {
 
     private void writeFolioPaymentsSheet(XSSFWorkbook workbook, Styles styles, List<FolioPaymentEntity> folioPayments, Map<String, BookingEntity> bookings) {
         XSSFSheet sheet = workbook.createSheet("Room charge settlements");
-        String[] columns = {"Date", "Time", "Method", "Amount", "Booking", "Guest"};
+        String[] columns = {"Date", "Time", "Method", "Amount", "Booking", "Guest", "Type", "Reason"};
         writeHeader(sheet, 0, columns, styles.header);
 
         int rowIndex = 1;
@@ -278,9 +278,15 @@ public class RevenueExportService {
             amountCell(row, 3, folioPayment.getAmount(), styles.amount);
             row.createCell(4).setCellValue(folioPayment.getBookingId());
             row.createCell(5).setCellValue(booking != null && booking.getGuestName() != null ? booking.getGuestName() : "");
+            row.createCell(6).setCellValue(switch (folioPayment.getKind()) {
+                case PAYMENT -> "Payment";
+                case REFUND -> "Refund";
+                case CANCELLATION -> "Cancellation";
+            });
+            row.createCell(7).setCellValue(folioPayment.getReason() != null ? folioPayment.getReason() : "");
         }
 
-        int[] widths = {12, 8, 10, 12, 38, 28};
+        int[] widths = {12, 8, 10, 12, 38, 28, 13, 40};
         for (int i = 0; i < widths.length; i++) {
             sheet.setColumnWidth(i, widths[i] * 256);
         }

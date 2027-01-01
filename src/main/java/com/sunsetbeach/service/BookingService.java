@@ -9,6 +9,7 @@ import com.sunsetbeach.entity.GuestRequestEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.entity.OrderItemEntity;
 import com.sunsetbeach.entity.PaymentEntity;
+import com.sunsetbeach.entity.ShiftEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.error.ForbiddenException;
@@ -41,7 +42,9 @@ import com.sunsetbeach.model.BookingSortField;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
 import com.sunsetbeach.model.FolioPayment;
+import com.sunsetbeach.model.FolioPaymentCancelInput;
 import com.sunsetbeach.model.FolioPaymentInput;
+import com.sunsetbeach.model.FolioPaymentKind;
 import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.model.HousekeepingStatus;
 import com.sunsetbeach.model.PaymentMethod;
@@ -81,6 +84,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -97,6 +101,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionTemplate;
 import com.sunsetbeach.model.FolioPaymentMethod;
+import com.sunsetbeach.model.FolioRefundInput;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -1268,9 +1273,7 @@ public class BookingService {
                 insertFolioPayment(booking, new FolioPaymentInput(FolioPaymentMethod.OTHER, PriceFormat.asDecimalString(before.settledOutside())),
                         before.settledOutside());
             }
-            booking.setStatus(BookingStatus.CONFIRMED);
-            BookingEntity reopened = bookingRepository.saveAndFlush(booking);
-            ledgerService.reverseBookingSettlement(reopened);
+            BookingEntity reopened = reopenRoom(booking);
             FolioBreakdown after = folioCalculator.breakdown(reopened).asIfTheGuestComes();
             String outcome;
             if (after.roomCoveredByPayments()) {
@@ -1302,6 +1305,14 @@ public class BookingService {
      * reached the books. No guest email, as for a reopening: a figure was corrected, no money came in. Not for a change with
      * no staff member behind it (SiteMinder).
      */
+    /** {@code PAID} back to {@code CONFIRMED} with the room settlement mirrored in the ledger. */
+    private BookingEntity reopenRoom(BookingEntity booking) {
+        booking.setStatus(BookingStatus.CONFIRMED);
+        BookingEntity reopened = bookingRepository.saveAndFlush(booking);
+        ledgerService.reverseBookingSettlement(reopened);
+        return reopened;
+    }
+
     private BookingEntity paidIfPaymentsNowCoverTheRoom(BookingEntity written, String why) {
         if (!isStaffCaller()) {
             return written;
@@ -1724,13 +1735,9 @@ public class BookingService {
 
         FolioPaymentEntity saved = insertFolioPayment(booking, input, amount);
 
-        FolioBreakdown after = computeFolioBreakdown(bookingId);
-        if ((booking.getStatus() == BookingStatus.NEW || booking.getStatus() == BookingStatus.CONFIRMED) && after.roomCoveredByPayments()) {
-            // Covered by payments is all PAID says; an overstay or a later bar bill still owed must not refuse this payment.
-            updateStatus(bookingId, new BookingStatusInput().status(BookingStatus.PAID), true);
-        }
+        markPaidOnceCovered(booking);
 
-        return toFolioPaymentDto(saved);
+        return toFolioPaymentDto(saved, false);
     }
 
     /**
@@ -1739,6 +1746,143 @@ public class BookingService {
      * above the balance; {@link #settleForPaid}: exactly what is owed) - this is only the write, so
      * the two can't drift on who recorded it, which cash shift it counts in, or what the books say.
      */
+    /**
+     * The staff member's open cash shift, for money they take or give back. Cash needs one, as in the POS (owner's decision,
+     * 27 December 2026): cash outside a shift is in nobody's count, so a missing sum was never noticed.
+     */
+    private String drawerShiftId(String userId, FolioPaymentMethod method) {
+        Optional<ShiftEntity> shift = shiftRepository.findByOpenerAndStatusForPayment(userId, ShiftStatus.OPEN);
+        if (shift.isEmpty() && method == FolioPaymentMethod.CASH) {
+            throw new ConflictException("You don't have an open cash shift. Open a shift first, so that this cash is counted in it.");
+        }
+        return shift.map(ShiftEntity::getId).orElse(null);
+    }
+
+    /**
+     * Takes back a payment (or a refund) that was recorded by mistake: a row with the opposite amount, never a change of the
+     * row itself. No money moved, so it is taken back from the shift it was counted in while that shift is still open, and
+     * from no shift once it is closed - that drawer was counted without the money and the difference explained in its note.
+     * The booking row's lock serialises two presses; the unique index on {@code cancelsPaymentId} is what decides.
+     */
+    @Transactional
+    public FolioPayment cancelFolioPayment(String bookingId, String paymentId, FolioPaymentCancelInput input) {
+        BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        FolioPaymentEntity wrong = folioPaymentRepository.findById(paymentId)
+                .filter(p -> p.getBookingId().equals(bookingId))
+                .orElseThrow(() -> new NotFoundException("Payment not found"));
+        if (wrong.getKind() == FolioPaymentKind.CANCELLATION) {
+            throw new ConflictException("This is a cancellation itself and can't be cancelled. Record the payment again instead.");
+        }
+        if (folioPaymentRepository.existsByCancelsPaymentId(paymentId)) {
+            throw new ConflictException("This entry has already been cancelled.");
+        }
+        overstayChargeService.reconcile(bookingId);
+        FolioBreakdown before = folioCalculator.breakdown(booking).asIfTheGuestComes();
+        if (before.paid().subtract(wrong.getAmount()).signum() < 0) {
+            throw new ConflictException("Money from this payment has already been refunded. Cancel the refund first, then this payment.");
+        }
+
+        FolioPaymentEntity cancellation = new FolioPaymentEntity();
+        cancellation.setBookingId(bookingId);
+        cancellation.setKind(FolioPaymentKind.CANCELLATION);
+        cancellation.setCancelsPaymentId(paymentId);
+        cancellation.setReason(input.getReason());
+        cancellation.setMethod(wrong.getMethod());
+        cancellation.setAmount(wrong.getAmount().negate());
+        cancellation.setRecordedByUserId(currentStaff().id());
+        if (wrong.getShiftId() != null) {
+            shiftRepository.findByIdForPayment(wrong.getShiftId())
+                    .filter(shift -> shift.getStatus() == ShiftStatus.OPEN)
+                    .ifPresent(shift -> cancellation.setShiftId(shift.getId()));
+        }
+        FolioPaymentEntity saved = folioPaymentRepository.saveAndFlush(cancellation);
+        ledgerService.reverseFolioPayment(wrong, saved, booking.getGuestName());
+
+        String outcome = reopenIfTheRoomLostMoney(booking, before);
+        auditLogService.record(
+                AuditAction.BOOKING_FOLIO_PAYMENT_CANCELLED,
+                AuditEntityType.BOOKING,
+                bookingId,
+                "Cancelled the " + (wrong.getAmount().signum() < 0 ? "refund" : "payment") + " of " + PriceFormat.baht(wrong.getAmount().abs())
+                        + " (" + wrong.getMethod().getValue() + ", " + DateText.date(TimestampFormat.inHotelZone(wrong.getCreatedAt(), clock).toLocalDate()) + ") on "
+                        + booking.getGuestName() + "'s folio: " + input.getReason() + outcome);
+        markPaidOnceCovered(booking);
+        return toFolioPaymentDto(saved, false);
+    }
+
+    /**
+     * A {@code PAID} room whose money was taken back or refunded is not paid any more: {@code settledOutside} is derived from
+     * {@code PAID} alone and would read the hole as "collected outside". Reopened as after a price change - what a legacy
+     * hand-set {@code PAID} had covered outside is recorded first, or it would become the guest's debt.
+     *
+     * @return the words for the history, empty when nothing changed
+     */
+    private String reopenIfTheRoomLostMoney(BookingEntity booking, FolioBreakdown before) {
+        FolioBreakdown after = folioCalculator.breakdown(booking).asIfTheGuestComes();
+        if (booking.getStatus() != BookingStatus.PAID || after.paidToRoom().compareTo(before.paidToRoom()) >= 0) {
+            return "";
+        }
+        BigDecimal outside = before.settledOutside().max(BigDecimal.ZERO);
+        if (outside.signum() > 0) {
+            insertFolioPayment(booking, new FolioPaymentInput(FolioPaymentMethod.OTHER, PriceFormat.asDecimalString(outside)), outside);
+        }
+        reopenRoom(booking);
+        return "; Room paid reopened (the booking is Confirmed again)";
+    }
+
+    /**
+     * Records money given back to the guest: at most the credit, so it never makes a debt. The room of a {@code PAID} no-show
+     * is part of the credit (nothing is owed for it), which is why a refund can reopen {@code PAID} too. {@code expectedCredit} is what the administrator saw - the same refund sent twice finds another credit and stops.
+     */
+    @Transactional
+    public FolioPayment refundFolio(String bookingId, FolioRefundInput input) {
+        BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        overstayChargeService.reconcile(bookingId);
+        BigDecimal amount = BookingInputRules.parseFolioAmount(input.getAmount());
+        BigDecimal expected = MoneyText.parse("expectedCredit", input.getExpectedCredit());
+        FolioBreakdown folio = folioCalculator.breakdown(booking);
+        BigDecimal credit = folio.creditBalance();
+        if (credit.compareTo(expected) != 0) {
+            throw new ConflictException("The amount to refund has changed: it was " + PriceFormat.baht(expected) + ", now it is "
+                    + PriceFormat.baht(credit) + ". Nothing was refunded - reload the page and check the payments.");
+        }
+        if (amount.compareTo(credit) > 0) {
+            throw new ConflictException("Only " + PriceFormat.baht(credit) + " was collected beyond what is charged, so no more than that can be refunded.");
+        }
+        StaffPrincipal actor = currentStaff();
+        FolioPaymentEntity refund = new FolioPaymentEntity();
+        refund.setBookingId(bookingId);
+        refund.setKind(FolioPaymentKind.REFUND);
+        refund.setReason(input.getReason());
+        refund.setMethod(input.getMethod());
+        refund.setAmount(amount.negate());
+        refund.setRecordedByUserId(actor.id());
+        refund.setShiftId(drawerShiftId(actor.id(), input.getMethod()));
+        FolioPaymentEntity saved = folioPaymentRepository.saveAndFlush(refund);
+        ledgerService.postFolioRefund(saved, booking.getGuestName());
+        String outcome = reopenIfTheRoomLostMoney(booking, folio.asIfTheGuestComes());
+        auditLogService.record(
+                AuditAction.BOOKING_FOLIO_REFUNDED,
+                AuditEntityType.BOOKING,
+                bookingId,
+                "Refunded " + PriceFormat.baht(amount) + " (" + input.getMethod().getValue() + ") to " + booking.getGuestName() + ": "
+                        + input.getReason() + outcome);
+        return toFolioPaymentDto(saved, false);
+    }
+
+    private static StaffPrincipal currentStaff() {
+        return (StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+    }
+
+    /** {@code PAID} follows the money: set as soon as the folio payments cover the room. */
+    private void markPaidOnceCovered(BookingEntity booking) {
+        if ((booking.getStatus() == BookingStatus.NEW || booking.getStatus() == BookingStatus.CONFIRMED)
+                && computeFolioBreakdown(booking.getId()).roomCoveredByPayments()) {
+            // Covered by payments is all PAID says; an overstay or a later bar bill still owed must not refuse this payment.
+            updateStatus(booking.getId(), new BookingStatusInput().status(BookingStatus.PAID), true);
+        }
+    }
+
     private FolioPaymentEntity insertFolioPayment(BookingEntity booking, FolioPaymentInput input, BigDecimal amount) {
         StaffPrincipal actor = (StaffPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         FolioPaymentEntity entity = new FolioPaymentEntity();
@@ -1746,7 +1890,7 @@ public class BookingService {
         entity.setMethod(input.getMethod());
         entity.setAmount(amount);
         entity.setRecordedByUserId(actor.id());
-        shiftRepository.findByOpenerAndStatusForPayment(actor.id(), ShiftStatus.OPEN).ifPresent(shift -> entity.setShiftId(shift.getId()));
+        entity.setShiftId(drawerShiftId(actor.id(), input.getMethod()));
         FolioPaymentEntity saved = folioPaymentRepository.saveAndFlush(entity);
 
         ledgerService.postFolioPayment(saved, booking.getGuestName());
@@ -1800,18 +1944,24 @@ public class BookingService {
         if (!bookingRepository.existsById(bookingId)) {
             throw new NotFoundException("Booking not found");
         }
-        return folioPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream().map(this::toFolioPaymentDto).toList();
+        List<FolioPaymentEntity> rows = folioPaymentRepository.findByBookingIdOrderByCreatedAtAsc(bookingId);
+        Set<String> cancelled = rows.stream().map(FolioPaymentEntity::getCancelsPaymentId).filter(Objects::nonNull).collect(Collectors.toSet());
+        return rows.stream().map(row -> toFolioPaymentDto(row, cancelled.contains(row.getId()))).toList();
     }
 
-    private FolioPayment toFolioPaymentDto(FolioPaymentEntity entity) {
+    private FolioPayment toFolioPaymentDto(FolioPaymentEntity entity, boolean cancelled) {
         return new FolioPayment(
                 entity.getId(),
                 entity.getBookingId(),
+                entity.getKind(),
                 entity.getMethod(),
                 PriceFormat.asDecimalString(entity.getAmount()),
                 entity.getRecordedByUserId(),
                 TimestampFormat.toUtc(entity.getCreatedAt()))
-                .shiftId(entity.getShiftId());
+                .shiftId(entity.getShiftId())
+                .reason(entity.getReason())
+                .cancelsPaymentId(entity.getCancelsPaymentId())
+                .cancelled(cancelled);
     }
 
     /**

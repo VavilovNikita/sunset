@@ -177,7 +177,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
     /** Marks the room paid the way the desk does now: the payment travels with the status change. */
     private void markPaid(Booking b) {
         bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)
-                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, b.getTotalPrice())));
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CARD, b.getTotalPrice())));
         assertThat(status(b)).isEqualTo(BookingStatus.PAID);
     }
 
@@ -274,7 +274,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(revenueGross(open)).isEqualByComparingTo("0");
         assertThat(net(open, "1000")).isEqualByComparingTo("3000");
 
-        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "6000.00"));
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "6000.00"));
 
         assertThat(status(b)).isEqualTo(BookingStatus.PAID);
         BookingFolio f = folio(b);
@@ -444,7 +444,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertMoney(f.getBalanceDue(), "1450");
         assertThat(bookingService.listFolioPayments(b.getId())).hasSize(1);
 
-        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1450.00"));
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "1450.00"));
         assertThat(status(b)).isEqualTo(BookingStatus.PAID);
         assertMoney(folio(b).getBalanceDue(), "0");
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("3000"); // the room only - the bar posts under its own order
@@ -516,7 +516,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         Booking b = booking(suite, unit(suite, 0), TODAY.plusDays(5), 3); // 9 000
         bookingService.relocate(b.getId(), move(TODAY.plusDays(6), standard, unit(standard, 0), RelocationRateMode.NEW_RATE), false, false);
         bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)
-                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "5000.00"))); // 3 000 + 2 x 1 000
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CARD, "5000.00"))); // 3 000 + 2 x 1 000
 
         bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
 
@@ -533,7 +533,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         Booking b = booking(standard, unit(standard, 0), TODAY.plusDays(5), 3); // 3 000
         bookingService.relocate(b.getId(), move(TODAY.plusDays(6), suite, unit(suite, 0), RelocationRateMode.NEW_RATE), false, false);
         bookingService.updateStatus(b.getId(), new BookingStatusInput().status(BookingStatus.PAID)
-                .payment(new FolioPaymentInput(FolioPaymentMethod.CASH, "7000.00"))); // 1 000 + 2 x 3 000
+                .payment(new FolioPaymentInput(FolioPaymentMethod.CARD, "7000.00"))); // 1 000 + 2 x 3 000
 
         bookingService.undoRelocation(b.getId(), new RelocationUndoInput(TODAY.plusDays(6).toString()));
 
@@ -549,7 +549,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         RoomEntity standard = room("1000.00");
         RoomUnitEntity unit = unit(standard, 0);
         Booking b = booking(standard, unit, TODAY.plusDays(5), 4); // 4 000
-        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "2500.00"));
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "2500.00"));
         assertThat(ledger(b)).doesNotContainKey("4000");
 
         // Three nights: still 500 to pay.
@@ -571,7 +571,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         Booking free = booking(standard, unit(standard, 0), TODAY, 3);
         Booking charged = booking(standard, unit(standard, 1), TODAY, 3);
         for (Booking b : List.of(free, charged)) {
-            bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "1200.00"));
+            bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "1200.00"));
             occupancyService.checkIn(b.getId());
         }
 
@@ -639,7 +639,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         assertThat(bookingService.listFolioPayments(b.getId())).singleElement()
                 .satisfies(p -> assertThat(p.getMethod()).isEqualTo(FolioPaymentMethod.OTHER));
 
-        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "6000.00"));
+        bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "6000.00"));
         assertThat(status(b)).isEqualTo(BookingStatus.PAID);
         assertThat(ledgerService.trialBalance(TODAY.toString()).getBalanced()).isTrue();
         assertThat(revenueGross(ledger(b))).isEqualByComparingTo("9000");
@@ -737,7 +737,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
         doAnswer(write -> {
             CompletableFuture.runAsync(() -> {
                 SecurityContextHolder.setContext(context);
-                bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CASH, "3000"));
+                bookingService.recordFolioPayment(b.getId(), new FolioPaymentInput(FolioPaymentMethod.CARD, "3000"));
             }).get(30, TimeUnit.SECONDS);
             assertThat(status(b)).isEqualTo(BookingStatus.PAID);
             return write.callRealMethod();

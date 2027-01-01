@@ -19,7 +19,9 @@ import com.sunsetbeach.model.BookingStatusInput;
 import com.sunsetbeach.model.CheckInResult;
 import com.sunsetbeach.model.CheckOutResult;
 import com.sunsetbeach.model.FolioPayment;
+import com.sunsetbeach.model.FolioPaymentCancelInput;
 import com.sunsetbeach.model.FolioPaymentInput;
+import com.sunsetbeach.model.FolioRefundInput;
 import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationUndoInput;
 import com.sunsetbeach.model.RepriceInput;
@@ -214,6 +216,16 @@ public class BookingController implements BookingsApi {
     @Override
     public ResponseEntity<FolioPayment> recordFolioPayment(String id, FolioPaymentInput folioPaymentInput) {
         return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.recordFolioPayment(id, folioPaymentInput));
+    }
+
+    @Override
+    public ResponseEntity<FolioPayment> cancelFolioPayment(String id, String paymentId, FolioPaymentCancelInput folioPaymentCancelInput) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.cancelFolioPayment(id, paymentId, folioPaymentCancelInput));
+    }
+
+    @Override
+    public ResponseEntity<FolioPayment> refundFolio(String id, FolioRefundInput folioRefundInput) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(bookingService.refundFolio(id, folioRefundInput));
     }
 
     @Override

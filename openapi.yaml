@@ -3808,7 +3808,9 @@ paths:
         part fully covered and the booking is `NEW` or `CONFIRMED`, the booking becomes `PAID` in
         the same transaction (same ledger posting, email and audit entry as
         `PATCH /bookings/{id}` to `PAID`). Not tied to `occupancyStatus` in any way - collectible
-        any time, not just at check-out.
+        any time, not just at check-out. `CASH` needs the caller's own open cash shift (409
+        otherwise), like a cash payment in the POS: cash outside a shift is in nobody's count.
+        The same goes for the payment inside `PATCH /bookings/{id}` to `PAID`.
       requestBody:
         required: true
         content:
@@ -3839,13 +3841,124 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
         "409":
-          description: '`amount` exceeds what is currently outstanding on this booking''s folio.'
+          description: '`amount` exceeds what is currently outstanding on this booking''s folio, or it is cash and the caller has no open shift.'
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: "This would overpay the folio - ฿500.00 is currently outstanding."
+
+  /bookings/{id}/folio-payments/{paymentId}/cancel:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: cancelFolioPayment
+      tags: [Bookings]
+      summary: Cancel a folio payment or a refund recorded by mistake
+      description: >
+        Requires `ADMIN`. For an entry that never happened as recorded (฿7,000 typed instead of
+        ฿700, the wrong booking). The row stays; a `CANCELLATION` row with the opposite amount and
+        the reason is added, the ledger entry is reversed, and the balance follows. It counts in the
+        shift of the cancelled row while that shift is open; a closed shift keeps its figures. A
+        `PAID` booking whose room is no longer covered goes back to `CONFIRMED` and its settlement is
+        reversed. To give money back to the guest use `POST /bookings/{id}/folio-refunds`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FolioPaymentCancelInput"
+      responses:
+        "201":
+          description: The cancellation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FolioPayment"
+        "400":
+          description: Body failed validation - no reason, or an amount that is not money above zero.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Booking or payment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Already cancelled, itself a cancellation, or its money has been refunded since.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /bookings/{id}/folio-refunds:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: refundFolio
+      tags: [Bookings]
+      summary: Record money given back to the guest
+      description: >
+        Requires `ADMIN`. At most `BookingFolio.creditBalance`, what was collected beyond what is
+        charged: the deposit of a cancelled booking or a no-show, the difference after an early
+        check-out. A `REFUND` row with a negative amount, posted to the ledger. `CASH` leaves the
+        caller's own open cash shift and needs one (409 otherwise).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FolioRefundInput"
+      responses:
+        "201":
+          description: The refund.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FolioPayment"
+        "400":
+          description: Body failed validation - no reason, or an amount that is not money above zero.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Booking or payment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: More than the credit, the credit is not `expectedCredit` any more, or cash without an open shift.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /bookings/{id}/pos-orders:
     parameters:
@@ -19877,7 +19990,7 @@ components:
         `PAID` by hand (prepaid on an OTA, bank transfer: collected, just not through this
         system). `balanceDue` = `folioTotal` - `paidTotal` - `settledOutside`, never below zero;
         `creditBalance` is what was collected beyond `folioTotal` (a stay shortened after it was
-        paid), which this system has no refund record for. A `CANCELLED` booking owes nothing
+        paid, the deposit of a cancelled booking): what `POST .../folio-refunds` can give back. A `CANCELLED` booking owes nothing
         for the room - `roomTotal` and `earlyDepartureFee` still show what it was priced at, but
         neither counts in `folioTotal`.
       required: [roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, creditBalance, roomChargeCount, overstayNights, overstayTotal, overstayIncludesTonight]
@@ -19955,24 +20068,44 @@ components:
     FolioPayment:
       type: object
       description: >
-        Money actually collected against a booking's folio - room and POS room charges alike
-        (see `BookingFolio` for how it's applied). `shiftId` is the recorder's open cash shift
-        at the time, if they had one: that shift's `ShiftTotals.folioCash`/`folioCard`/
-        `folioOther` include it, and `folioCash` counts in its expected cash. Rows accumulate (a
-        guest can pay part now, the rest later) and are never edited or deleted - to correct a
-        mistake, staff record another entry, the same append-only convention the audit log
-        uses.
-      required: [id, bookingId, method, amount, recordedByUserId, createdAt]
+        Money taken against a booking's folio, or a correction of it - room and POS room charges
+        alike (see `BookingFolio` for how it's applied). Rows accumulate (a guest can pay part
+        now, the rest later) and are never edited or deleted: a mistake is corrected by a
+        `CANCELLATION` row (`POST .../folio-payments/{paymentId}/cancel`), money given back is a
+        `REFUND` row (`POST .../folio-refunds`), both with a signed `amount`, so a plain sum of
+        the rows is what the hotel holds for the booking. `shiftId` is the cash shift the row
+        counts in: that shift's `ShiftTotals.folioCash`/`folioCard`/`folioOther` include it, and
+        `folioCash` counts in its expected cash. For a payment or a refund it is the recorder's
+        open shift, always present for `CASH`; for a cancellation it is the shift of the
+        cancelled row while that shift is still open, and absent once it is closed (a closed
+        shift keeps its figures).
+      required: [id, bookingId, kind, method, amount, recordedByUserId, createdAt]
       properties:
         id:
           type: string
         bookingId:
           type: string
+        kind:
+          $ref: "#/components/schemas/FolioPaymentKind"
         method:
           $ref: "#/components/schemas/FolioPaymentMethod"
         amount:
           type: string
-          description: Decimal(10,2) rendered as a string.
+          description: >
+            Signed Decimal(10,2) rendered as a string: above zero for money taken, below zero for a
+            refund and for the cancellation of a payment.
+        reason:
+          type: string
+          nullable: true
+          x-sensitive: true
+          description: Why it was cancelled or refunded; null on an ordinary payment.
+        cancelsPaymentId:
+          type: string
+          nullable: true
+          description: On a `CANCELLATION`, the row it takes back.
+        cancelled:
+          type: boolean
+          description: Whether this row has been cancelled by a later one.
         recordedByUserId:
           type: string
         shiftId:
@@ -19981,6 +20114,48 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    FolioPaymentKind:
+      type: string
+      description: >
+        `PAYMENT` - money taken from the guest; `REFUND` - money given back; `CANCELLATION` - an
+        earlier row recorded by mistake, taken back.
+      enum: [PAYMENT, REFUND, CANCELLATION]
+
+    FolioPaymentCancelInput:
+      type: object
+      description: Body of `POST /bookings/{id}/folio-payments/{paymentId}/cancel`.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          x-trim: true
+          x-sensitive: true
+          minLength: 1
+          maxLength: 300
+
+    FolioRefundInput:
+      type: object
+      description: Body of `POST /bookings/{id}/folio-refunds`.
+      required: [method, amount, reason, expectedCredit]
+      properties:
+        method:
+          $ref: "#/components/schemas/FolioPaymentMethod"
+        amount:
+          type: string
+          description: Decimal(10,2) as a string, greater than zero and at most `BookingFolio.creditBalance`.
+        reason:
+          type: string
+          x-trim: true
+          x-sensitive: true
+          minLength: 1
+          maxLength: 300
+        expectedCredit:
+          type: string
+          description: >
+            The `BookingFolio.creditBalance` that was on screen. When the credit is something else by now
+            nothing is refunded and the answer is a 409 - so a refund whose answer was lost, sent again,
+            can't pay the guest twice.
 
     FolioPaymentInput:
       type: object
@@ -20046,6 +20221,8 @@ components:
         - BOOKING_CHECKED_OUT
         - BOOKING_NO_SHOW_MARKED
         - BOOKING_FOLIO_PAYMENT_RECORDED
+        - BOOKING_FOLIO_PAYMENT_CANCELLED
+        - BOOKING_FOLIO_REFUNDED
         - BOOKINGS_EXPORTED
         - ROOM_PRICE_CHANGED
         - RATE_OVERRIDE_CHANGED

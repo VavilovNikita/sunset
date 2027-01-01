@@ -13,6 +13,8 @@ public interface FolioPaymentRepository extends JpaRepository<FolioPaymentEntity
     List<FolioPaymentEntity> findByBookingIdIn(java.util.Collection<String> bookingIds);
 
     /** Taken at reception during this cash shift - see {@code ShiftService#folioTotals}. */
+    boolean existsByCancelsPaymentId(String paymentId);
+
     List<FolioPaymentEntity> findByShiftIdOrderByCreatedAtAsc(String shiftId);
 
     /** GET /reports/revenue-export - {@code createdAt} is UTC wall-clock, so callers pass a UTC window. */

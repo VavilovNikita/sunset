@@ -4,6 +4,7 @@ import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.PaymentEntity;
 import com.sunsetbeach.model.BookingStatus;
+import com.sunsetbeach.model.FolioPaymentKind;
 import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.model.PaymentMethod;
 import com.sunsetbeach.entity.OverstayChargeEntity;
@@ -149,15 +150,32 @@ public class BookingFolioCalculator {
         BigDecimal unpaid = BigDecimal.ZERO;
         BigDecimal result = BigDecimal.ZERO;
         int next = 0;
-        for (FolioPaymentEntity payment : payments.stream().sorted(Comparator.comparing(FolioPaymentEntity::getCreatedAt)).toList()) {
+        BigDecimal toRoom = BigDecimal.ZERO; // whatever did not go to the charges
+        for (FolioPaymentEntity payment : standing(payments)) {
             while (next < chargesInOrder.size() && !chargesInOrder.get(next).getCreatedAt().isAfter(payment.getCreatedAt())) {
                 unpaid = unpaid.add(chargesInOrder.get(next++).getAmount());
             }
-            BigDecimal taken = payment.getAmount().min(unpaid);
+            // A refund gives back what was collected beyond the charges first; the charges lose their money only after that.
+            BigDecimal taken = payment.getAmount().signum() < 0
+                    ? payment.getAmount().add(toRoom).min(BigDecimal.ZERO)
+                    : payment.getAmount().min(unpaid);
+            toRoom = toRoom.add(payment.getAmount().subtract(taken));
             unpaid = unpaid.subtract(taken);
             result = result.add(taken);
         }
         return result;
+    }
+
+    /** The payments and refunds that were not cancelled, in the order they were made: a cancelled one is as if it had never been. */
+    private static List<FolioPaymentEntity> standing(List<FolioPaymentEntity> payments) {
+        java.util.Set<String> cancelled = payments.stream()
+                .map(FolioPaymentEntity::getCancelsPaymentId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        return payments.stream()
+                .filter(p -> p.getKind() != FolioPaymentKind.CANCELLATION && !cancelled.contains(p.getId()))
+                .sorted(Comparator.comparing(FolioPaymentEntity::getCreatedAt))
+                .toList();
     }
 
     public record FolioBreakdown(

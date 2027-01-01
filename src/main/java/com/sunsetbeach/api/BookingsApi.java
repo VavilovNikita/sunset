@@ -24,7 +24,9 @@ import com.sunsetbeach.model.CheckOutPreview;
 import com.sunsetbeach.model.CheckOutResult;
 import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.FolioPayment;
+import com.sunsetbeach.model.FolioPaymentCancelInput;
 import com.sunsetbeach.model.FolioPaymentInput;
+import com.sunsetbeach.model.FolioRefundInput;
 import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationQuote;
 import com.sunsetbeach.model.RelocationUndoInput;
@@ -210,6 +212,71 @@ public interface BookingsApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * POST /bookings/{id}/folio-payments/{paymentId}/cancel : Cancel a folio payment or a refund recorded by mistake
+     * Requires &#x60;ADMIN&#x60;. For an entry that never happened as recorded (฿7,000 typed instead of ฿700, the wrong booking). The row stays; a &#x60;CANCELLATION&#x60; row with the opposite amount and the reason is added, the ledger entry is reversed, and the balance follows. It counts in the shift of the cancelled row while that shift is open; a closed shift keeps its figures. A &#x60;PAID&#x60; booking whose room is no longer covered goes back to &#x60;CONFIRMED&#x60; and its settlement is reversed. To give money back to the guest use &#x60;POST /bookings/{id}/folio-refunds&#x60;. 
+     *
+     * @param id  (required)
+     * @param paymentId  (required)
+     * @param folioPaymentCancelInput  (required)
+     * @return The cancellation. (status code 201)
+     *         or Body failed validation - no reason, or an amount that is not money above zero. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     *         or Booking or payment not found. (status code 404)
+     *         or Already cancelled, itself a cancellation, or its money has been refunded since. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/bookings/{id}/folio-payments/{paymentId}/cancel",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<FolioPayment> cancelFolioPayment(
+         @PathVariable("id") String id,
+         @PathVariable("paymentId") String paymentId,
+         @Valid @RequestBody FolioPaymentCancelInput folioPaymentCancelInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"reason\" : \"reason\", \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"cancelsPaymentId\" : \"cancelsPaymentId\", \"kind\" : \"PAYMENT\", \"cancelled\" : true, \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -785,7 +852,7 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "[ { \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" }, { \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" } ]";
+                    String exampleString = "[ { \"reason\" : \"reason\", \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"cancelsPaymentId\" : \"cancelsPaymentId\", \"kind\" : \"PAYMENT\", \"cancelled\" : true, \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" }, { \"reason\" : \"reason\", \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"cancelsPaymentId\" : \"cancelsPaymentId\", \"kind\" : \"PAYMENT\", \"cancelled\" : true, \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" } ]";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1205,7 +1272,7 @@ public interface BookingsApi {
 
     /**
      * POST /bookings/{id}/folio-payments : Record money collected against a booking&#39;s folio
-     * Requires CASHIER or above. See &#x60;FolioPayment&#x60;&#39;s own description. Takes any amount up to &#x60;BookingFolio.balanceDue&#x60; - room and POS charges alike. When the payment leaves the room part fully covered and the booking is &#x60;NEW&#x60; or &#x60;CONFIRMED&#x60;, the booking becomes &#x60;PAID&#x60; in the same transaction (same ledger posting, email and audit entry as &#x60;PATCH /bookings/{id}&#x60; to &#x60;PAID&#x60;). Not tied to &#x60;occupancyStatus&#x60; in any way - collectible any time, not just at check-out. 
+     * Requires CASHIER or above. See &#x60;FolioPayment&#x60;&#39;s own description. Takes any amount up to &#x60;BookingFolio.balanceDue&#x60; - room and POS charges alike. When the payment leaves the room part fully covered and the booking is &#x60;NEW&#x60; or &#x60;CONFIRMED&#x60;, the booking becomes &#x60;PAID&#x60; in the same transaction (same ledger posting, email and audit entry as &#x60;PATCH /bookings/{id}&#x60; to &#x60;PAID&#x60;). Not tied to &#x60;occupancyStatus&#x60; in any way - collectible any time, not just at check-out. &#x60;CASH&#x60; needs the caller&#39;s own open cash shift (409 otherwise), like a cash payment in the POS: cash outside a shift is in nobody&#39;s count. The same goes for the payment inside &#x60;PATCH /bookings/{id}&#x60; to &#x60;PAID&#x60;. 
      *
      * @param id  (required)
      * @param folioPaymentInput  (required)
@@ -1214,7 +1281,7 @@ public interface BookingsApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;CASHIER&#x60; or above). (status code 403)
      *         or Booking not found. (status code 404)
-     *         or &#x60;amount&#x60; exceeds what is currently outstanding on this booking&#39;s folio. (status code 409)
+     *         or &#x60;amount&#x60; exceeds what is currently outstanding on this booking&#39;s folio, or it is cash and the caller has no open shift. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.POST,
@@ -1230,7 +1297,70 @@ public interface BookingsApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" }";
+                    String exampleString = "{ \"reason\" : \"reason\", \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"cancelsPaymentId\" : \"cancelsPaymentId\", \"kind\" : \"PAYMENT\", \"cancelled\" : true, \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * POST /bookings/{id}/folio-refunds : Record money given back to the guest
+     * Requires &#x60;ADMIN&#x60;. At most &#x60;BookingFolio.creditBalance&#x60;, what was collected beyond what is charged: the deposit of a cancelled booking or a no-show, the difference after an early check-out. A &#x60;REFUND&#x60; row with a negative amount, posted to the ledger. &#x60;CASH&#x60; leaves the caller&#39;s own open cash shift and needs one (409 otherwise). 
+     *
+     * @param id  (required)
+     * @param folioRefundInput  (required)
+     * @return The refund. (status code 201)
+     *         or Body failed validation - no reason, or an amount that is not money above zero. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;ADMIN&#x60;). (status code 403)
+     *         or Booking or payment not found. (status code 404)
+     *         or More than the credit, the credit is not &#x60;expectedCredit&#x60; any more, or cash without an open shift. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/bookings/{id}/folio-refunds",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<FolioPayment> refundFolio(
+         @PathVariable("id") String id,
+         @Valid @RequestBody FolioRefundInput folioRefundInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"reason\" : \"reason\", \"shiftId\" : \"shiftId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"amount\" : \"amount\", \"method\" : \"CASH\", \"cancelsPaymentId\" : \"cancelsPaymentId\", \"kind\" : \"PAYMENT\", \"cancelled\" : true, \"id\" : \"id\", \"recordedByUserId\" : \"recordedByUserId\", \"bookingId\" : \"bookingId\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

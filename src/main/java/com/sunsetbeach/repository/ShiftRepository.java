@@ -24,6 +24,11 @@ public interface ShiftRepository extends JpaRepository<ShiftEntity, String>, Jpa
     @Query("select s from ShiftEntity s where s.openedByUserId = :userId and s.status = :status")
     Optional<ShiftEntity> findByOpenerAndStatusForPayment(@Param("userId") String openedByUserId, @Param("status") ShiftStatus status);
 
+    /** The same for a shift known by id: a cancelled payment is taken back from the shift it was recorded in. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select s from ShiftEntity s where s.id = :id")
+    Optional<ShiftEntity> findByIdForPayment(@Param("id") String id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from ShiftEntity s where s.id = :id")
     Optional<ShiftEntity> findByIdForUpdate(@Param("id") String id);
