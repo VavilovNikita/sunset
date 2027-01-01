@@ -14,7 +14,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * Body of &#x60;PATCH /users/{id}/credentials&#x60; - turns a no-login account (see &#x60;UserCreateInput&#x60;) into one that can authenticate. Both fields are required: unlike &#x60;PATCH /users/{id}/password&#x60;, there is no existing password to reset, and unlike a plain email change, this account has no email to begin with. Only valid while the target account has no email yet - see that operation&#39;s own description for why changing an *existing* login email is deliberately not this endpoint&#39;s job. 
+ * Body of &#x60;PATCH /users/{id}/credentials&#x60; - turns a no-login account (see &#x60;UserCreateInput&#x60;) into one that can authenticate. Both fields are required: unlike &#x60;PATCH /users/{id}/password&#x60;, there is no existing password to reset, and unlike a plain email change, this account has no email to begin with. Only valid while the target account has no email yet - an existing one is changed with &#x60;PATCH /users/{id}/email&#x60;. 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")

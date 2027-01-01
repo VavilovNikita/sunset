@@ -96,7 +96,7 @@ public class ShiftChangeDecisionInput {
   }
 
   /**
-   * Shown to the employee with the decision.
+   * Optional, for a rejection above all: why. Shown to the employee with the decision (their Telegram message, their list of requests) and to whoever reads the requests. 
    * @return comment
    */
   @Size(max = 300) 
@@ -132,7 +132,7 @@ public class ShiftChangeDecisionInput {
     StringBuilder sb = new StringBuilder();
     sb.append("class ShiftChangeDecisionInput {\n");
     sb.append("    decision: ").append(toIndentedString(decision)).append("\n");
-    sb.append("    comment: ").append(toIndentedString(comment)).append("\n");
+    sb.append("    comment: ").append("[REDACTED]").append("\n");
     sb.append("}");
     return sb.toString();
   }

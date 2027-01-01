@@ -17,6 +17,15 @@ final class BusinessDayCounter {
     private BusinessDayCounter() {
     }
 
+    /** The first day on which {@link #countBusinessDaysBetween} from {@code from} reaches {@code days}. */
+    static LocalDate addBusinessDays(LocalDate from, int days) {
+        LocalDate day = from;
+        while (countBusinessDaysBetween(from, day) < days) {
+            day = day.plusDays(1);
+        }
+        return day;
+    }
+
     static int countBusinessDaysBetween(LocalDate from, LocalDate to) {
         int count = 0;
         LocalDate day = from;

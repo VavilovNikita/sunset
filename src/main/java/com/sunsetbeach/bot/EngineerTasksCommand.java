@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * "Tasks" for an engineer (and, as the fallback, a manager - the rule of {@code PATCH /maintenance-tasks/{id}/status}):
- * the open and started maintenance tasks, each its own message with Start and Done.
+ * the open and started maintenance tasks, each its own message with Start and Done (Done asks "Close the task?" first).
  *
  * <p><b>A press goes through {@link MaintenanceTaskService#updateStatus}</b> - the same forward-only transition, the same
  * shortening of the room's block when a task is closed ({@code liftBlock}), the same audit entries - bound to the person
@@ -118,7 +118,7 @@ public class EngineerTasksCommand implements BotCommandHandler, BotActionHandler
 
     @Override
     public Set<String> kinds() {
-        return Set.of(Kinds.TASK_START, Kinds.TASK_DONE);
+        return Set.of(Kinds.TASK_START, Kinds.TASK_DONE, Kinds.TASK_DONE_YES, Kinds.TASK_DONE_NO);
     }
 
     @Override
@@ -126,6 +126,9 @@ public class EngineerTasksCommand implements BotCommandHandler, BotActionHandler
         // Asked again at the press: the switch, the person's function (a button can be days old) and the task.
         if (!ctx.settings().isEngineerTasksEnabled() || !BotAccess.engineerOrManagerPlus(ctx.user())) {
             throw new ForbiddenException("Not allowed to progress maintenance tasks");
+        }
+        if (Kinds.TASK_DONE.equals(action.getKind()) || Kinds.TASK_DONE_NO.equals(action.getKind())) {
+            return askOrLeave(ctx, action);
         }
         MaintenanceTaskStatus target = Kinds.TASK_START.equals(action.getKind()) ? MaintenanceTaskStatus.IN_PROGRESS : MaintenanceTaskStatus.DONE;
         UserEntity user = ctx.user();
@@ -147,6 +150,26 @@ public class EngineerTasksCommand implements BotCommandHandler, BotActionHandler
                 ? ctx.t(target == MaintenanceTaskStatus.DONE ? Key.TOAST_TASK_DONE : Key.TOAST_TASK_STARTED)
                 : ctx.t(Key.TOAST_TASK_ALREADY, Map.of("status", ctx.t(stateKey(task.getStatus()))));
         return List.of(taskMessage(ctx, task).editCurrent().toast(toast));
+    }
+
+    /**
+     * Done asks once, because closing cannot be taken back and puts a blocked room on sale; No shows the task as it
+     * is. A task somebody has closed meanwhile is just shown.
+     */
+    private List<BotReply> askOrLeave(BotContext ctx, StaffActionEntity action) {
+        MaintenanceTaskEntity task = taskRepository.findById(action.getSubjectId()).orElse(null);
+        if (task == null) {
+            return List.of(BotReply.toastOnly(ctx.t(Key.BOT_BUTTON_EXPIRED)));
+        }
+        BotReply shown = taskMessage(ctx, task).editCurrent();
+        if (task.getStatus() == MaintenanceTaskStatus.DONE || Kinds.TASK_DONE_NO.equals(action.getKind())) {
+            return List.of(shown);
+        }
+        boolean blocked = task.getBlockId() != null && blockRepository.existsById(task.getBlockId());
+        return List.of(BotReply.text(ctx.t(blocked ? Key.TASK_ASK_CLOSE_ROOM : Key.TASK_ASK_CLOSE, Map.of("task", shown.text())))
+                .row(BotReply.Button.of(ctx.t(Key.BTN_YES), Kinds.TASK_DONE_YES, task.getId()),
+                        BotReply.Button.of(ctx.t(Key.BTN_NO), Kinds.TASK_DONE_NO, task.getId()))
+                .editCurrent());
     }
 
     /** The task as one message; the buttons are only the moves that are still possible. */

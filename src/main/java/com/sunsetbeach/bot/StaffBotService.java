@@ -136,7 +136,8 @@ public class StaffBotService {
             Optional<UserEntity> user = linkedUser(update.chatId());
             boolean linking = "/stop".equals(command) || ("/start".equals(command) && text.contains(" "));
             if (user.isEmpty() || linking) {
-                channelService.handleUpdate(update);
+                // "Linked" brings the menu keyboard with it, so the first screen is not an empty chat.
+                channelService.handleUpdate(update, this::sendWithMenu);
                 return;
             }
             handleMessage(context(update.chatId(), null, null, user.get(), null), text, command);
@@ -233,12 +234,26 @@ public class StaffBotService {
         deliver(ctx, handler.handle(ctx, arguments));
     }
 
+    /** A chat that has just been linked: the text, with this person's menu under it. */
+    private void sendWithMenu(String chatId, String text) throws TelegramException {
+        UserEntity user = linkedUser(chatId).orElse(null);
+        if (user == null) {
+            telegram.sendMessage(chatId, text);
+            return;
+        }
+        sendMenu(context(chatId, null, null, user, null), text);
+    }
+
     private void sendMenu(BotContext ctx) {
+        sendMenu(ctx, ctx.t(Key.BOT_MENU));
+    }
+
+    private void sendMenu(BotContext ctx, String text) {
         List<BotCommandHandler> visible = menu.visible(ctx.user(), ctx.settings(), ctx.today());
         MenuPlan plan = new MenuPlan(ctx.chatId(), linkIdOf(ctx.chatId()), menu.signature(visible, ctx.language()),
                 menu.keyboard(visible, ctx.language()), menu.commands(visible, ctx.language()));
         try {
-            telegram.sendMessage(ctx.chatId(), ctx.t(Key.BOT_MENU), null, plan.keyboard());
+            telegram.sendMessage(ctx.chatId(), text, null, plan.keyboard());
             applied(plan);
         } catch (TelegramException e) {
             log.warn("Could not send the menu: {}", e.getMessage());

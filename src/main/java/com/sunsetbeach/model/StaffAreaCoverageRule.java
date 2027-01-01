@@ -30,6 +30,8 @@ public class StaffAreaCoverageRule {
 
   private String updatedByEmail;
 
+  private String updatedByName;
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime updatedAt;
 
@@ -104,6 +106,25 @@ public class StaffAreaCoverageRule {
     this.updatedByEmail = updatedByEmail;
   }
 
+  public StaffAreaCoverageRule updatedByName(String updatedByName) {
+    this.updatedByName = updatedByName;
+    return this;
+  }
+
+  /**
+   * Who set it by name (their email when the account has no name) - what screens show.
+   * @return updatedByName
+   */
+  
+  @JsonProperty("updatedByName")
+  public String getUpdatedByName() {
+    return updatedByName;
+  }
+
+  public void setUpdatedByName(String updatedByName) {
+    this.updatedByName = updatedByName;
+  }
+
   public StaffAreaCoverageRule updatedAt(OffsetDateTime updatedAt) {
     this.updatedAt = updatedAt;
     return this;
@@ -135,12 +156,13 @@ public class StaffAreaCoverageRule {
     return Objects.equals(this.staffArea, staffAreaCoverageRule.staffArea) &&
         Objects.equals(this.minimumWorking, staffAreaCoverageRule.minimumWorking) &&
         Objects.equals(this.updatedByEmail, staffAreaCoverageRule.updatedByEmail) &&
+        Objects.equals(this.updatedByName, staffAreaCoverageRule.updatedByName) &&
         Objects.equals(this.updatedAt, staffAreaCoverageRule.updatedAt);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(staffArea, minimumWorking, updatedByEmail, updatedAt);
+    return Objects.hash(staffArea, minimumWorking, updatedByEmail, updatedByName, updatedAt);
   }
 
   @Override
@@ -150,6 +172,7 @@ public class StaffAreaCoverageRule {
     sb.append("    staffArea: ").append(toIndentedString(staffArea)).append("\n");
     sb.append("    minimumWorking: ").append(toIndentedString(minimumWorking)).append("\n");
     sb.append("    updatedByEmail: ").append(toIndentedString(updatedByEmail)).append("\n");
+    sb.append("    updatedByName: ").append(toIndentedString(updatedByName)).append("\n");
     sb.append("    updatedAt: ").append(toIndentedString(updatedAt)).append("\n");
     sb.append("}");
     return sb.toString();

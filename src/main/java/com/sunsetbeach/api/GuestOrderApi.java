@@ -61,7 +61,7 @@ public interface GuestOrderApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"total\" : \"total\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
+                    String exampleString = "{ \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -113,12 +113,47 @@ public interface GuestOrderApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"total\" : \"total\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
+                    String exampleString = "{ \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
+     * GET /guest/orders : List the guest&#39;s own room-service orders of the stay in progress
+     * What the room-service page shows when the guest comes back to it: the orders this guest placed themselves on their own booking(s) that are &#x60;CHECKED_IN&#x60; now, newest first, whatever their status (a closed one is listed so the guest doesn&#39;t think it was lost and order again). Orders rung up by staff on the same booking (a spa bill, a takeaway) are not in it. Empty when the guest is not in the house. 
+     *
+     * @return The guest&#39;s room-service orders, newest first. (status code 200)
+     *         or Missing/invalid/expired guest token. (status code 401)
+     */
+    @RequestMapping(
+        method = RequestMethod.GET,
+        value = "/guest/orders",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<List<GuestOrderView>> listGuestOrders(
+        
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "[ { \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }, { \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" } ]";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -160,7 +195,7 @@ public interface GuestOrderApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"total\" : \"total\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
+                    String exampleString = "{ \"number\" : 6, \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"total\" : \"total\", \"staffNotice\" : \"staffNotice\", \"locationLabel\" : \"locationLabel\", \"id\" : \"id\", \"items\" : [ { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" }, { \"unitPrice\" : \"unitPrice\", \"note\" : \"note\", \"quantity\" : 0, \"name\" : \"name\" } ], \"status\" : \"OPEN\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

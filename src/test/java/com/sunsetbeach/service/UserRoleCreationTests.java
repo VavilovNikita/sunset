@@ -48,4 +48,14 @@ class UserRoleCreationTests extends AbstractIntegrationTest {
     private static String uniqueEmail() {
         return "staff-" + UUID.randomUUID() + "@example.com";
     }
+
+    @Test
+    void create_withoutARole_isAWaiter_neverAManager() {
+        assertThat(userService.create(new UserCreateInput("Nobody Chose")).getRole()).isEqualTo(Role.WAITER);
+    }
+
+    @Test
+    void create_withRoleStaff_succeeds() {
+        assertThat(userService.create(new UserCreateInput("Kim Kitchen").role(Role.STAFF)).getRole()).isEqualTo(Role.STAFF);
+    }
 }

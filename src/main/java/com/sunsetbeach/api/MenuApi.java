@@ -43,6 +43,7 @@ public interface MenuApi {
      *         or Body failed validation. (status code 400)
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Another item of this category already has this name (letter case and spacing ignored). (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.POST,
@@ -63,6 +64,11 @@ public interface MenuApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -187,7 +193,7 @@ public interface MenuApi {
 
     /**
      * GET /menu/{id} : Get a menu item by id
-     * Requires any authenticated staff session.
+     * Requires role &#x60;WAITER&#x60; or above.
      *
      * @param id  (required)
      * @return The menu item. (status code 200)
@@ -229,7 +235,7 @@ public interface MenuApi {
 
     /**
      * GET /menu : List all menu items
-     * Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER).
+     * Requires role &#x60;WAITER&#x60; or above.
      *
      * @return All menu items. (status code 200)
      *         or No valid JWT. (status code 401)
@@ -330,6 +336,7 @@ public interface MenuApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Menu item not found. (status code 404)
+     *         or Another item of this category already has this name (letter case and spacing ignored). Asked only when the name or the category changes. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.PATCH,
@@ -351,6 +358,11 @@ public interface MenuApi {
                 }
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

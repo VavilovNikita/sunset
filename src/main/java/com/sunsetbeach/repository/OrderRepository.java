@@ -14,6 +14,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<OrderEntity, String>, JpaSpecificationExecutor<OrderEntity> {
 
+    List<OrderEntity> findByTableIdAndStatusInOrderByNumberAsc(String tableId, Collection<OrderStatus> statuses);
+
+    /** Room-service orders guests placed themselves (no table, nobody on the staff opened them), newest first. */
+    List<OrderEntity> findByBookingIdInAndTableIdIsNullAndOpenedByUserIdIsNullOrderByNumberDesc(Collection<String> bookingIds);
+
     boolean existsByTableIdAndStatusIn(String tableId, Collection<OrderStatus> statuses);
 
     java.util.List<com.sunsetbeach.entity.OrderEntity> findByStatusIn(Collection<OrderStatus> statuses);

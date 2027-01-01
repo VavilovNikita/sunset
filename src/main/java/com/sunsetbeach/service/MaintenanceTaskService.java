@@ -175,12 +175,15 @@ public class MaintenanceTaskService {
 
     /**
      * Reuses {@link RoomUnitService#createBlock} as-is - same overlap warning, same validation -
-     * rather than reimplementing it. Rejected if this task already has a block.
+     * rather than reimplementing it. Rejected if this task already has a block that has not run
+     * out (extend that one, {@link #extendBlock}) and for a finished task: closing it is what lifts
+     * the block, so nothing would ever lift this one.
      */
     @Transactional
     public MaintenanceTaskBlockResult addBlock(String taskId, RoomUnitBlockInput input, String actorUserId) {
-        MaintenanceTaskEntity task = findEntity(taskId);
-        if (task.getBlockId() != null) {
+        MaintenanceTaskEntity task = findOpenForUpdate(taskId);
+        LocalDate today = LocalDate.now(clock);
+        if (task.getBlockId() != null && roomUnitBlockRepository.findById(task.getBlockId()).filter(b -> !b.getToDate().isBefore(today)).isPresent()) {
             throw new BadRequestException("This task already has a block");
         }
 
@@ -195,6 +198,31 @@ public class MaintenanceTaskService {
                 "Block linked to this task (" + DateText.iso(blockResult.getBlock().getFromDate()) + " to " + DateText.iso(blockResult.getBlock().getToDate()) + ")");
 
         return new MaintenanceTaskBlockResult(toDtos(List.of(saved)).get(0), blockResult);
+    }
+
+    /** The work takes longer than guessed: the task's own block lasts until {@code toDate} - see {@link RoomUnitService#extendBlock}. */
+    @Transactional
+    public MaintenanceTaskBlockResult extendBlock(String taskId, LocalDate toDate) {
+        MaintenanceTaskEntity task = findOpenForUpdate(taskId);
+        if (task.getBlockId() == null || roomUnitBlockRepository.findById(task.getBlockId()).isEmpty()) {
+            throw new ConflictException("This task has no room block to extend.");
+        }
+        RoomUnitBlockResult blockResult = roomUnitService.extendBlock(task.getRoomUnitId(), task.getBlockId(), toDate);
+        auditLogService.record(
+                AuditAction.MAINTENANCE_TASK_BLOCKED,
+                AuditEntityType.MAINTENANCE_TASK,
+                taskId,
+                "Block extended to " + DateText.date(toDate));
+        return new MaintenanceTaskBlockResult(toDtos(List.of(task)).get(0), blockResult);
+    }
+
+    /** Locked like {@link #updateStatus}: a task being closed at this moment doesn't get a block nobody will lift. */
+    private MaintenanceTaskEntity findOpenForUpdate(String taskId) {
+        MaintenanceTaskEntity task = maintenanceTaskRepository.findByIdForUpdate(taskId).orElseThrow(() -> new NotFoundException("Task not found"));
+        if (task.getStatus() == MaintenanceTaskStatus.DONE) {
+            throw new ConflictException("This task is done, so its room can't be blocked from it. Report the problem again, or block the room under Rates & availability.");
+        }
+        return task;
     }
 
     /**

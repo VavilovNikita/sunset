@@ -16,7 +16,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
- * Hierarchical: ADMIN > MANAGER > CASHIER > WAITER (see RoleHierarchy bean). A role check written as e.g. \"CASHIER\" is satisfied by CASHIER, MANAGER, or ADMIN. `/users/_**` is the one exception — hard-restricted to ADMIN regardless of hierarchy. 
+ * Hierarchical: ADMIN > MANAGER > CASHIER > WAITER > STAFF (see RoleHierarchy bean). `STAFF` (\"Staff (no POS)\") is for people who never touch the till: it signs in, reads its own schedule and the shift codes, and opens whatever its job functions open - no orders, tables, menu, folios, shifts or print queue (those start at `WAITER`). A role check written as e.g. \"CASHIER\" is satisfied by CASHIER, MANAGER, or ADMIN. `/users/_**` is the one exception — hard-restricted to ADMIN regardless of hierarchy. 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -28,7 +28,9 @@ public enum Role {
   
   CASHIER("CASHIER"),
   
-  WAITER("WAITER");
+  WAITER("WAITER"),
+  
+  STAFF("STAFF");
 
   private String value;
 

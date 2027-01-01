@@ -9,6 +9,7 @@ import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.Guest;
 import com.sunsetbeach.model.GuestCreateInput;
 import com.sunsetbeach.model.GuestDetail;
+import com.sunsetbeach.model.GuestMergeInput;
 import com.sunsetbeach.model.GuestUpdateInput;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.ValidationError;
@@ -37,7 +38,7 @@ public interface GuestsApi {
 
     /**
      * POST /guests : Create a guest
-     * Requires CASHIER or above. Never checks for a likely duplicate itself - &#x60;GET /guests?q&#x3D;&#x60; is how a caller checks first, and is expected to be called for exactly that reason (see &#x60;Guest&#x60;&#39;s own description on why merging is out of scope). 
+     * Requires CASHIER or above. Never checks for a likely duplicate itself - &#x60;GET /guests?q&#x3D;&#x60; is how a caller checks first, and is expected to be called for exactly that reason (see also &#x60;POST /guests/{id}/merge&#x60;). 
      *
      * @param guestCreateInput  (required)
      * @return Guest created. (status code 201)
@@ -187,8 +188,71 @@ public interface GuestsApi {
 
 
     /**
+     * POST /guests/{id}/merge : Merge a duplicate guest card into this one
+     * Requires MANAGER or above. &#x60;duplicateGuestId&#x60;&#39;s bookings, guest account and email history move to this card, its tags are added, VIP stays if either card had it, a missing email, phone or date of birth is filled from it; its notes, and an email, phone, name or date of birth that differs, are added to this card&#39;s notes. Then the duplicate card is deleted. One transaction; cannot be undone. Recorded in the audit log. 
+     *
+     * @param id  (required)
+     * @param guestMergeInput  (required)
+     * @return The card that stays. (status code 200)
+     *         or Request failed validation. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or One of the two cards was not found. (status code 404)
+     *         or Both cards have a guest account, or the notes of both together are too long. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.POST,
+        value = "/guests/{id}/merge",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<Guest> mergeGuests(
+         @PathVariable("id") String id,
+         @Valid @RequestBody GuestMergeInput guestMergeInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"notes\" : \"notes\", \"phone\" : \"phone\", \"name\" : \"name\", \"dateOfBirth\" : \"dateOfBirth\", \"id\" : \"id\", \"vip\" : true, \"email\" : \"email\", \"tags\" : [ \"tags\", \"tags\" ], \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : { \"formErrors\" : [ ], \"fieldErrors\" : { \"guestEmail\" : [ \"Invalid email\" ] } } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * GET /guests : Search guests by name, email, or phone
-     * Requires CASHIER or above. Case-insensitive substring match against &#x60;name&#x60;, &#x60;email&#x60;, or &#x60;phone&#x60; - one field checked matches, not all three - same mechanism as the existing &#x60;GET /bookings?guestName&#x3D;&#x60; filter, widened to the three fields a guest card actually has. &#x60;q&#x60; empty or omitted returns every guest (newest first) rather than erroring, matching &#x60;GET /bookings?guestName&#x3D;&#x60;&#39;s own precedent - useful for a small property&#39;s guest list, not only for lookup. Powers both the standalone guest search screen and, on the client side, the booking-detail/check-in link action: that action calls this endpoint with the booking&#39;s own &#x60;guestEmail&#x60; and then its &#x60;guestPhone&#x60; to surface likely matches without the reception user typing anything, and with the entered value on plain guest creation to warn before making a duplicate - both are pure client-side uses of this one endpoint, not separate operations. 
+     * Requires CASHIER or above. Matches &#x60;name&#x60; (every word typed, in any order, accents ignored), &#x60;email&#x60; (part of it) or &#x60;phone&#x60; (digits only: spaces, dashes, &#x60;+66&#x60; and a leading 0 make no difference) - one field is enough. &#x60;q&#x60; empty or omitted returns every guest (newest first) rather than erroring, matching &#x60;GET /bookings?guestName&#x3D;&#x60;&#39;s own precedent - useful for a small property&#39;s guest list, not only for lookup. Powers both the standalone guest search screen and, on the client side, the booking-detail/check-in link action: that action calls this endpoint with the booking&#39;s own &#x60;guestEmail&#x60; and then its &#x60;guestPhone&#x60; to surface likely matches without the reception user typing anything, and with the entered value on plain guest creation to warn before making a duplicate - both are pure client-side uses of this one endpoint, not separate operations. 
      *
      * @param q  (optional)
      * @return Matching guests, newest first. (status code 200)

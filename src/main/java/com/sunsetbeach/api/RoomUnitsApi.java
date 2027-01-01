@@ -106,6 +106,7 @@ public interface RoomUnitsApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Room unit not found. (status code 404)
+     *         or The room already has a block on one of these days. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.POST,
@@ -122,6 +123,11 @@ public interface RoomUnitsApi {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
                     String exampleString = "{ \"affectedBookings\" : [ { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" }, { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" } ], \"warning\" : \"warning\", \"block\" : { \"fromDate\" : \"fromDate\", \"createdByEmail\" : \"createdByEmail\", \"reason\" : \"reason\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"toDate\" : \"toDate\", \"maintenanceTask\" : { \"description\" : \"description\", \"taskId\" : \"taskId\", \"status\" : \"OPEN\" }, \"responsibleFunction\" : \"ENGINEER\", \"id\" : \"id\", \"roomUnitId\" : \"roomUnitId\" }, \"affectedUnassignedBookings\" : [ { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" }, { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" } ] }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -347,7 +353,7 @@ public interface RoomUnitsApi {
 
     /**
      * GET /room-units : List physical rooms
-     * Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER) - room numbers aren&#39;t sensitive, and e.g. a CASHIER needs this to pick a candidate before calling &#x60;PUT /bookings/{id}/room-unit&#x60;. Manual blocks (&#x60;GET /room-units/{id}/blocks&#x60;) are a separate, more restricted resource - see that operation. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function (they file tasks by room) - room numbers aren&#39;t sensitive, and e.g. a CASHIER needs this to pick a candidate before calling &#x60;PUT /bookings/{id}/room-unit&#x60;. Manual blocks (&#x60;GET /room-units/{id}/blocks&#x60;) are a separate, more restricted resource - see that operation. 
      *
      * @param roomId Filter to units of a single room type. (optional)
      * @return Matching room units. (status code 200)

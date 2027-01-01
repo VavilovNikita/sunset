@@ -26,7 +26,11 @@ final class SlidingWindowBuckets {
     }
 
     static void evictIdle(ConcurrentHashMap<String, Deque<Instant>> buckets, Duration window) {
-        Instant cutoff = Instant.now().minus(window);
+        evictIdle(buckets, window, Instant.now());
+    }
+
+    static void evictIdle(ConcurrentHashMap<String, Deque<Instant>> buckets, Duration window, Instant now) {
+        Instant cutoff = now.minus(window);
         for (String key : buckets.keySet()) {
             buckets.computeIfPresent(key, (k, attempts) -> {
                 Instant oldest;

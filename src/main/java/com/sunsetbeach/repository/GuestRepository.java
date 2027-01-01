@@ -1,29 +1,41 @@
 package com.sunsetbeach.repository;
 
 import com.sunsetbeach.entity.GuestEntity;
+import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface GuestRepository extends JpaRepository<GuestEntity, String> {
+public interface GuestRepository extends JpaRepository<GuestEntity, String>, JpaSpecificationExecutor<GuestEntity> {
 
-    /**
-     * Case-insensitive substring match against name, email, or phone - one field matching is
-     * enough, not all three. Backs {@code GET /guests?q=}, including its client-side reuse for
-     * seeding the booking-detail/check-in link action from a booking's own snapshot fields and
-     * for the create-time duplicate warning - see the operation's own description in
-     * openapi.yaml.
-     */
-    @Query("""
-        SELECT g FROM GuestEntity g
-        WHERE :pattern IS NULL
-           OR LOWER(g.name) LIKE :pattern
-           OR LOWER(g.email) LIKE :pattern
-           OR LOWER(g.phone) LIKE :pattern
-        ORDER BY g.createdAt DESC
-        """)
-    List<GuestEntity> search(@Param("pattern") String pattern);
+    /** The two cards of a merge, locked in one order so two merges of the same pair can't deadlock. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT g FROM GuestEntity g WHERE g.id IN :ids ORDER BY g.id")
+    List<GuestEntity> findByIdsForUpdate(@Param("ids") Collection<String> ids);
+
+    /** A merge: every booking of one card goes to the other. Native, so {@code Booking.updatedAt} stays - reports date a cancellation by it. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE \"Booking\" SET \"guestId\" = :toId WHERE \"guestId\" = :fromId", nativeQuery = true)
+    int moveBookings(@Param("fromId") String fromId, @Param("toId") String toId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "UPDATE \"GuestAccount\" SET \"guestId\" = :toId WHERE \"guestId\" = :fromId", nativeQuery = true)
+    int moveAccount(@Param("fromId") String fromId, @Param("toId") String toId);
+
+    /** One email of a type per booking is the table's own rule: a row the other card already has stays behind. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+        UPDATE "GuestEmailLog" l SET "guestId" = :toId
+        WHERE l."guestId" = :fromId
+          AND NOT EXISTS (SELECT 1 FROM "GuestEmailLog" k
+                          WHERE k."guestId" = :toId AND k."bookingId" = l."bookingId" AND k.type = l.type)
+        """, nativeQuery = true)
+    int moveEmailLog(@Param("fromId") String fromId, @Param("toId") String toId);
 
     /** Exact match on trimmed, lowercased email - {@code normalizedEmail} must already be both. Can return several rows: Guest.email has no unique constraint. */
     @Query("SELECT g FROM GuestEntity g WHERE LOWER(TRIM(g.email)) = :normalizedEmail")

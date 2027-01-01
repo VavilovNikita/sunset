@@ -13,6 +13,7 @@ import com.sunsetbeach.repository.RosterEntryRepository;
 import com.sunsetbeach.repository.ShiftChangeRequestRepository;
 import com.sunsetbeach.repository.ShiftCodeRepository;
 import com.sunsetbeach.service.ShiftChangeRequestService;
+import com.sunsetbeach.service.ShiftChangeRequestService.Rejection;
 import com.sunsetbeach.service.ShiftLabels;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,7 +91,8 @@ public class MyShiftsCommand implements BotCommandHandler {
         lines.add(ctx.t(Key.SHIFTS_TITLE, days_));
         BotReply reply = null;
         List<List<Button>> rows = new ArrayList<>();
-        String area = ctx.user().getStaffArea() == null ? "" : " - " + ctx.user().getStaffArea().getValue();
+        String area = ctx.user().getStaffArea() == null ? "" : " - " + BotText.area(ctx.user().getStaffArea(), ctx.language());
+        boolean tooLate = false;
         for (RosterEntryEntity entry : entries) {
             ShiftCodeEntity code = codes.get(entry.getShiftCodeId());
             ShiftChangeRequestEntity waiting = pending.get(entry.getId());
@@ -109,16 +112,25 @@ public class MyShiftsCommand implements BotCommandHandler {
             if (waiting != null) {
                 row.add(Button.of(ctx.t(Key.BTN_WITHDRAW, dateParams), NotificationAction.Kinds.SHIFT_REQUEST_CANCEL, waiting.getId()));
             } else {
-                if (requestService.check(ctx.user(), entry, ShiftChangeRequestType.MOVE).isEmpty()) {
+                Optional<Rejection> moveProblem = requestService.check(ctx.user(), entry, ShiftChangeRequestType.MOVE);
+                Optional<Rejection> deleteProblem = requestService.check(ctx.user(), entry, ShiftChangeRequestType.DELETE);
+                // Today's shift has no buttons because it is today; a later one without them needs a word.
+                tooLate |= entry.getDate().isAfter(ctx.today())
+                        && (moveProblem.filter(Rejection.TOO_LATE::equals).isPresent() || deleteProblem.filter(Rejection.TOO_LATE::equals).isPresent());
+                if (moveProblem.isEmpty()) {
                     row.add(Button.of(ctx.t(Key.BTN_MOVE, dateParams), NotificationAction.Kinds.SHIFT_MOVE, entry.getId()));
                 }
-                if (requestService.check(ctx.user(), entry, ShiftChangeRequestType.DELETE).isEmpty()) {
+                if (deleteProblem.isEmpty()) {
                     row.add(Button.of(ctx.t(Key.BTN_DELETE, dateParams), NotificationAction.Kinds.SHIFT_DELETE, entry.getId()));
                 }
             }
             if (!row.isEmpty()) {
                 rows.add(row);
             }
+        }
+        if (tooLate) {
+            lines.add("");
+            lines.add(ctx.t(Key.SHIFTS_TOO_LATE, Map.of("hours", String.valueOf(ctx.settings().getRequestMinHoursBefore()))));
         }
         reply = BotReply.text(String.join("\n", lines));
         rows.forEach(reply::row);

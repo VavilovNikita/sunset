@@ -12,7 +12,6 @@ import com.sunsetbeach.notification.NotificationMessages;
 import com.sunsetbeach.entity.AttendancePunchEntity;
 import com.sunsetbeach.entity.NotificationEntity;
 import com.sunsetbeach.repository.AttendanceDeviceRepository;
-import com.sunsetbeach.repository.AttendancePunchRepository;
 import com.sunsetbeach.repository.NotificationRepository;
 import com.sunsetbeach.repository.TerminalSilenceEpisodeRepository;
 import com.sunsetbeach.repository.UserRepository;
@@ -70,7 +69,7 @@ public class NotificationScanService {
     private final AttendanceDeviceRepository deviceRepository;
     private final TerminalSilenceEpisodeRepository episodeRepository;
     private final UserRepository userRepository;
-    private final AttendancePunchRepository punchRepository;
+    private final AttendanceWorkDays workDays;
     private final NotificationRepository notificationRepository;
     private final Clock clock;
     private final TransactionTemplate tx;
@@ -84,7 +83,7 @@ public class NotificationScanService {
             AttendanceDeviceRepository deviceRepository,
             TerminalSilenceEpisodeRepository episodeRepository,
             UserRepository userRepository,
-            AttendancePunchRepository punchRepository,
+            AttendanceWorkDays workDays,
             NotificationRepository notificationRepository,
             Clock clock,
             PlatformTransactionManager transactionManager) {
@@ -96,7 +95,7 @@ public class NotificationScanService {
         this.deviceRepository = deviceRepository;
         this.episodeRepository = episodeRepository;
         this.userRepository = userRepository;
-        this.punchRepository = punchRepository;
+        this.workDays = workDays;
         this.notificationRepository = notificationRepository;
         this.clock = clock;
         this.tx = new TransactionTemplate(transactionManager);
@@ -223,10 +222,9 @@ public class NotificationScanService {
             return;
         }
         LocalDateTime now = LocalDateTime.now(clock);
-        LocalDate today = now.toLocalDate();
         List<TodayShiftStatus> board = attendanceService.getTodayShiftBoard();
         try {
-            scanArrivals(board, today);
+            scanArrivals(board);
         } catch (RuntimeException e) {
             log.error("Arrival-after-absence scan failed", e);
         }
@@ -242,7 +240,8 @@ public class NotificationScanService {
             long minutes = Duration.between(intervalStart, now).toMinutes();
             int interval = intervalNumber(status, intervalStart.toLocalTime());
             String employeeId = status.getEmployeeUserId();
-            String key = employeeId + ":" + today + ":" + interval;
+            // The day the shift began, not today: a night shift's alert must stay one alert after midnight.
+            String key = employeeId + ":" + status.getDate() + ":" + interval;
             Map<String, String> params = Map.of(
                     "name", status.getEmployeeName(), "time", intervalStart.format(HHMM), NotificationService.PATH, ATTENDANCE_PATH);
             try {
@@ -269,24 +268,21 @@ public class NotificationScanService {
      * after the interval's planned start (an absence means no punch covered it until now), and its own
      * dedupKey makes a repeated pass silent. Quiet hours apply as for any notification.
      */
-    private void scanArrivals(List<TodayShiftStatus> board, LocalDate today) {
+    private void scanArrivals(List<TodayShiftStatus> board) {
         for (TodayShiftStatus status : board) {
             if (Boolean.TRUE.equals(status.getUnscheduled())
                     || (status.getState() != TodayShiftState.ON_SHIFT && status.getState() != TodayShiftState.FINISHED)) {
                 continue;
             }
             String employeeId = status.getEmployeeUserId();
-            String prefix = "ABSENT:" + employeeId + ":" + today + ":";
+            LocalDate day = LocalDate.parse(status.getDate());
+            String prefix = "ABSENT:" + employeeId + ":" + day + ":";
             List<NotificationEntity> absences = notificationRepository.findByDedupKeyStartingWith(prefix);
             if (absences.isEmpty()) {
                 continue;
             }
             var code = status.getShiftCode();
-            List<AttendancePunchEntity> punches = punchRepository
-                    .findByPunchAtBetweenAndVoidedAtIsNullOrderByEmployeeUserIdAscPunchAtAsc(today.atStartOfDay(), today.plusDays(1).atStartOfDay())
-                    .stream()
-                    .filter(p -> p.getEmployeeUserId().equals(employeeId))
-                    .toList();
+            List<AttendancePunchEntity> punches = workDays.forEmployee(employeeId, day, day).getOrDefault(day, List.of());
             for (String interval : absences.stream().map(a -> a.getDedupKey().substring(prefix.length())).distinct().toList()) {
                 LocalTime plannedStart = null;
                 if (code != null) {
@@ -296,13 +292,15 @@ public class NotificationScanService {
                 if (plannedStart == null) {
                     continue;
                 }
-                LocalDateTime start = today.atTime(plannedStart);
+                LocalDateTime start = day.atTime(plannedStart);
                 var plannedEnd = "2".equals(interval) ? code.getEndTime2() : code.getEndTime1();
                 if (!plannedEnd.isPresent()) {
                     continue;
                 }
                 // "Arrived" is the shared presence rule, not a second reading of the punches.
-                var arrival = AttendancePunchPairing.presenceIn(punches, start, today.atTime(LocalTime.parse(plannedEnd.get())), LocalDateTime.now(clock));
+                LocalTime end = LocalTime.parse(plannedEnd.get());
+                LocalDateTime endAt = (ShiftTimes.endsNextDay(plannedStart, end) ? day.plusDays(1) : day).atTime(end);
+                var arrival = AttendancePunchPairing.presenceIn(punches, start, endAt, LocalDateTime.now(clock));
                 if (arrival.isEmpty()) {
                     continue;
                 }
@@ -317,7 +315,7 @@ public class NotificationScanService {
                         "minutes", String.valueOf(Math.max(0, Duration.between(start, at).toMinutes())),
                         NotificationService.PATH, ATTENDANCE_PATH);
                 try {
-                    String key = "ARRIVED:" + employeeId + ":" + today + ":" + interval;
+                    String key = "ARRIVED:" + employeeId + ":" + day + ":" + interval;
                     tx.executeWithoutResult(s -> notificationService.raise(
                             NotificationType.ABSENT, NotificationMessages.Key.ARRIVED_AFTER_ABSENT, recipients, params, key));
                 } catch (RuntimeException e) {

@@ -5,6 +5,7 @@ import com.sunsetbeach.entity.PrinterEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.NotFoundException;
+import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.mapper.PrintJobMapper;
 import com.sunsetbeach.mapper.PrinterMapper;
 import com.sunsetbeach.mapper.TimestampFormat;
@@ -52,6 +53,7 @@ public class PrinterService {
     private final PrintJobMapper printJobMapper;
     private final PrintService printService;
     private final AuditLogService auditLogService;
+    private final PrinterAddressGuard addressGuard;
     private final Clock clock;
 
     public PrinterService(
@@ -61,7 +63,9 @@ public class PrinterService {
             PrintJobMapper printJobMapper,
             PrintService printService,
             AuditLogService auditLogService,
+            PrinterAddressGuard addressGuard,
             Clock clock) {
+        this.addressGuard = addressGuard;
         this.clock = clock;
         this.printerRepository = printerRepository;
         this.printJobRepository = printJobRepository;
@@ -103,6 +107,7 @@ public class PrinterService {
         if (isActive(input)) {
             requireNoActiveConflict(input.getDepartment(), null);
         }
+        requireLanAddress(input.getHost());
         PrinterEntity entity = new PrinterEntity();
         printerMapper.applyInput(entity, input);
         try {
@@ -121,6 +126,11 @@ public class PrinterService {
         PrinterEntity entity = findOrThrow(id);
         if (isActive(input)) {
             requireNoActiveConflict(input.getDepartment(), id);
+        }
+        // Only a new address is asked about: renaming or switching off a printer that is unplugged, or whose name does
+        // not resolve right now, has nothing to do with where it is.
+        if (!entity.getHost().equalsIgnoreCase(input.getHost().trim())) {
+            requireLanAddress(input.getHost());
         }
         String name = entity.getName();
         PrinterDepartment department = entity.getDepartment();
@@ -279,6 +289,14 @@ public class PrinterService {
         return STAFF_VISIBLE_DOCUMENT_TYPES.contains(type);
     }
 
+    private void requireLanAddress(String host) {
+        try {
+            addressGuard.resolve(host);
+        } catch (PrinterAddressGuard.RefusedHostException e) {
+            throw ValidationException.field("host", e.getMessage());
+        }
+    }
+
     private static boolean isActive(PrinterInput input) {
         return input.getIsActive() == null || input.getIsActive();
     }
@@ -297,7 +315,7 @@ public class PrinterService {
     }
 
     private byte[] buildTestPagePayload(PrinterCodepage codepage) {
-        return new EscPosBuilder(codepage)
+        EscPosBuilder page = new EscPosBuilder(codepage)
                 .center(true)
                 .bold(true)
                 .line("TEST PAGE")
@@ -305,8 +323,22 @@ public class PrinterService {
                 .line(TimestampFormat.readableHotel(TimestampFormat.nowUtc(clock), clock))
                 .center(false)
                 .divider()
-                .line("If you can read this, the host, port, and codepage are configured correctly.")
-                .cutAndBuild();
+                .line("The address and port are correct.")
+                .divider();
+        // The letters are the point: English prints the same with any code page, so a page without them passed a printer
+        // that then printed dish names as garbage.
+        if (codepage == PrinterCodepage.TIS620) {
+            page.line("Thai:")
+                    .line("\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 \u0e1c\u0e31\u0e14\u0e44\u0e17\u0e22 \u0e15\u0e49\u0e21\u0e22\u0e33\u0e01\u0e38\u0e49\u0e07")
+                    .line("The line above must be readable Thai.")
+                    .line("If not, this printer needs another codepage.");
+        } else {
+            page.line("Accents: caf\u00e9, jalape\u00f1o, cr\u00e8me br\u00fbl\u00e9e, M\u00fcnchen")
+                    .line("The letters above must be readable.")
+                    .line("This codepage has no Thai letters:")
+                    .line("for Thai choose TIS620 in the settings.");
+        }
+        return page.cutAndBuild();
     }
 
     private PrinterEntity findOrThrow(String id) {

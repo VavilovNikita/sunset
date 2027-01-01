@@ -41,6 +41,8 @@ public class OrderItemVoid {
 
   private String voidedByEmail;
 
+  private String voidedByName;
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime voidedAt;
 
@@ -235,6 +237,25 @@ public class OrderItemVoid {
     this.voidedByEmail = voidedByEmail;
   }
 
+  public OrderItemVoid voidedByName(String voidedByName) {
+    this.voidedByName = voidedByName;
+    return this;
+  }
+
+  /**
+   * Who voided it by name (their email when the account has no name) - what screens show.
+   * @return voidedByName
+   */
+  
+  @JsonProperty("voidedByName")
+  public String getVoidedByName() {
+    return voidedByName;
+  }
+
+  public void setVoidedByName(String voidedByName) {
+    this.voidedByName = voidedByName;
+  }
+
   public OrderItemVoid voidedAt(OffsetDateTime voidedAt) {
     this.voidedAt = voidedAt;
     return this;
@@ -272,12 +293,13 @@ public class OrderItemVoid {
         Objects.equals(this.reason, orderItemVoid.reason) &&
         Objects.equals(this.voidedByUserId, orderItemVoid.voidedByUserId) &&
         Objects.equals(this.voidedByEmail, orderItemVoid.voidedByEmail) &&
+        Objects.equals(this.voidedByName, orderItemVoid.voidedByName) &&
         Objects.equals(this.voidedAt, orderItemVoid.voidedAt);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, menuItemId, quantity, unitPrice, note, sentAt, reason, voidedByUserId, voidedByEmail, voidedAt);
+    return Objects.hash(id, menuItemId, quantity, unitPrice, note, sentAt, reason, voidedByUserId, voidedByEmail, voidedByName, voidedAt);
   }
 
   @Override
@@ -293,6 +315,7 @@ public class OrderItemVoid {
     sb.append("    reason: ").append(toIndentedString(reason)).append("\n");
     sb.append("    voidedByUserId: ").append(toIndentedString(voidedByUserId)).append("\n");
     sb.append("    voidedByEmail: ").append(toIndentedString(voidedByEmail)).append("\n");
+    sb.append("    voidedByName: ").append(toIndentedString(voidedByName)).append("\n");
     sb.append("    voidedAt: ").append(toIndentedString(voidedAt)).append("\n");
     sb.append("}");
     return sb.toString();

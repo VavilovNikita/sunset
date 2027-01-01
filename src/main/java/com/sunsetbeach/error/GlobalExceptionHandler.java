@@ -11,6 +11,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import java.nio.file.InvalidPathException;
 import java.time.format.DateTimeParseException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -134,6 +135,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DateTimeParseException.class)
     public ResponseEntity<ErrorMessage> handleUnparsableDate(DateTimeParseException ex) {
         return ResponseEntity.badRequest().body(new ErrorMessage("Invalid date or time: " + ex.getParsedString()));
+    }
+
+    /** A file name the server's file system cannot even spell (an emoji, a NUL): there is no such file. */
+    @ExceptionHandler(InvalidPathException.class)
+    public ResponseEntity<ErrorMessage> handleUnspellableFileName(InvalidPathException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorMessage("Not found"));
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

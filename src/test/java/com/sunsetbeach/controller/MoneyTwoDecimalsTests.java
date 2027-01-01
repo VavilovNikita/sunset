@@ -211,6 +211,18 @@ class MoneyTwoDecimalsTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRoomPriceTooLongForTheDatabase_is400OnThePrice_notA500() throws Exception {
+        String range = "{\"from\":\"2033-06-01\",\"to\":\"2033-06-01\",\"price\":";
+        for (String price : java.util.List.of("1000000", "1000000000000")) {
+            String text = body(mockMvc.perform(patch("/pricing/" + room.getId()).header("Authorization", adminAuth)
+                    .contentType(MediaType.APPLICATION_JSON).content(range + price + "}")).andExpect(status().isBadRequest())).toString();
+            assertThat(text).contains("price").contains("less than ฿1,000,000");
+        }
+        mockMvc.perform(patch("/pricing/" + room.getId()).header("Authorization", adminAuth)
+                .contentType(MediaType.APPLICATION_JSON).content(range + "999999.99}")).andExpect(status().isOk());
+    }
+
+    @Test
     void aFolioPayment_ofThreeDecimals_is400_andRecordsNothing() throws Exception {
         Booking b = booking(2);
         refused(postJson("/bookings/" + b.getId() + "/folio-payments", adminAuth, "{\"method\":\"CASH\",\"amount\":\"" + THREE + "\"}"), "amount");

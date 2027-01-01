@@ -87,8 +87,8 @@ public class RoomServiceOrderingService {
         Order created = orderService.create(new OrderCreateInput().bookingId(bookingId), null);
         guestRequests.madeOrder(requestKey, created.getId());
         orderService.addItems(created.getId(), items);
-        orderService.update(created.getId(), new OrderUpdateInput().status(OrderStatus.SENT));
-        return toGuestOrderView(created.getId());
+        String printWarning = orderService.update(created.getId(), new OrderUpdateInput().status(OrderStatus.SENT)).getPrintWarning();
+        return toGuestOrderView(created.getId()).staffNotice(OrderService.guestNotice(printWarning));
     }
 
     /**
@@ -111,8 +111,26 @@ public class RoomServiceOrderingService {
         }
         guestRequests.madeOrder(requestKey, orderId);
         orderService.requirePubliclyOrderable(items);
-        orderService.addItems(orderId, items);
-        return toGuestOrderView(orderId);
+        String printWarning = orderService.addItems(orderId, items).getPrintWarning();
+        return toGuestOrderView(orderId).staffNotice(OrderService.guestNotice(printWarning));
+    }
+
+    /**
+     * What the guest has ordered during the stay they are in now, newest first - the page lost it on a reload, and they
+     * ordered again. Only orders guests placed themselves: a bill staff opened on the booking is not theirs to add to here.
+     */
+    @Transactional(readOnly = true)
+    public List<GuestOrderView> listForCurrentStay(String guestEmail) {
+        List<String> bookingIds = bookingRepository.findByGuestEmailIgnoreCaseOrderByCreatedAtDesc(guestEmail).stream()
+                .filter(b -> b.getOccupancyStatus() == OccupancyStatus.CHECKED_IN)
+                .map(BookingEntity::getId)
+                .toList();
+        if (bookingIds.isEmpty()) {
+            return List.of();
+        }
+        return orderRepository.findByBookingIdInAndTableIdIsNullAndOpenedByUserIdIsNullOrderByNumberDesc(bookingIds).stream()
+                .map(o -> toGuestOrderView(o.getId()))
+                .toList();
     }
 
     /** Ownership check only, no {@code CHECKED_IN} requirement - a guest should still see their own room-service receipt after checkout. */

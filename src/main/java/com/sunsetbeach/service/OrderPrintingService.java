@@ -22,6 +22,7 @@ import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.UserNames;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -311,7 +312,7 @@ public class OrderPrintingService {
         if (payment != null) {
             if (payment.getMethod() == PaymentMethod.ROOM_CHARGE && booking != null) {
                 paymentLines = List.of(
-                        "Charged to room: " + orderRooms.labelAt(booking, payment.getCreatedAt()).orElseGet(() -> booking.getRoom().getName()),
+                        "Charged to room: " + orderRooms.describeAt(booking, payment.getCreatedAt()),
                         "Guest: " + booking.getGuestName(),
                         "Booking #" + shortId(booking.getId()));
             } else {
@@ -359,7 +360,7 @@ public class OrderPrintingService {
         if (userId == null) {
             return "Room service";
         }
-        return userRepository.findById(userId).map(u -> u.getEmail()).orElse(userId);
+        return userRepository.findById(userId).map(UserNames::of).orElse(userId);
     }
 
     private static String zoneLabel(Zone zone) {

@@ -28,6 +28,8 @@ public class BookingPosOrder {
 
   private String orderId;
 
+  private Long orderNumber;
+
   private String amount;
 
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
@@ -43,8 +45,9 @@ public class BookingPosOrder {
   /**
    * Constructor with only required parameters
    */
-  public BookingPosOrder(String orderId, String amount, OffsetDateTime paidAt, List<@Valid BookingPosOrderItem> items) {
+  public BookingPosOrder(String orderId, Long orderNumber, String amount, OffsetDateTime paidAt, List<@Valid BookingPosOrderItem> items) {
     this.orderId = orderId;
+    this.orderNumber = orderNumber;
     this.amount = amount;
     this.paidAt = paidAt;
     this.items = items;
@@ -67,6 +70,25 @@ public class BookingPosOrder {
 
   public void setOrderId(String orderId) {
     this.orderId = orderId;
+  }
+
+  public BookingPosOrder orderNumber(Long orderNumber) {
+    this.orderNumber = orderNumber;
+    return this;
+  }
+
+  /**
+   * `Order.number` - the number printed on the receipt (\"#1234\").
+   * @return orderNumber
+   */
+  @NotNull 
+  @JsonProperty("orderNumber")
+  public Long getOrderNumber() {
+    return orderNumber;
+  }
+
+  public void setOrderNumber(Long orderNumber) {
+    this.orderNumber = orderNumber;
   }
 
   public BookingPosOrder amount(String amount) {
@@ -144,6 +166,7 @@ public class BookingPosOrder {
     }
     BookingPosOrder bookingPosOrder = (BookingPosOrder) o;
     return Objects.equals(this.orderId, bookingPosOrder.orderId) &&
+        Objects.equals(this.orderNumber, bookingPosOrder.orderNumber) &&
         Objects.equals(this.amount, bookingPosOrder.amount) &&
         Objects.equals(this.paidAt, bookingPosOrder.paidAt) &&
         Objects.equals(this.items, bookingPosOrder.items);
@@ -151,7 +174,7 @@ public class BookingPosOrder {
 
   @Override
   public int hashCode() {
-    return Objects.hash(orderId, amount, paidAt, items);
+    return Objects.hash(orderId, orderNumber, amount, paidAt, items);
   }
 
   @Override
@@ -159,6 +182,7 @@ public class BookingPosOrder {
     StringBuilder sb = new StringBuilder();
     sb.append("class BookingPosOrder {\n");
     sb.append("    orderId: ").append(toIndentedString(orderId)).append("\n");
+    sb.append("    orderNumber: ").append(toIndentedString(orderNumber)).append("\n");
     sb.append("    amount: ").append(toIndentedString(amount)).append("\n");
     sb.append("    paidAt: ").append(toIndentedString(paidAt)).append("\n");
     sb.append("    items: ").append(toIndentedString(items)).append("\n");

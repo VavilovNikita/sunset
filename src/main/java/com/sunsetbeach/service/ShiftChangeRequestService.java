@@ -642,7 +642,7 @@ public class ShiftChangeRequestService {
 
     private static String coverageLine(StaffArea area, int minimum, LocalDate date, int working, NotificationLanguage l) {
         return NotificationMessages.render(working < minimum ? Key.FRAG_COVERAGE_BELOW : Key.FRAG_COVERAGE_OK, l, Map.of(
-                "area", area.getValue(), "working", String.valueOf(working), "date", BotText.date(date, l), "minimum", String.valueOf(minimum)));
+                "area", BotText.area(area, l), "working", String.valueOf(working), "date", BotText.date(date, l), "minimum", String.valueOf(minimum)));
     }
 
     /** The request as a decider reads it - who, what, why and the coverage - in one language (the bot's list of waiting requests). */

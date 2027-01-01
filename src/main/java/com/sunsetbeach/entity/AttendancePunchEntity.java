@@ -65,6 +65,9 @@ public class AttendancePunchEntity {
 
     private String voidReason;
 
+    // Only where an administrator said which work day this is (a day correction, V190). Null: AttendanceWorkDays works it out.
+    private java.time.LocalDate workDate;
+
     public String getId() {
         return id;
     }
@@ -159,6 +162,14 @@ public class AttendancePunchEntity {
 
     public String getVoidReason() {
         return voidReason;
+    }
+
+    public java.time.LocalDate getWorkDate() {
+        return workDate;
+    }
+
+    public void setWorkDate(java.time.LocalDate workDate) {
+        this.workDate = workDate;
     }
 
     public boolean isVoided() {

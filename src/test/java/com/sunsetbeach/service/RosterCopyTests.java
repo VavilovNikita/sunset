@@ -101,6 +101,19 @@ class RosterCopyTests extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRetiredCode_isNotCopied_norAssigned() {
+        shiftCodeService.updateActive(codeV1.getId(), false, false);
+
+        RosterCopyResult result = rosterService.copyMonth(new RosterCopyInput(2027, 4), manager.getId());
+
+        assertThat(aprilOf(employee)).isEmpty();
+        assertThat(result.getSkippedNoCurrentCode()).isPositive();
+        assertThatThrownBy(() -> rosterService.createEntry(
+                        new com.sunsetbeach.model.RosterEntryCreateInput(employee.getId(), "2027-04-10", codeV1.getId()), manager.getId()))
+                .hasMessageContaining("is retired");
+    }
+
+    @Test
     void sickLeave_isNeverCopied_andIsCountedOnItsOwn() {
         ShiftCode mc = shiftCodeService.create(
                 new com.sunsetbeach.model.ShiftCodeCreateInput(
@@ -160,10 +173,10 @@ class RosterCopyTests extends AbstractIntegrationTest {
     }
 
     private ShiftCode code(String effectiveFrom) {
-        return shiftCodeService.create(
+        return shiftCodeService.createOrReplace(
                 new ShiftCodeCreateInput(codeText, ShiftCodeKind.MORNING, true, true, effectiveFrom)
                         .staffArea(StaffArea.RESTAURANT).startTime1("09:00").endTime1("17:00"),
-                manager.getId());
+                manager.getId(), true);
     }
 
     private ShiftCode code2() {

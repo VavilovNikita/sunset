@@ -24,6 +24,8 @@ import com.sunsetbeach.repository.UserRepository;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import com.sunsetbeach.error.ConflictException;
+import com.sunsetbeach.model.OrderItemVoidInput;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -180,14 +182,13 @@ class GuestOrderAccessTests extends AbstractIntegrationTest {
         String token = order.getGuestAccessToken().get();
 
         GuestOrderView view = orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 1)), null);
-        // A second add of the same item merges into the existing unsent line, same as the staff
-        // path (OrderItemMergingTests) - proves this delegates into the real addItems rather than
-        // reimplementing it.
+        // Each thing the guest sends goes to the bar at once, so a second one is a line of its own - never a bigger
+        // number on a line that is already on paper.
         view = orderService.addGuestItems(order.getId(), token, List.of(new OrderItemInput(mojito.getId(), 2)), null);
 
-        assertThat(view.getItems()).hasSize(1);
-        assertThat(view.getItems().get(0).getQuantity()).isEqualTo(3);
+        assertThat(view.getItems()).extracting(i -> i.getQuantity()).containsExactly(1, 2);
         assertThat(view.getTotal()).isEqualTo("450.00");
+        assertThat(view.getStatus()).isEqualTo(OrderStatus.OPEN);
     }
 
     @Test
@@ -205,5 +206,24 @@ class GuestOrderAccessTests extends AbstractIntegrationTest {
 
     private void openShiftFor(UserEntity user) {
         shiftService.open(user.getId(), new ShiftOpenInput());
+    }
+
+    /** What the guest sent is being made: changing or removing it would leave the paper at the bar saying something else. */
+    @Test
+    void whatTheGuestSent_isNotEditedByTheWaiter_onlyVoidedWithAReason() {
+        Order order = orderService.create(new OrderCreateInput(), waiter.getId());
+        orderService.addItems(order.getId(), List.of(new OrderItemInput(mojito.getId(), 1)));
+        orderService.addGuestItems(order.getId(), order.getGuestAccessToken().get(), List.of(new OrderItemInput(mojito.getId(), 2)), null);
+        Order read = orderService.getById(order.getId());
+
+        assertThat(read.getItems()).extracting(i -> i.getQuantity()).containsExactly(1, 2); // not merged into the waiter's own line
+        String guestLine = read.getItems().get(1).getId();
+        assertThatThrownBy(() -> orderService.updateItem(order.getId(), guestLine, new OrderItemInput(mojito.getId(), 1)))
+                .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> orderService.deleteItem(order.getId(), guestLine)).isInstanceOf(ConflictException.class);
+        orderService.deleteItem(order.getId(), read.getItems().get(0).getId()); // the waiter's own, still unsent
+        Order voided = orderService.voidItem(order.getId(), guestLine, new OrderItemVoidInput("Ordered by mistake"), cashier.getId());
+        assertThat(voided.getItems()).isEmpty();
+        assertThat(voided.getVoids()).hasSize(1);
     }
 }

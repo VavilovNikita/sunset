@@ -215,7 +215,7 @@ class BookingRelocationTests extends AbstractIntegrationTest {
         assertThatCode(() -> bookingService.relocate(
                         booking.getId(), new RelocationInput(splitDate.toString(), room.getId()).roomUnitId(unitB.getId())))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("already booked");
+                .hasMessageContaining("is booked from");
 
         // Rejected relocation must not have mutated anything - still one segment.
         assertThat(segmentsOf(booking.getId())).hasSize(1);
@@ -239,7 +239,7 @@ class BookingRelocationTests extends AbstractIntegrationTest {
                 booking.getId(), new RelocationInput(splitDate.toString(), room.getId()).roomUnitId(unitB.getId()));
 
         assertThat(quote.getAvailable()).isFalse();
-        assertThat(quote.getReason().get()).contains("already booked");
+        assertThat(quote.getReason().get()).contains("is booked from");
         assertThat(segmentsOf(booking.getId())).hasSize(1);
     }
 

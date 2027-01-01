@@ -361,17 +361,24 @@ class PropertyMapServiceTests extends AbstractIntegrationTest {
         assertThat(dto.getBlockExpired()).isFalse();
     }
 
+    /** A block can't be created already over, so it is made while it runs and its end is moved back. */
+    private void addBlockThatRanOut(String taskId) {
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Bangkok"));
+        String blockId = maintenanceTaskService
+                .addBlock(taskId, new com.sunsetbeach.model.RoomUnitBlockInput(today.minusDays(10).toString(), today.toString(), "AC repair"), staffUserId)
+                .getTask().getBlockId().get();
+        var block = roomUnitBlockRepository.findById(blockId).orElseThrow();
+        block.setToDate(today.minusDays(1));
+        roomUnitBlockRepository.saveAndFlush(block);
+    }
+
     @Test
     void openTaskWithExpiredBlock_reportsBlockExpiredTrue_theAlertCase() {
         RoomUnitEntity unit = persistUnit("216");
         com.sunsetbeach.model.MaintenanceTask task = maintenanceTaskService.create(unit.getId(), "AC is leaking", List.of(), staffUserId);
-        // A block whose window has already lapsed while the task is still open - room unit blocks
-        // aren't restricted to future dates, so this is created directly with both dates in the
-        // past, simulating exactly the "room silently back on sale, still broken" scenario.
-        maintenanceTaskService.addBlock(
-                task.getId(),
-                new com.sunsetbeach.model.RoomUnitBlockInput(LocalDate.now(java.time.ZoneId.of("Asia/Bangkok")).minusDays(10).toString(), LocalDate.now(java.time.ZoneId.of("Asia/Bangkok")).minusDays(1).toString(), "AC repair"),
-                staffUserId);
+        // A block whose window has already lapsed while the task is still open: the "room silently
+        // back on sale, still broken" scenario.
+        addBlockThatRanOut(task.getId());
 
         com.sunsetbeach.model.PropertyMapMaintenanceTask dto = findUnit(unit.getId()).getOpenMaintenanceTask();
 
@@ -385,10 +392,7 @@ class PropertyMapServiceTests extends AbstractIntegrationTest {
         RoomUnitEntity unit = persistUnit("217");
         com.sunsetbeach.model.MaintenanceTask plainTask = maintenanceTaskService.create(unit.getId(), "Dead lightbulb", List.of(), staffUserId);
         com.sunsetbeach.model.MaintenanceTask expiredBlockTask = maintenanceTaskService.create(unit.getId(), "AC is leaking", List.of(), staffUserId);
-        maintenanceTaskService.addBlock(
-                expiredBlockTask.getId(),
-                new com.sunsetbeach.model.RoomUnitBlockInput(LocalDate.now(java.time.ZoneId.of("Asia/Bangkok")).minusDays(10).toString(), LocalDate.now(java.time.ZoneId.of("Asia/Bangkok")).minusDays(1).toString(), "AC repair"),
-                staffUserId);
+        addBlockThatRanOut(expiredBlockTask.getId());
 
         com.sunsetbeach.model.PropertyMapMaintenanceTask dto = findUnit(unit.getId()).getOpenMaintenanceTask();
 

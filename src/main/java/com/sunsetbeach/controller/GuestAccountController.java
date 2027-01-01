@@ -56,4 +56,10 @@ public class GuestAccountController implements GuestAccountApi {
         String token = guestJwtService.issue(refreshed, updated.getTokenVersion());
         return ResponseEntity.ok(new GuestAccountAuthResponse(token, guestAccountMapper.toDto(updated)));
     }
+
+    @Override
+    public ResponseEntity<Void> guestSignOutEverywhere() {
+        guestAccountService.signOutEverywhere(CurrentGuest.id());
+        return ResponseEntity.noContent().build();
+    }
 }

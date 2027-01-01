@@ -79,6 +79,8 @@ public class GuestAccountMapper {
                 entity.getTotalPrice().toString(),
                 entity.getStatus(),
                 entity.getOccupancyStatus(),
+                entity.getAdults(),
+                entity.getChildren(),
                 entity.getCreatedAt().atOffset(ZoneOffset.UTC));
         return dto;
     }

@@ -4,6 +4,8 @@ import com.sunsetbeach.api.PayslipsApi;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.Payslip;
 import com.sunsetbeach.model.PayslipCreateInput;
+import com.sunsetbeach.model.PayslipIssueAllInput;
+import com.sunsetbeach.model.PayslipIssueAllResult;
 import com.sunsetbeach.model.PayslipPrepareInput;
 import com.sunsetbeach.model.PayslipProfile;
 import com.sunsetbeach.model.PayslipProfileInput;
@@ -72,6 +74,11 @@ public class PayslipController implements PayslipsApi {
     @Override
     public ResponseEntity<Payslip> issuePayslip(String id) {
         return ResponseEntity.ok(service.issue(id, callerId()));
+    }
+
+    @Override
+    public ResponseEntity<PayslipIssueAllResult> issueAllPayslips(PayslipIssueAllInput input) {
+        return ResponseEntity.ok(service.issueAll(input.getPeriod(), input.getExpectedDrafts(), callerId()));
     }
 
     @Override

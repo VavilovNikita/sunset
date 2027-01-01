@@ -28,6 +28,7 @@ import com.sunsetbeach.model.BookingChannel;
 import com.sunsetbeach.model.BookingFolio;
 import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
+import com.sunsetbeach.model.BookingScheduleSeen;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
 import com.sunsetbeach.model.CheckOutInput;
@@ -741,7 +742,7 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
             }).get(30, TimeUnit.SECONDS);
             assertThat(status(b)).isEqualTo(BookingStatus.PAID);
             return write.callRealMethod();
-        }).when(bookingWriter).updateSchedule(eq(b.getId()), any(), any(), any(), anyBoolean(), anyBoolean());
+        }).when(bookingWriter).updateSchedule(eq(b.getId()), any(), any(), any(), anyBoolean(), anyBoolean(), any());
 
         bookingService.updateSchedule(b.getId(), stay(5, 9, unit));
 
@@ -767,6 +768,26 @@ class PaidBookingPriceChangeTests extends AbstractIntegrationTest {
             BookingFolio f = folio(b);
             assertMoney(f.getEarlyDepartureFee(), "3000");
             assertMoney(f.getBalanceDue(), "4000");
+        }
+    }
+
+    /** Two people drag the same booking from the same picture of the calendar: one move happens, never one over the other. */
+    @Test
+    void twoScheduleChangesFromTheSamePicture_neverOverwriteEachOther() throws Exception {
+        for (int round = 0; round < 6; round++) {
+            RoomUnitEntity unit = unit(room("1000.00"), 0);
+            RoomEntity standard = roomRepository.findById(unit.getRoomId()).orElseThrow();
+            Booking b = booking(standard, unit, TODAY.plusDays(5), 2);
+            BookingScheduleSeen seen = new BookingScheduleSeen(TODAY.plusDays(5).toString(), TODAY.plusDays(7).toString()).roomUnitId(unit.getId());
+
+            together(
+                    () -> bookingService.updateSchedule(b.getId(), stay(10, 12, unit).expected(seen)),
+                    () -> bookingService.updateSchedule(b.getId(), stay(20, 22, unit).expected(seen)),
+                    round * 8);
+
+            assertThat(jdbc.queryForObject(
+                    "SELECT count(*) FROM \"AuditLog\" WHERE \"entityId\" = ? AND action = 'BOOKING_SCHEDULE_CHANGED'", Integer.class, b.getId()))
+                    .isEqualTo(1);
         }
     }
 }

@@ -5,6 +5,7 @@ import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.model.DeleteRoomImageRequest;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.model.Room;
+import com.sunsetbeach.model.RoomFirstImageInput;
 import com.sunsetbeach.model.RoomInput;
 import com.sunsetbeach.service.RoomService;
 import java.util.List;
@@ -60,5 +61,10 @@ public class RoomController implements RoomsApi {
             throw new BadRequestException("path is required");
         }
         return ResponseEntity.ok(roomService.deleteImage(id, path));
+    }
+
+    @Override
+    public ResponseEntity<Room> makeFirstRoomImage(String id, RoomFirstImageInput roomFirstImageInput) {
+        return ResponseEntity.ok(roomService.makeFirstImage(id, roomFirstImageInput.getPath()));
     }
 }

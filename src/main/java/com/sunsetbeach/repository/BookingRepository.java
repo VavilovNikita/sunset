@@ -40,15 +40,12 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String>,
      * needs to run its own business-day-aware date math per row (skipping weekends), which isn't
      * expressible as a single SQL cutoff predicate. This table is small for a hotel of this size,
      * so fetching the whole (normally tiny or empty) NEW/PUBLIC set every sweep is cheap.
-     * Every row is locked {@code FOR UPDATE} - the expiry sweep's
-     * read. Unlocked, a booking staff confirmed (or marked PAID, with its ledger posting) while the
-     * sweep ran was written back to CANCELLED from the sweep's stale copy (audit finding H5); now
-     * the staff change waits for the sweep, or the sweep for it, and a booking no longer NEW is
-     * not returned.
+     * Not locked: the sweep locks and re-reads each one in its own transaction before touching it.
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select b from BookingEntity b where b.status = :status and b.source = :source")
-    List<BookingEntity> findByStatusAndSourceForUpdate(@Param("status") BookingStatus status, @Param("source") BookingSource source);
+    List<BookingEntity> findByStatusAndSource(BookingStatus status, BookingSource source);
+
+    /** The same bookings to read, oldest first: the front desk's web requests. */
+    List<BookingEntity> findByStatusAndSourceOrderByCreatedAtAsc(BookingStatus status, BookingSource source);
 
     /**
      * Arriving-today list for {@code GET /bookings/today} - see {@code BookingOccupancyService}.
@@ -114,7 +111,7 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String>,
 
     /**
      * {@code GET /reports/guest-ltv}'s ranking - one row per guest card with at least one booking
-     * whose status isn't {@code excludedStatus}, highest summed room amount ({@code totalPrice} +
+     * whose status isn't {@code excludedStatus} and whose occupancy isn't {@code excludedOccupancy} (no-shows), highest summed room amount ({@code totalPrice} +
      * {@code earlyDepartureFee} - what the guest paid for rooms) first. The
      * {@code guestId} tie-break only keeps the order stable between calls; the page size is the
      * report's {@code limit}.
@@ -123,13 +120,14 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String>,
         SELECT b.guestId AS guestId, COUNT(b) AS bookingCount, SUM(b.totalPrice + b.earlyDepartureFee + COALESCE((SELECT SUM(c.price) FROM OverstayChargeEntity c WHERE c.bookingId = b.id AND c.voidedAt IS NULL), 0)) AS roomRevenue,
                MIN(b.checkIn) AS firstCheckIn, MAX(b.checkIn) AS lastCheckIn
         FROM BookingEntity b
-        WHERE b.guestId IS NOT NULL AND b.status <> :excludedStatus
+        WHERE b.guestId IS NOT NULL AND b.status <> :excludedStatus AND b.occupancyStatus <> :excludedOccupancy
         GROUP BY b.guestId
         ORDER BY SUM(b.totalPrice + b.earlyDepartureFee + COALESCE((SELECT SUM(c.price) FROM OverstayChargeEntity c WHERE c.bookingId = b.id AND c.voidedAt IS NULL), 0)) DESC, b.guestId ASC
         """)
-    List<GuestBookingTotals> sumByGuest(@Param("excludedStatus") BookingStatus excludedStatus, Pageable page);
+    List<GuestBookingTotals> sumByGuest(
+            @Param("excludedStatus") BookingStatus excludedStatus, @Param("excludedOccupancy") OccupancyStatus excludedOccupancy, Pageable page);
 
-    List<BookingEntity> findByGuestIdInAndStatusNot(Collection<String> guestIds, BookingStatus excludedStatus);
+    List<BookingEntity> findByGuestIdInAndStatusNotAndOccupancyStatusNot(Collection<String> guestIds, BookingStatus excludedStatus, OccupancyStatus excludedOccupancy);
 
     interface GuestBookingTotals {
         String getGuestId();

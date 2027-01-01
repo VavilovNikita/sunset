@@ -230,10 +230,9 @@ class BookingTrackerTests extends AbstractIntegrationTest {
         long occupancySold = reportService.occupancy("2037-09-01", "2037-09-30").getTotal().getRoomNightsSold();
 
         assertThat(month.getBookedRoomNights()).isEqualTo(3 + 2 + 2);
-        // Same nights, same population, status filter aside: occupancy counts everything not cancelled.
+        // Same nights, same population, status filter aside: occupancy counts Tentative bookings too, and no no-show either.
         long enquiryNights = 4;
-        long noShowNights = 2;
-        assertThat(occupancySold - enquiryNights - noShowNights).isEqualTo((long) month.getBookedRoomNights());
+        assertThat(occupancySold - enquiryNights).isEqualTo((long) month.getBookedRoomNights());
         assertThat(enquiry.getStatus()).isEqualTo(BookingStatus.NEW);
     }
 

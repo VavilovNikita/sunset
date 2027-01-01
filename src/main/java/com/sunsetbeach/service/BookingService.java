@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.FolioPaymentEntity;
 import com.sunsetbeach.entity.GuestEntity;
 import com.sunsetbeach.entity.GuestRequestEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
+import com.sunsetbeach.entity.OrderEntity;
 import com.sunsetbeach.entity.OrderItemEntity;
 import com.sunsetbeach.entity.PaymentEntity;
 import com.sunsetbeach.entity.ShiftEntity;
@@ -39,6 +40,7 @@ import com.sunsetbeach.model.BookingExtensionBlockerAction;
 import com.sunsetbeach.model.BookingRearrangeInput;
 import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingScheduleQuote;
+import com.sunsetbeach.model.BookingScheduleSeen;
 import com.sunsetbeach.model.BookingSortField;
 import com.sunsetbeach.model.BookingStatus;
 import com.sunsetbeach.model.BookingStatusInput;
@@ -53,6 +55,7 @@ import com.sunsetbeach.model.RelocationInput;
 import com.sunsetbeach.model.RelocationQuote;
 import com.sunsetbeach.model.RelocationRateMode;
 import com.sunsetbeach.model.RelocationUndoInput;
+import com.sunsetbeach.model.RelocationUndoQuote;
 import com.sunsetbeach.model.RepriceInput;
 import com.sunsetbeach.model.RepriceQuote;
 import com.sunsetbeach.model.RoomUnitAssignmentInput;
@@ -70,6 +73,7 @@ import com.sunsetbeach.repository.OrderItemRepository;
 import com.sunsetbeach.repository.PaymentRepository;
 import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
+import com.sunsetbeach.repository.OrderRepository;
 import com.sunsetbeach.repository.ShiftRepository;
 import com.sunsetbeach.security.StaffPrincipal;
 import jakarta.persistence.criteria.Predicate;
@@ -134,6 +138,8 @@ public class BookingService {
     private final GymReservationService gymReservations;
     private final PlatformTransactionManager transactionManager;
     private final GuestRequestService guestRequests;
+    private final OrderRepository orderRepository;
+    private final VatSettingsService vatSettingsService;
 
     public BookingService(
             RoomRepository roomRepository,
@@ -159,7 +165,11 @@ public class BookingService {
             GymReservationService gymReservations,
             PlatformTransactionManager transactionManager,
             GuestRequestService guestRequests,
+            OrderRepository orderRepository,
+            VatSettingsService vatSettingsService,
             Clock clock) {
+        this.orderRepository = orderRepository;
+        this.vatSettingsService = vatSettingsService;
         this.guestRequests = guestRequests;
         this.clock = clock;
         this.transactionManager = transactionManager;
@@ -718,6 +728,7 @@ public class BookingService {
             String q, String from, String to, BookingStatus status, BookingSortField sort, SortDirection direction, Integer page, Integer pageSize) {
         int pageNumber = page != null ? page : 0;
         int size = pageSize != null ? pageSize : 50;
+        HotelDay.requirePageInReach(pageNumber, size);
         BookingSortField sortField = sort != null ? sort : BookingSortField.CHECK_IN;
         Sort.Direction dir = direction == SortDirection.ASC ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort.Order primary = new Sort.Order(dir, BookingListSpecs.sortProperty(sortField));
@@ -1015,9 +1026,15 @@ public class BookingService {
 
     /** @param mayBackdate whether the caller may relocate from a past date - it words the refusal of an extension */
     public Booking updateSchedule(String bookingId, BookingScheduleInput input, boolean earlyDeparture, boolean mayBackdate) {
+        BookingWriter.ScheduleSeen seen = scheduleSeen(input);
+        if (seen != null && bookingWriter.alreadyAsAsked(
+                bookingId, LocalDate.parse(input.getCheckIn()), LocalDate.parse(input.getCheckOut()),
+                BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId()), seen)) {
+            return getById(bookingId); // a repeat of a request whose answer was lost: done already, nothing to record
+        }
         return applySchedule(bookingId, input, earlyDeparture, mayBackdate,
                 (checkIn, checkOut, roomUnitId) ->
-                        bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate));
+                        bookingWriter.updateSchedule(bookingId, checkIn, checkOut, roomUnitId, earlyDeparture, mayBackdate, seen));
     }
 
     /**
@@ -1047,6 +1064,15 @@ public class BookingService {
                             + dto.getGuestName() + "'s stay (was " + done[0].fromRoomLabel() + ", for " + moved.guestName() + ")");
         }
         return dto;
+    }
+
+    /** {@code BookingScheduleInput.expected}, or null when the caller says nothing about what it saw. */
+    private static BookingWriter.ScheduleSeen scheduleSeen(BookingScheduleInput input) {
+        BookingScheduleSeen seen = input.getExpected();
+        return seen == null
+                ? null
+                : new BookingWriter.ScheduleSeen(
+                        LocalDate.parse(seen.getCheckIn()), LocalDate.parse(seen.getCheckOut()), seen.getRoomUnitId().orElse(null));
     }
 
     private interface ScheduleWrite {
@@ -1152,6 +1178,13 @@ public class BookingService {
             throw ValidationException.field("checkOut", "Check-out must be after check-in.");
         }
         String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
+        BookingWriter.ScheduleSeen seen = scheduleSeen(input);
+        if (seen != null && !bookingWriter.alreadyAsAsked(bookingId, checkIn, checkOut, roomUnitId, seen)) {
+            Optional<String> changed = bookingWriter.changedSince(bookingId, checkIn, checkOut, seen);
+            if (changed.isPresent()) {
+                return new BookingScheduleQuote("0.00", 0, false, changed.get()).blockers(List.of()).changedMeanwhile(true);
+            }
+        }
         requireMayMoveArrival(
                 bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found")), checkIn, mayBackdate);
 
@@ -1578,6 +1611,18 @@ public class BookingService {
         return bookingMapper.toDto(saved, currentRoom, result.newUnit(), findGuest(saved.getGuestId()), loadSegments(saved.getId()));
     }
 
+    /** What {@link #undoRelocation} would make the whole stay cost - for its confirm dialog. */
+    @Transactional(readOnly = true)
+    public RelocationUndoQuote quoteUndoRelocation(String bookingId, RelocationUndoInput input) {
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        requireStayNotEnded(booking);
+        BigDecimal newTotal = bookingWriter.totalAfterUndo(bookingId, LocalDate.parse(input.getSplitDate()));
+        RelocationUndoQuote dto =
+                new RelocationUndoQuote(PriceFormat.asDecimalString(booking.getTotalPrice()), PriceFormat.asDecimalString(newTotal));
+        applyPaidImpact(bookingId, newTotal, dto::reopensPaid, dto::paidWarning);
+        return dto;
+    }
+
     /**
      * The one explicit, deliberate way to move an already-agreed price forward - the write path
      * behind {@code POST /bookings/{id}/reprice}. See {@link BookingWriter}'s class javadoc
@@ -1686,6 +1731,7 @@ public class BookingService {
         // Tonight's night accrues when the day begins; a page opened before the sweep got to it still shows it.
         overstayChargeService.reconcile(bookingId);
         FolioBreakdown b = computeFolioBreakdown(bookingId);
+        BigDecimal vatRate = vatSettingsService.currentRate();
         return new BookingFolio(
                 PriceFormat.asDecimalString(b.stayPrice()),
                 PriceFormat.asDecimalString(b.earlyDepartureFee()),
@@ -1699,7 +1745,10 @@ public class BookingService {
                 b.overstayNightsOwed(),
                 b.overstayNightsOwed() > 0 && b.overstayIncludesTonight(),
                 PriceFormat.asDecimalString(b.overstayOwed()),
-                b.roomChargeCount())
+                b.roomChargeCount(),
+                PriceFormat.asDecimalString(b.roomOwed()),
+                PriceFormat.asDecimalString(vatRate),
+                PriceFormat.asDecimalString(RevenueClassification.vatInside(b.folioTotal(), vatRate)))
                 .amountToMarkPaid(PriceFormat.asDecimalString(b.asUnsettled().balanceDue()));
     }
 
@@ -2021,11 +2070,13 @@ public class BookingService {
                 itemsByOrderId.values().stream().flatMap(List::stream).map(OrderItemEntity::getMenuItemId).distinct().toList();
         Map<String, String> menuItemNames =
                 menuItemRepository.findAllById(menuItemIds).stream().collect(Collectors.toMap(MenuItemEntity::getId, MenuItemEntity::getName));
+        Map<String, Long> orderNumbers =
+                orderRepository.findAllById(orderIds).stream().collect(Collectors.toMap(OrderEntity::getId, OrderEntity::getNumber));
 
         return payments.stream()
                 .sorted(Comparator.comparing(PaymentEntity::getCreatedAt))
                 .map(payment -> toBookingPosOrder(
-                        payment, itemsByOrderId.getOrDefault(payment.getOrderId(), List.of()), menuItemNames))
+                        payment, orderNumbers.get(payment.getOrderId()), itemsByOrderId.getOrDefault(payment.getOrderId(), List.of()), menuItemNames))
                 .toList();
     }
 
@@ -2035,13 +2086,14 @@ public class BookingService {
     }
 
     private static BookingPosOrder toBookingPosOrder(
-            PaymentEntity payment, List<OrderItemEntity> items, Map<String, String> menuItemNames) {
+            PaymentEntity payment, Long orderNumber, List<OrderItemEntity> items, Map<String, String> menuItemNames) {
         List<BookingPosOrderItem> itemDtos = items.stream()
                 .map(item -> new BookingPosOrderItem(
                         menuItemNames.getOrDefault(item.getMenuItemId(), "Unknown item"), item.getQuantity()))
                 .toList();
         return new BookingPosOrder(
                 payment.getOrderId(),
+                orderNumber,
                 PriceFormat.asDecimalString(payment.getAmount()),
                 TimestampFormat.toUtc(payment.getCreatedAt()),
                 itemDtos);
@@ -2075,8 +2127,8 @@ public class BookingService {
      */
     private static Specification<BookingEntity> buildSpecification(
             String from, String to, BookingStatus status, String guestName, LocalDate today) {
-        LocalDate fromDate = from != null ? LocalDate.parse(from) : null;
-        LocalDate toDate = to != null ? LocalDate.parse(to) : null;
+        LocalDate fromDate = from != null ? HotelDay.requireSensible("from", LocalDate.parse(from)) : null;
+        LocalDate toDate = to != null ? HotelDay.requireSensible("to", LocalDate.parse(to)) : null;
         String guestNamePattern = guestName != null && !guestName.isBlank() ? "%" + guestName.toLowerCase().trim() + "%" : null;
 
         return (root, query, cb) -> {

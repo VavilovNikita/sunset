@@ -13,6 +13,7 @@ import com.sunsetbeach.model.MenuItem;
 import com.sunsetbeach.model.MenuItemImageFromUrlInput;
 import com.sunsetbeach.model.MenuItemInput;
 import com.sunsetbeach.repository.MenuItemRepository;
+import com.sunsetbeach.util.NameText;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -230,9 +231,26 @@ public class MenuService {
         return item.isAvailable() && item.getDepartment() != MenuDepartment.SPA;
     }
 
+    /** One name twice in a menu tab, usually at two prices: nobody can tell which one they are pressing. Case and spacing don't tell them apart. */
+    private void requireNameFree(MenuItemInput input, String exceptId) {
+        menuItemRepository.findAll().stream()
+                .filter(i -> !i.getId().equals(exceptId))
+                .filter(i -> key(i.getName()).equals(key(input.getName())) && key(i.getCategory()).equals(key(input.getCategory())))
+                .findFirst()
+                .ifPresent(i -> {
+                    throw new ConflictException("\"" + i.getName() + "\" is already in " + i.getCategory()
+                            + (i.isAvailable() ? "." : " (not available now). Make it available again or choose another name."));
+                });
+    }
+
+    private static String key(String text) {
+        return NameText.collapse(text).toLowerCase(Locale.ROOT);
+    }
+
     @Transactional
     public MenuItem create(MenuItemInput input) {
         requireNoNearDuplicateCategory(input.getCategory());
+        requireNameFree(input, null);
         MenuItemEntity entity = new MenuItemEntity();
         menuItemMapper.applyInput(entity, input);
         MenuItemEntity saved = menuItemRepository.saveAndFlush(entity);
@@ -244,6 +262,10 @@ public class MenuService {
     public MenuItem update(String id, MenuItemInput input) {
         MenuItemEntity entity = findOrThrow(id);
         requireNoNearDuplicateCategory(input.getCategory());
+        // Asked only about a changed name or category: items that already share a name (old data) can still be edited.
+        if (!key(entity.getName()).equals(key(input.getName())) || !key(entity.getCategory()).equals(key(input.getCategory()))) {
+            requireNameFree(input, id);
+        }
         String oldName = entity.getName();
         menuItemMapper.applyInput(entity, input);
         MenuItemEntity saved = menuItemRepository.save(entity);

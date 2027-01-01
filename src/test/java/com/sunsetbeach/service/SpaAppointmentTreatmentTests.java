@@ -29,6 +29,7 @@ import com.sunsetbeach.model.SpaAppointmentTreatmentCreateInput;
 import com.sunsetbeach.model.SpaSchedule;
 import com.sunsetbeach.model.StaffBookingCreateInput;
 import com.sunsetbeach.model.Zone;
+import com.sunsetbeach.support.SpaMarks;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.repository.OrderItemRepository;
@@ -304,7 +305,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
         SpaAppointment created = spaAppointmentService
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), first.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         assertThatThrownBy(() -> spaAppointmentService.addTreatment(created.getId(), new SpaAppointmentTreatmentCreateInput(second.getId()), receptionist.getId()))
                 .isInstanceOf(BadRequestException.class);
@@ -408,7 +409,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), first.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
         SpaAppointment grown = spaAppointmentService.addTreatment(created.getId(), new SpaAppointmentTreatmentCreateInput(second.getId()), receptionist.getId());
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
         String secondRowId = grown.getTreatments().stream().filter(t -> t.getTreatmentMenuItemId().equals(second.getId())).findFirst().orElseThrow().getId();
 
         SpaAppointment shrunk = spaAppointmentService.removeTreatment(created.getId(), secondRowId, receptionist.getId());
@@ -480,7 +481,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), treatment.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
 
-        SpaAppointment completed = spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaAppointment completed = SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         assertThat(completed.getMissingTreatmentNames()).containsExactly(treatment.getName());
     }
@@ -498,7 +499,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), first.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
         spaAppointmentService.addTreatment(created.getId(), new SpaAppointmentTreatmentCreateInput(second.getId()), receptionist.getId());
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         Order order = openOrderLinkedTo(created.getId(), receptionist.getId());
         bill(order.getId(), first, 1);
@@ -523,7 +524,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), first.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
         spaAppointmentService.addTreatment(created.getId(), new SpaAppointmentTreatmentCreateInput(second.getId()), receptionist.getId());
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         Order order = openOrderLinkedTo(created.getId(), receptionist.getId());
         bill(order.getId(), first, 1); // only the first treatment is rung up
@@ -550,7 +551,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
         SpaAppointment created = spaAppointmentService
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), treatment.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
-        spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         Order order = openOrderLinkedTo(created.getId(), receptionist.getId());
         bill(order.getId(), treatment, 1);
@@ -579,7 +580,7 @@ class SpaAppointmentTreatmentTests extends AbstractIntegrationTest {
         SpaAppointment created = spaAppointmentService
                 .create(new SpaAppointmentCreateInput(booking.getId(), table.getId(), therapist.getId(), treatment.getId(), checkIn.toString(), "10:00"), receptionist.getId())
                 .getAppointment();
-        SpaAppointment completed = spaAppointmentService.updateStatus(created.getId(), new SpaAppointmentStatusUpdateInput(SpaAppointmentStatus.COMPLETED), receptionist.getId());
+        SpaAppointment completed = SpaMarks.mark(spaAppointmentRepository, spaAppointmentService, created, SpaAppointmentStatus.COMPLETED);
 
         SpaSchedule schedule = spaAppointmentService.getSchedule(checkIn);
         SpaAppointment fromSchedule = schedule.getAppointments().stream().filter(a -> a.getId().equals(created.getId())).findFirst().orElseThrow();

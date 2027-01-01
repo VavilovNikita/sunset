@@ -185,6 +185,24 @@ public class RoomService {
         return roomMapper.toDto(roomRepository.save(room));
     }
 
+    /** The first photo is the one guests see on the rooms page; the others keep their order behind it. */
+    @Transactional
+    public Room makeFirstImage(String id, String imagePath) {
+        RoomEntity room = roomRepository.findById(id).orElseThrow(() -> new NotFoundException("Room not found"));
+        List<String> images = new ArrayList<>(List.of(room.getImages()));
+        if (!images.remove(imagePath)) {
+            throw new NotFoundException("This photo is no longer on the room");
+        }
+        if (imagePath.equals(room.getImages()[0])) {
+            return roomMapper.toDto(room);
+        }
+        images.add(0, imagePath);
+        room.setImages(images.toArray(new String[0]));
+        RoomEntity saved = roomRepository.save(room);
+        auditLogService.record(AuditAction.ROOM_FIRST_PHOTO_CHANGED, AuditEntityType.ROOM, id, "Room type " + room.getName() + ": first photo changed");
+        return roomMapper.toDto(saved);
+    }
+
     @Transactional
     public Room deleteImage(String id, String imagePath) {
         RoomEntity room = roomRepository.findById(id).orElseThrow(() -> new NotFoundException("Room not found"));

@@ -181,7 +181,7 @@ class ScheduleWorkbookParserTests {
 
         assertThat(result.cells()).isEmpty();
         assertThat(result.issues()).hasSize(1);
-        assertThat(result.issues().get(0).message()).contains("neither the yellow nor the light-blue fill");
+        assertThat(result.issues().get(0).message()).contains("without the yellow or light-blue fill");
     }
 
     @Test
@@ -196,9 +196,51 @@ class ScheduleWorkbookParserTests {
 
         ParsedSchedule result = parser.parse(in, 2026, 1);
 
-        assertThat(result.issues()).hasSize(2); // Alice's own department, and her one coded cell under it
+        assertThat(result.issues()).hasSize(1); // one line for the heading, however many shifts are under it
+        assertThat(result.issues().get(0).message()).contains("\"Spa\" is not a department this import knows");
         assertThat(result.cells()).hasSize(2); // Bob's two cells still parse fine
         assertThat(result.cells()).allMatch(c -> c.rawName().equals("Bob"));
+    }
+
+    @Test
+    void manyCellsWithTheSameProblem_areOneLineWithTheirNumber() throws IOException {
+        InputStream in = new ScheduleWorkbookBuilder("Jan26", 1, 2, 3, 4)
+                .department("Front Office")
+                .person("Alice", "9", "9", "9", "9")
+                .stopMarker()
+                .build();
+
+        ParsedSchedule result = parser.parse(in, 2026, 1);
+
+        assertThat(result.issues()).hasSize(1);
+        assertThat(result.issues().get(0).message()).contains("4 cells: D5, E5, F5 and 1 more");
+    }
+
+    @Test
+    void daysWithoutAColumn_areMissing_andExtraColumnsOfAShorterMonthAreIgnored() throws IOException {
+        int[] half = java.util.stream.IntStream.rangeClosed(1, 15).toArray();
+        ParsedSchedule january = parser.parse(
+                new ScheduleWorkbookBuilder("Jan26", half).department("Kitchen").person("Bob", "7").stopMarker().build(), 2026, 1);
+        assertThat(january.missingDays()).hasSize(16).startsWith(16).endsWith(31);
+
+        int[] full = java.util.stream.IntStream.rangeClosed(1, 31).toArray();
+        ParsedSchedule february = parser.parse(
+                new ScheduleWorkbookBuilder("Feb26", full).department("Kitchen").person("Bob", "7").stopMarker().build(), 2026, 2);
+        assertThat(february.missingDays()).isEmpty();
+        assertThat(february.cells()).hasSize(1);
+    }
+
+    @Test
+    void aFileThatIsNotAnExcelWorkbook_isSaidInWords() {
+        for (byte[] bytes : new byte[][] {
+            new byte[0], "%PDF-1.4 not a workbook".getBytes(), {(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1, 0, 0},
+            {'P', 'K', 3, 4, 0, 0, 0, 0}
+        }) {
+            assertThatThrownBy(() -> parser.parse(new java.io.ByteArrayInputStream(bytes), 2026, 1))
+                    .isInstanceOf(ScheduleParseException.class).hasMessageContaining("not an Excel .xlsx file");
+            assertThatThrownBy(() -> new RosterGridImportParser().parse(new java.io.ByteArrayInputStream(bytes), 2026, 1))
+                    .isInstanceOf(ScheduleParseException.class).hasMessageContaining("not an Excel .xlsx file");
+        }
     }
 
     @Test

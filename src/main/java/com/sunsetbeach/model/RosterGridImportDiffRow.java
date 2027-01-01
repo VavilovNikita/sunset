@@ -297,7 +297,7 @@ public class RosterGridImportDiffRow {
   }
 
   /**
-   * True when the existing `RosterEntry` (for REMOVE/CHANGE) was created or modified after this file's own `RosterGridImportPreview.exportedAt` - the file may not know about a change made through the ordinary roster grid after it was exported. Never blocks commit on its own; list it in `RosterGridImportCommitInput.excludeCells` to skip it. Never true for ADD. 
+   * True when this day changed on the roster after the file was exported: the existing entry was created or modified since (`RosterGridImportPreview.exportedAt`), or - for an ADD - the day had a shift in the export and has none now. Never blocks commit on its own; list it in `RosterGridImportCommitInput.excludeCells` to skip it. 
    * @return staleSinceExport
    */
   @NotNull 

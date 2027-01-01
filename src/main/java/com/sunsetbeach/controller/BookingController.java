@@ -164,6 +164,11 @@ public class BookingController implements BookingsApi {
     }
 
     @Override
+    public ResponseEntity<com.sunsetbeach.model.RelocationUndoQuote> quoteBookingRelocationUndo(String id, RelocationUndoInput relocationUndoInput) {
+        return ResponseEntity.ok(bookingService.quoteUndoRelocation(id, relocationUndoInput));
+    }
+
+    @Override
     public ResponseEntity<Booking> repriceBooking(String id, RepriceInput repriceInput) {
         return ResponseEntity.ok(bookingService.reprice(id, repriceInput));
     }
@@ -206,6 +211,11 @@ public class BookingController implements BookingsApi {
     @Override
     public ResponseEntity<Booking> markBookingNoShow(String id) {
         return ResponseEntity.ok(bookingOccupancyService.markNoShow(id));
+    }
+
+    @Override
+    public ResponseEntity<Booking> undoBookingNoShow(String id) {
+        return ResponseEntity.ok(bookingOccupancyService.undoNoShow(id));
     }
 
     @Override

@@ -9,7 +9,7 @@ import com.sunsetbeach.model.OrderItemVoid;
 import com.sunsetbeach.model.OrderStatus;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -24,14 +24,16 @@ public class OrderMapper {
     /**
      * Everything an {@link Order} carries besides the order row and its lines. {@code payment} is
      * the order's one {@code Payment} or {@code null} (it decides {@code paymentMethod} and, for a
-     * {@code PAID} order, {@code closedAt}); {@code emailsByUserId} resolves {@code voidedByEmail};
+     * {@code PAID} order, {@code closedAt}); {@code emailOf}/{@code nameOf} resolve who voided a line;
      * {@code roomLabel} is {@code OrderRooms}' answer, null for an order at a table.
      */
     public record Extras(
             String openedByEmail,
+            String openedByName,
             PaymentEntity payment,
             List<OrderItemVoidEntity> voids,
-            Map<String, String> emailsByUserId,
+            UnaryOperator<String> emailOf,
+            UnaryOperator<String> nameOf,
             String spaAppointmentId,
             String roomLabel) {}
 
@@ -42,7 +44,7 @@ public class OrderMapper {
                 entity.getNumber(),
                 closedAt(entity, payment),
                 extras.spaAppointmentId(),
-                extras.voids().stream().map(v -> toVoidDto(v, extras.emailsByUserId())).toList(),
+                extras.voids().stream().map(v -> toVoidDto(v, extras)).toList(),
                 entity.getTableId(),
                 entity.getBookingId(),
                 entity.getGuestName(),
@@ -56,6 +58,7 @@ public class OrderMapper {
                 TimestampFormat.toUtc(entity.getUpdatedAt()),
                 payment != null ? payment.getMethod() : null,
                 entity.getGuestAccessToken())
+                .openedByName(extras.openedByName())
                 .roomLabel(extras.roomLabel());
     }
 
@@ -70,7 +73,7 @@ public class OrderMapper {
         return null;
     }
 
-    private static OrderItemVoid toVoidDto(OrderItemVoidEntity v, Map<String, String> emailsByUserId) {
+    private static OrderItemVoid toVoidDto(OrderItemVoidEntity v, Extras extras) {
         return new OrderItemVoid(
                 v.getId(),
                 v.getMenuItemId(),
@@ -80,7 +83,8 @@ public class OrderMapper {
                 v.getSentAt() != null ? TimestampFormat.toUtc(v.getSentAt()) : null,
                 v.getReason(),
                 v.getVoidedByUserId(),
-                emailsByUserId.getOrDefault(v.getVoidedByUserId(), v.getVoidedByUserId()),
-                TimestampFormat.toUtc(v.getVoidedAt()));
+                extras.emailOf().apply(v.getVoidedByUserId()),
+                TimestampFormat.toUtc(v.getVoidedAt()))
+                .voidedByName(extras.nameOf().apply(v.getVoidedByUserId()));
     }
 }

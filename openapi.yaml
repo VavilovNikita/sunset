@@ -392,6 +392,21 @@ paths:
               example:
                 error: Current password is incorrect
 
+  /auth/sign-out-everywhere:
+    post:
+      operationId: signOutEverywhere
+      tags: [Auth]
+      summary: Sign yourself out on all devices
+      description: >
+        Requires a valid JWT of any staff role. Increments the caller's `tokenVersion`: every token
+        issued to this account so far, the one making this call included, is rejected on its next
+        request. The ordinary sign-out only forgets the token on one device.
+      responses:
+        "204":
+          description: Signed out everywhere.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /guest-auth/register:
     post:
       operationId: registerGuestAccount
@@ -811,7 +826,53 @@ paths:
               example:
                 error: Current password is incorrect
 
+  /guest/sign-out-everywhere:
+    post:
+      operationId: guestSignOutEverywhere
+      tags: [GuestAccount]
+      summary: Sign yourself out on all devices
+      description: >
+        The guest counterpart of `POST /auth/sign-out-everywhere`: increments this account's
+        `tokenVersion`, so every guest token issued so far stops working, this one included.
+      security:
+        - guestBearerAuth: []
+      responses:
+        "204":
+          description: Signed out everywhere.
+        "401":
+          description: Missing/invalid guest token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /guest/orders:
+    get:
+      operationId: listGuestOrders
+      tags: [GuestOrder]
+      summary: List the guest's own room-service orders of the stay in progress
+      description: >
+        What the room-service page shows when the guest comes back to it: the orders this guest placed
+        themselves on their own booking(s) that are `CHECKED_IN` now, newest first, whatever their status
+        (a closed one is listed so the guest doesn't think it was lost and order again). Orders rung up by
+        staff on the same booking (a spa bill, a takeaway) are not in it. Empty when the guest is not in the house.
+      security:
+        - guestBearerAuth: []
+      responses:
+        "200":
+          description: The guest's room-service orders, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GuestOrderView"
+        "401":
+          description: Missing/invalid/expired guest token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
     post:
       operationId: submitGuestOrder
       tags: [GuestOrder]
@@ -1146,6 +1207,42 @@ paths:
               example:
                 error: This room has existing bookings and can't be deleted.
 
+  /rooms/{id}/images/first:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: makeFirstRoomImage
+      tags: [Rooms]
+      summary: Make one of the room's photos the first
+      description: >
+        Requires `MANAGER` or above. The first path of `Room.images` is the picture guests see on the
+        rooms page; the other photos keep their order behind it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomFirstImageInput"
+      responses:
+        "200":
+          description: Room with the photos in the new order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Room not found, or the photo is no longer on it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /rooms/{id}/images:
     parameters:
       - name: id
@@ -1393,7 +1490,7 @@ paths:
       tags: [RoomUnits]
       summary: List physical rooms
       description: >
-        Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER) - room numbers
+        Requires role `WAITER` or above, or the `ENGINEER` job function (they file tasks by room) - room numbers
         aren't sensitive, and e.g. a CASHIER needs this to pick a candidate before calling
         `PUT /bookings/{id}/room-unit`. Manual blocks (`GET /room-units/{id}/blocks`) are a
         separate, more restricted resource - see that operation.
@@ -1734,6 +1831,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The room already has a block on one of these days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /room-units/{id}/blocks/{blockId}:
     parameters:
@@ -1776,9 +1879,9 @@ paths:
       tags: [Guests]
       summary: Search guests by name, email, or phone
       description: >
-        Requires CASHIER or above. Case-insensitive substring match against `name`, `email`, or
-        `phone` - one field checked matches, not all three - same mechanism as the existing
-        `GET /bookings?guestName=` filter, widened to the three fields a guest card actually has.
+        Requires CASHIER or above. Matches `name` (every word typed, in any order, accents ignored), `email`
+        (part of it) or `phone` (digits only: spaces, dashes, `+66` and a leading 0 make no difference) - one
+        field is enough.
         `q` empty or omitted returns every guest (newest first) rather than erroring, matching
         `GET /bookings?guestName=`'s own precedent - useful for a small property's guest list,
         not only for lookup. Powers both the standalone guest search screen and, on the client
@@ -1813,7 +1916,7 @@ paths:
       description: >
         Requires CASHIER or above. Never checks for a likely duplicate itself - `GET /guests?q=`
         is how a caller checks first, and is expected to be called for exactly that reason (see
-        `Guest`'s own description on why merging is out of scope).
+        also `POST /guests/{id}/merge`).
       requestBody:
         required: true
         content:
@@ -1931,13 +2034,61 @@ paths:
                 hasBookings:
                   value: { error: "This guest has bookings on record and can't be deleted." }
 
+  /guests/{id}/merge:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: mergeGuests
+      tags: [Guests]
+      summary: Merge a duplicate guest card into this one
+      description: >
+        Requires MANAGER or above. `duplicateGuestId`'s bookings, guest account and email history move to
+        this card, its tags are added, VIP stays if either card had it, a missing email, phone or date of
+        birth is filled from it; its notes, and an email, phone, name or date of birth that differs, are added to this card's notes.
+        Then the duplicate card is deleted. One transaction; cannot be undone. Recorded in the audit log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestMergeInput"
+      responses:
+        "200":
+          description: The card that stays.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Guest"
+        "400":
+          $ref: "#/components/responses/ValidationErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: One of the two cards was not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Both cards have a guest account, or the notes of both together are too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /maintenance-tasks:
     get:
       operationId: listMaintenanceTasks
       tags: [MaintenanceTasks]
       summary: List maintenance tasks
       description: >
-        Requires any authenticated staff session - the same floor as filing one (`POST`, below).
+        Requires role `WAITER` or above, or the `ENGINEER` job function - the same floor as filing one (`POST`, below).
         A role that can file a task must be able to see it again; this project already treats
         that "can act but can't see" asymmetry as a bug it has introduced and fixed three times
         elsewhere (see `SecurityConfig`'s own notes on `/room-units`/`/rooms`/`/availability`).
@@ -1960,7 +2111,7 @@ paths:
       tags: [MaintenanceTasks]
       summary: File a maintenance task against a physical room
       description: >
-        Requires any authenticated staff session - the person who notices a problem is usually
+        Requires role `WAITER` or above, or the `ENGINEER` job function - the person who notices a problem is usually
         the one standing in the room, not necessarily a manager. Creates the task with status
         `OPEN` and no block (see `POST /maintenance-tasks/{id}/block` for that, `MANAGER` or
         above only). Photos are optional (zero or more, not every problem is photographable) and
@@ -2014,7 +2165,7 @@ paths:
       tags: [MaintenanceTasks]
       summary: Serve one photo attached to a maintenance task
       description: >
-        Requires any authenticated staff session. Staff-only, like `GET /property-map/image` -
+        Requires role `WAITER` or above, or the `ENGINEER` job function. Staff-only, like `GET /property-map/image` -
         not reachable under `/uploads/**`: a photo of, say, a broken air conditioner in a guest
         room is not public-site content the way a room's own marketing photos are.
       parameters:
@@ -2061,8 +2212,8 @@ paths:
         (same overlap warning, same `fromDate <= toDate` validation) rather than a narrower
         schema - the manager still enters both dates, `toDate` being their best guess at when the
         work finishes (see `PATCH /maintenance-tasks/{id}/status`, which corrects it to the day
-        work actually finished). Rejected if this task already has a block - remove the existing
-        one via `DELETE /room-units/{id}/blocks/{blockId}` first if it needs replacing.
+        work actually finished). Rejected if this task already has a block that has not
+        ended (`PATCH` makes that one longer; one that has run out is replaced) and for a `DONE` task.
       requestBody:
         required: true
         content:
@@ -2090,6 +2241,55 @@ paths:
           $ref: "#/components/responses/ForbiddenManagerPlus"
         "404":
           description: Task not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The task is done, or the room already has a block on one of these days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+    patch:
+      operationId: extendMaintenanceTaskBlock
+      tags: [MaintenanceTasks]
+      summary: Make this task's room block last longer
+      description: >
+        Requires `MANAGER` or above. Only a block that has not ended yet, only to a later day; the
+        warning and the two lists of affected bookings are about the added days. A block that has
+        run out is replaced with a new one (`POST`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaintenanceTaskBlockExtendInput"
+      responses:
+        "200":
+          description: The task and the longer block.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MaintenanceTaskBlockResult"
+        "400":
+          description: '`toDate` is not later than the block''s last day.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Task not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The task is done, has no block or its block has ended, or another block of the room covers an added day.
           content:
             application/json:
               schema:
@@ -2563,7 +2763,7 @@ paths:
                 blocked:
                   value: { error: "Room 5 is blocked (under renovation) from 2026-08-05 to 2026-08-09" }
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just assigned this room — please try again." }
                 multiSegment:
@@ -2647,7 +2847,7 @@ paths:
                 blocked:
                   value: { error: "Room 5 is blocked (under renovation) from 2026-08-05 to 2026-08-09" }
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just assigned this room — please try again." }
 
@@ -2756,7 +2956,7 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               examples:
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just changed one of these rooms — please try again." }
 
@@ -3291,7 +3491,7 @@ paths:
                 unavailable:
                   value: { error: "Selected room type has no availability for that period" }
                 booked:
-                  value: { error: "Room 5 is already booked for an overlapping stay" }
+                  value: { error: "Room 5 is booked from 3 Mar 2027 to 5 Mar 2027 by Ann Lee." }
                 raceLost:
                   value: { error: "Someone just booked these dates — please try again." }
 
@@ -3347,6 +3547,59 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
         "404":
           description: Booking or room not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /bookings/{id}/undo-relocation/quote:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: quoteBookingRelocationUndo
+      tags: [Bookings]
+      summary: What undoing a relocation would make the stay cost
+      description: >
+        Requires CASHIER or above. Changes nothing. The two totals of the whole booking, before and after
+        `POST /bookings/{id}/undo-relocation` with the same body, for its confirm dialog. Whether the earlier
+        room is still free is answered by the undo itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RelocationUndoInput"
+      responses:
+        "200":
+          description: The totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelocationUndoQuote"
+        "400":
+          description: Body failed validation, or `splitDate` is not an existing segment boundary.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCashierPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The stay is over or cancelled.
           content:
             application/json:
               schema:
@@ -3816,6 +4069,45 @@ paths:
               example:
                 error: "This booking is not awaiting arrival."
 
+  /bookings/{id}/no-show/undo:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: undoBookingNoShow
+      tags: [Bookings]
+      summary: Undo a no-show
+      description: >
+        Requires CASHIER or above, like marking one. The guest is expected again (`EXPECTED`), the room is
+        owed again as before. Only while the stay is not over (`checkInClosedReason` absent) and the booking
+        is not cancelled. Recorded in the audit log.
+      responses:
+        "200":
+          description: The guest is expected again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenCashierPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The booking is not a no-show, is cancelled, or its stay is over.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /bookings/{id}/folio:
     parameters:
       - name: id
@@ -3828,7 +4120,7 @@ paths:
       tags: [Bookings]
       summary: Get what a booking has been charged, paid, and still owes
       description: >
-        Requires any authenticated staff session. See `BookingFolio` - `balanceDue` there is the
+        Requires role `WAITER` or above. See `BookingFolio` - `balanceDue` there is the
         one figure for "how much to collect", the same number `CheckOutResult`,
         `TodayBoardEntry` and the property map report as `outstandingBalance`.
       responses:
@@ -3861,7 +4153,7 @@ paths:
       tags: [Bookings]
       summary: List the settlement history behind a booking's folio balance
       description: >
-        Requires any authenticated staff session - same floor as `GET /bookings/{id}/folio`,
+        Requires role `WAITER` or above - same floor as `GET /bookings/{id}/folio`,
         which this explains the arithmetic of. Ordered oldest first.
       responses:
         "200":
@@ -4054,7 +4346,7 @@ paths:
       tags: [Bookings]
       summary: List POS orders charged to a booking's room folio
       description: >
-        Requires any authenticated staff session. One entry per `Order` that has a `Payment`
+        Requires role `WAITER` or above. One entry per `Order` that has a `Payment`
         with `method=ROOM_CHARGE` and `bookingId` equal to this booking (built from the same
         underlying query `BookingService.computeFolio` sums over - see that method's Javadoc).
         Each entry carries a short item breakdown so the admin "Room charges" view can render
@@ -4097,8 +4389,9 @@ paths:
           schema:
             type: string
           description: >
-            Case-insensitive substring of the guest name, guest email or guest phone, or of the
-            SiteMinder reference (`externalReference`), or a prefix of the booking id. Blank means
+            The guest name (every word typed, in any order, accents ignored), the guest phone (digits only:
+            spaces, dashes, `+66` and a leading 0 make no difference), part of the guest email or of the
+            SiteMinder reference (`externalReference`), or the start or end of the booking id. Blank means
             no text filter.
         - name: from
           in: query
@@ -4224,7 +4517,7 @@ paths:
       operationId: listMenuItems
       tags: [Menu]
       summary: List all menu items
-      description: Requires any authenticated staff session (ADMIN/MANAGER/CASHIER/WAITER).
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: All menu items.
@@ -4264,6 +4557,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenManagerPlus"
+        "409":
+          description: Another item of this category already has this name (letter case and spacing ignored).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: '"Pad Thai" is already in Mains.'
 
   /menu/{id}:
     parameters:
@@ -4276,7 +4577,7 @@ paths:
       operationId: getMenuItem
       tags: [Menu]
       summary: Get a menu item by id
-      description: Requires any authenticated staff session.
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: The menu item.
@@ -4330,6 +4631,14 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: Menu item not found
+        "409":
+          description: Another item of this category already has this name (letter case and spacing ignored). Asked only when the name or the category changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: '"Pad Thai" is already in Mains.'
     delete:
       operationId: deleteMenuItem
       tags: [Menu]
@@ -4504,7 +4813,7 @@ paths:
       operationId: listTables
       tags: [Tables]
       summary: List all tables
-      description: Requires any authenticated staff session.
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: All tables.
@@ -4544,6 +4853,14 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenManagerPlus"
+        "409":
+          description: Another table of this zone already has this label (letter case and spacing ignored).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: There is already a table T5 in this zone.
 
   /tables/positions:
     patch:
@@ -4633,7 +4950,9 @@ paths:
               example:
                 error: Table not found
         "409":
-          description: The table has an open order or booked treatments that the change would hide.
+          description: >
+            The table has an open order or booked treatments that the change would hide, or the new label is already
+            taken in the zone (asked only when the label or the zone changes).
           content:
             application/json:
               schema:
@@ -4787,9 +5106,13 @@ paths:
     patch:
       operationId: updateSpaAppointmentStatus
       tags: [Spa]
-      summary: Cancel, mark no-show, or complete a spa appointment
+      summary: Cancel, mark no-show, or complete a spa appointment, or undo the last two
       description: >
-        Requires CASHIER or above. No therapist self-service in v1 - no therapist is signing
+        Requires CASHIER or above. `COMPLETED` and `NO_SHOW` only once the start time has come.
+        `CANCELLED` and `NO_SHOW` take the appointment's treatments off its orders that are not paid
+        yet (an order left empty is cancelled); a paid order stays as it is, see `paidOrderNumber`.
+        `BOOKED` (`MANAGER` or above) undoes `COMPLETED`/`NO_SHOW` on the hotel day it was set,
+        see `mayReturnToBooked`; treatments a no-show took off an order do not return to it. No therapist self-service in v1 - no therapist is signing
         into this system yet, see `JobFunction.THERAPIST`. `COMPLETED` is never set
         automatically by an order closing - the two lifecycles are deliberately independent, see
         `SpaAppointment.orderId`.
@@ -4807,7 +5130,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SpaAppointment"
         "400":
-          description: '`status` is `BOOKED`, or the appointment is already in an end state.'
+          description: The appointment has not started yet (completed, no-show), or is already in the state asked for or in an end state.
           content:
             application/json:
               schema:
@@ -4818,6 +5141,12 @@ paths:
           $ref: "#/components/responses/ForbiddenCashierPlus"
         "404":
           description: Appointment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Back to `BOOKED` on another day than it was marked, the booking is cancelled, or the slot has been given to somebody else.
           content:
             application/json:
               schema:
@@ -5227,7 +5556,7 @@ paths:
       tags: [RestaurantMap]
       summary: Get the restaurant map's background image and its tables' open orders
       description: >
-        Requires any authenticated staff session, same floor as `GET /tables` and the POS board
+        Requires role `WAITER` or above, same floor as `GET /tables` and the POS board
         it sits next to - a waiter finding a table is exactly who reads this. Only replacing the
         image is MANAGER+ (`POST /restaurant-map/image`), and placing tables stays the existing
         MANAGER+ `PATCH /tables/positions`. Mirrors `GET /spa-map` in shape: every non-SPA table
@@ -5249,7 +5578,7 @@ paths:
       tags: [RestaurantMap]
       summary: Serve the restaurant map's background image
       description: >
-        Requires any authenticated staff session. Mirrors `GET /spa-map/image` exactly -
+        Requires role `WAITER` or above. Mirrors `GET /spa-map/image` exactly -
         staff-only, not under the public `/uploads/**`, no filename in the path.
       responses:
         "200":
@@ -5494,7 +5823,7 @@ paths:
       tags: [Printers]
       summary: List print jobs
       description: >
-        Requires role `WAITER` or above (i.e. any staff role) - but what comes back depends on
+        Requires role `WAITER` or above (not `STAFF`) - but what comes back depends on
         who's asking. `ADMIN`/`MANAGER` see every document type. `CASHIER`/`WAITER` only see
         `KITCHEN_TICKET`/`BAR_TICKET`/`PREBILL` jobs - `Z_REPORT` (shift cash reconciliation) and
         `GUEST_RECEIPT` (booking/payment detail) are cashier/management information, filtered
@@ -5641,7 +5970,7 @@ paths:
       tags: [Orders]
       summary: List orders
       description: >
-        Requires any authenticated staff session - same as `GET /orders/{id}`, order visibility
+        Requires role `WAITER` or above - same as `GET /orders/{id}`, order visibility
         has no ownership boundary between staff (the whole floor already needs to see every
         table). Filters combine with AND; this is the one endpoint that covers both the live
         floor board (`status=OPEN`/`SENT`) and looking up a closed order (`status=PAID`/
@@ -5707,7 +6036,7 @@ paths:
       operationId: createOrder
       tags: [Orders]
       summary: Open a new order
-      description: Requires role `WAITER` or above (i.e. any staff role — WAITER is the floor of the hierarchy).
+      description: Requires role `WAITER` or above (not `STAFF`).
       requestBody:
         required: true
         content:
@@ -5729,6 +6058,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: '`onlyIfTableFree` was sent and the table already has an open order.'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+              example:
+                error: "Table 4 already has order #30 (Anna). Nothing was added."
 
   /orders/{id}:
     parameters:
@@ -5741,7 +6078,7 @@ paths:
       operationId: getOrder
       tags: [Orders]
       summary: Get an order by id, with its line items
-      description: Requires any authenticated staff session.
+      description: Requires role `WAITER` or above.
       responses:
         "200":
           description: The order.
@@ -5826,8 +6163,9 @@ paths:
 
 
         **Merging**: an input line is merged into an existing line (quantity added, no new row)
-        when both `menuItemId` and the (trimmed, blank-as-null) `note` match an existing line
-        that has `OrderItem.sentAt: null` - i.e. a line still waiting to be dispatched. A line
+        when `menuItemId`, the (trimmed, blank-as-null) `note` and the price match an existing line
+        that has `OrderItem.sentAt: null` - i.e. a line still waiting to be dispatched. An item whose
+        menu price changed since the line was added starts a line of its own at the new price. A line
         that already has `sentAt` set is never merged into, even on an exact match: the kitchen
         already has a physical ticket for that quantity, and silently bumping it on-screen would
         leave the two out of sync with no way to tell. The new input becomes its own (unsent)
@@ -6394,14 +6732,20 @@ paths:
         payment dump: identifiers that only make sense to a database (order/booking/cashier
         UUIDs) are replaced with what a manager actually needs to read - the order's
         table/zone and item composition (or a short fallback if there's no table), the guest
-        name and room for ROOM_CHARGE payments, and the cashier's email. The underlying
+        name and room for ROOM_CHARGE payments, and the cashier's name. The underlying
         `Payment.id`/`Order.id` are kept as the last two columns for support/audit lookups,
-        not as the first thing a human sees. Timestamps are seconds-precision (`yyyy-MM-dd
-        HH:mm:ss "UTC"`), not the millisecond ISO instant used elsewhere in the API.
+        not as the first thing a human sees. Times are the hotel's, with the offset
+        (`yyyy-MM-dd HH:mm:ss +07:00`), as in `GET /bookings/export`.
 
 
         The file opens with a UTF-8 BOM and a `sep=,` directive line - see `GET
         /bookings/export`'s description for why.
+
+
+        When money was taken against a booking's folio during the shift, a second table follows after a blank
+        line: one row per folio payment (a cancellation and a refund are rows of their own with a negative
+        amount), with the guest, the room, the booking and the reason. Its sums are the "Folio payments at
+        reception" lines of the totals.
 
 
         After the payment rows, a blank line separates a totals block (label, value per row):
@@ -6425,7 +6769,11 @@ paths:
                 type: string
                 example: |
                   Time,Method,Amount,Order,Guest / Room,Cashier,Payment ID,Order ID
-                  2026-08-08 20:26:40 UTC,ROOM_CHARGE,1080.00,Bar – Bar Seat 3: 2× Mojito; 1× Caesar salad,Jane Doe – Ocean View Suite,cashier@sunsetbeach.example,aa89f455-...,5de7944d-...
+                  2026-08-09 03:26:40 +07:00,ROOM_CHARGE,1080.00,Bar – Bar Seat 3: 2× Mojito; 1× Caesar salad,Jane Doe – 301 (Ocean View Suite),Cara Cashier,aa89f455-...,5de7944d-...
+
+                  Folio payments at reception,
+                  Time,Method,Amount,Kind,Guest / Room,Recorded by,Reason,Booking,Folio payment ID
+                  2026-08-09 04:10:02 +07:00,CASH,500.00,Payment,Jane Doe – 301 (Ocean View Suite),Cara Cashier,,#C65B5E8D,0b1c...
 
                   Summary,
                   Cash,3200.00
@@ -6580,8 +6928,9 @@ paths:
 
         **Room money is in the totals only when it was taken at the desk.** A room paid through the
         folio (`POST /bookings/{id}/folio-payments` takes the room as well as POS charges) is a
-        `FolioPayment` like any other. A booking marked `PAID` by hand - an OTA prepayment, a bank
-        transfer - has no date, method or amount of its own and is in no total. The workbook
+        `FolioPayment` like any other (an OTA prepayment or a bank transfer is one with method
+        `OTHER`). Only an older booking marked `PAID` by hand, before a payment had to be recorded with
+        it, has no date, method or amount of its own and is in no total. The workbook
         therefore totals exactly two channels, and says so on its Summary sheet:
 
         - **POS payments received**: `Payment` rows with method `CASH`, `CARD` or `OTHER`.
@@ -6597,16 +6946,20 @@ paths:
 
         Four sheets. "Summary": one row per day in the range (days with nothing collected
         included, as zeros), then a totals row, then notes explaining the above. "POS payments":
-        every `Payment` in the range, `ROOM_CHARGE` included and marked as not counted, with its
-        order, table and the booking it was charged to. "Room charge settlements": every
-        `FolioPayment` in the range, with its booking and the booking's `guestName` (the name
-        stored on the booking, not a live guest-card lookup). "Paid bookings (info)":
-        bookings whose status is `PAID` now and whose check-out falls in the range, with
-        `totalPrice`. That sheet is for reference only. It is what the booking says today, not a
-        record of when or how it was paid, and none of it is added to any total.
+        every `Payment` in the range, `ROOM_CHARGE` included and marked as not counted, with the
+        order's receipt number ("#1234"), its table and, for an order charged to a room, the guest
+        and the room they were in that day (otherwise the guest name typed on the order, if any).
+        "Room charge settlements": every `FolioPayment` in the range, with the booking's number as the
+        guest sees it ("#" and the last 8 characters of its id), its `guestName` (the name
+        stored on the booking, not a live guest-card lookup) and the room. "Paid bookings (info)":
+        bookings whose status is `PAID` now and whose check-out falls in the range, with their rooms
+        and `totalPrice`. That sheet is for reference only and none of it is added to any total: the
+        money for those rooms is on "Room charge settlements", on the day it was taken. No row shows an
+        internal id.
 
 
-        Amounts are numeric cells with two decimals, so they can be summed in Excel.
+        Amounts are numeric cells with two decimals, so they can be summed in Excel, and dates are
+        real Excel dates, so they can be filtered by month.
       parameters:
         - name: from
           in: query
@@ -6658,14 +7011,21 @@ paths:
 
 
         **Room-nights sold** counts every night of every `BookingSegment` whose booking is not
-        `CANCELLED` (any other status counts, `NEW` included, same as availability) that falls
+        `CANCELLED` (any other status counts, `NEW` included) that falls
         inside the range. A segment that starts before `from` or ends after `to` counts only the
         nights inside it. A segment with no physical room assigned yet still counts for its room
         type. A guest still `CHECKED_IN` after `checkOut` (`OverstayRule`) also counts, for every
-        night from `checkOut` through tonight, in their last segment's room type and at zero
-        revenue - they are physically in the room, but nothing was agreed or priced for those
-        nights. This is the one population every room report reads (top production, market
-        segment, the manager report, the forecast and the in-house list), so they agree.
+        night from `checkOut` through tonight, in their last segment's room type, at the price
+        charged for that night (`OverstayCharge`). This is the one population every room report
+        reads (top production, market segment, the revenue statistic, the manager report, the
+        forecast and the in-house list), so they agree.
+
+
+        **A booking marked `NO_SHOW` is not counted**, neither its nights nor its price: nobody slept
+        there and the room is not owed (see `BookingFolio.roomCharged`). A past stay still `EXPECTED`
+        does count - its check-in may simply not have been recorded. Availability
+        still holds a no-show's remaining nights until the booking is cancelled or shortened, so for
+        tonight and later a room can be unsold here and not yet free to sell.
 
 
         **Room revenue** is each such segment's `totalPrice`, prorated to the nights inside the
@@ -6712,7 +7072,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/OccupancyReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -6775,7 +7135,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PosSalesMixReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -6796,7 +7156,7 @@ paths:
 
 
         Only bookings linked to a guest card (`Booking.guestId`) count, and only those that are not
-        `CANCELLED`. A guest whose every booking is cancelled does not appear.
+        `CANCELLED` and not marked `NO_SHOW`. A guest with no other booking does not appear.
 
 
         `roomRevenue` is the sum of those bookings' `totalPrice`, which is the agreed room price
@@ -6854,7 +7214,7 @@ paths:
 
         **What counts** is exactly what `GET /reports/occupancy` counts: every night of every
         `BookingSegment` whose booking is not `CANCELLED` (any other status counts, `NEW`
-        included) that falls inside the range, with `from`/`to` as inclusive nights. `revenue` is
+        included), not a no-show, that falls inside the range, with `from`/`to` as inclusive nights. `revenue` is
         each such segment's `totalPrice` prorated to the nights inside the range, summed unrounded
         and rounded to two decimals once. The rows' `roomNights`/`revenue` therefore sum to
         `GET /reports/occupancy`'s `total.roomNightsSold`/`total.roomRevenue` for the same range.
@@ -6886,7 +7246,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TopProductionReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -6921,7 +7281,8 @@ paths:
 
 
         **What counts** is the same population as `GET /reports/top-production` and
-        `GET /reports/occupancy`: nights of non-`CANCELLED` bookings' segments inside the range,
+        `GET /reports/occupancy`: nights of non-`CANCELLED` bookings' segments inside the range (no
+        no-show),
         revenue prorated to those nights and rounded once. `guests` is `adults + children` summed
         over the distinct bookings with at least one night in the range - a booking counts once
         however many of its nights (or segments, after a relocation) fall inside it. It is a head
@@ -6955,7 +7316,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MarketSegmentReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -7053,10 +7414,10 @@ paths:
 
 
         **A counted booking** is `CONFIRMED` or `PAID` (the workbook's "Confirmed"). `NEW` (the
-        workbook's "Enquiry"), `CANCELLED` and a no-show are not counted. This is narrower than
-        `GET /reports/occupancy`, which counts every non-cancelled booking: for the same nights the
-        tracker's `bookedRoomNights` equals occupancy's `roomNightsSold` minus the nights of `NEW`
-        and no-show bookings. The nights themselves are the same population as every other room
+        workbook's "Enquiry"), `CANCELLED` and a no-show are not
+        counted. A no-show is left out of `GET /reports/occupancy` too, which does count `NEW`: for
+        the same nights the tracker's `bookedRoomNights` equals occupancy's `roomNightsSold` minus the
+        nights of `NEW` bookings. The nights themselves are the same population as every other room
         report (`ReportService`): segment nights, plus the nights of a guest staying past
         `checkOut` (`OverstayCharge`). Complimentary and house-use stays are counted by their
         channel like any other booking - the workbook has no such split.
@@ -7305,7 +7666,8 @@ paths:
         `occupied` - room-nights sold for this one night, exactly
         `GET /reports/occupancy?from=date&to=date`'s `total.roomNightsSold` (every non-`CANCELLED`
         booking's segment covering the night, checked in or not, plus an overdue guest still checked
-        in past `checkOut` - see `GET /reports/occupancy`). `complimentary` / `houseUse` -
+        in past `checkOut`, without no-shows - see
+        `GET /reports/occupancy`). `complimentary` / `houseUse` -
         the occupied rooms whose booking `purpose` is `COMPLIMENTARY` / `HOUSE_USE`;
         `occupiedExcludingCompAndHouseUse` = `occupied - complimentary - houseUse`.
         `occupancyPercent` = `occupied / availableForSale × 100` - out-of-order rooms are taken
@@ -7325,7 +7687,8 @@ paths:
 
 
         **Account count.** `arrivals` / `departures` - non-`CANCELLED` bookings whose `checkIn` /
-        `checkOut` is `date`, whatever their `occupancyStatus`. `walkInRooms` - those arrivals
+        `checkOut` is `date`, whatever their `occupancyStatus` (a no-show is still a booked arrival
+        here, and is counted in `noShows`; it is not in `occupied`). `walkInRooms` - those arrivals
         with `channel` `WALK_IN`. `cancellations` / `noShows` are approximations: no booking
         records *when* it was cancelled or marked no-show, so they count bookings that are `CANCELLED`
         / `NO_SHOW` *now* and whose `updatedAt` falls on `date` (hotel-local). Any later edit to
@@ -7404,7 +7767,8 @@ paths:
         **Occupied** - room-nights sold for that one night, exactly
         `GET /reports/occupancy?from=date&to=date`'s `roomNightsSold` (per room type, and `total`
         for the property): every non-`CANCELLED` booking's segment covering the night, checked in
-        or not, a segment with no physical room assigned yet included.
+        or not, a segment with no physical room assigned yet included; a no-show is not
+        (it stays in arrivals and departures, like in the manager report).
 
 
         **Total rooms** / **out of order** - the manager report's room statistic, per room type:
@@ -7600,7 +7964,8 @@ paths:
         code stored on any transaction. These three are every revenue source this system records:
 
         - `ROOM` - exactly `GET /reports/occupancy`'s `total.roomRevenue` for the same range: every
-          night inside the range of every non-`CANCELLED` booking's segments (`NEW` included), each
+          night inside the range of every non-`CANCELLED` booking's segments (`NEW` included, no-shows
+          not), each
           segment's `totalPrice` prorated to those nights. The agreed room price, not money
           collected.
 
@@ -7669,7 +8034,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/RevenueStatisticReport"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -7853,7 +8218,7 @@ paths:
                 items:
                   $ref: "#/components/schemas/JournalEntry"
         "400":
-          description: '`from`/`to` missing, not a valid date, or `from` after `to`.'
+          description: '`from`/`to` missing, not a valid date, `from` after `to`, or more than 366 days.'
           content:
             application/json:
               schema:
@@ -7989,7 +8354,7 @@ paths:
           schema:
             type: string
           description: >
-            Case-insensitive substring match against the actor's email as it was recorded at the
+            Case-insensitive substring match against the account's current name, or against the actor's email as it was recorded at the
             time of the action (not a live lookup against the current `User` table - see
             `AuditLogEntry.actorEmail`). Filtering by email rather than user id avoids forcing a
             MANAGER caller through the ADMIN-only `GET /users` just to find an id to filter by.
@@ -8086,8 +8451,9 @@ paths:
         `balanceDue`, the folio's single balance.
 
 
-        **`snapshot`** is exactly `GET /reports/occupancy?from=date&to=date`'s `total` row - the
-        same computation, called, not reimplemented.
+        **`snapshot`** is `GET /reports/occupancy?from=date&to=date`'s `total` row - the same
+        computation, called, not reimplemented - with the rooms out of order that night taken off what was
+        available, as the manager report does (`blockedRooms`), so the two show one occupancy for a night.
       parameters:
         - name: date
           in: query
@@ -8744,7 +9110,7 @@ paths:
         `email`/`password` (see `UserCreateInput`) - a dishwasher who becomes a receptionist, say.
         Sets both at once; the account can log in immediately afterward. Rejected with 409 if the
         target already has an email - this endpoint's only job is the no-login-to-login
-        transition, not changing an existing login email (there is no such operation today).
+        transition; an existing email is changed with `PATCH /users/{id}/email`.
       requestBody:
         required: true
         content:
@@ -8900,6 +9266,59 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: User not found
+
+  /users/{id}/email:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateUserEmail
+      tags: [Users]
+      summary: Correct the email a staff user signs in with
+      description: >
+        Requires role `ADMIN`. For a mistyped address or a changed mailbox. The address is trimmed and
+        stored in lower case. Bumps `tokenVersion`, so every token already issued to this user stops
+        working on its next request (an administrator changing their own email signs in again too); the password stays
+        the same. 409 if another account has the address (letter case ignored), or if this user has no
+        sign-in yet (`PATCH /users/{id}/credentials` gives one). Saving the same address changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserEmailUpdateInput"
+      responses:
+        "200":
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: Another account has this email, or this user has no sign-in yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /users/{id}/name:
     parameters:
@@ -9448,9 +9867,12 @@ paths:
       summary: Add items to an order as a guest (public)
       description: >
         Unauthenticated - gated entirely by `token`, same 404-for-everything contract as
-        `GET /public/orders/{id}` (see `OrderService#requireGuestAccess`). Delegates straight
-        into `OrderService#addItems` - the same merge-into-unsent-line and re-order-ticket-print
-        behavior `POST /orders/{id}/items` gives staff, not a second implementation of it. Rate
+        `GET /public/orders/{id}` (see `OrderService#requireGuestAccess`). Goes through
+        `OrderService#addItems` like `POST /orders/{id}/items`, with one difference: what the guest
+        sends is printed in the kitchen/bar at once even while the order is still `OPEN` (the waiter
+        has not pressed Send), as lines of their own marked `sentAt`. The waiter's unsent lines stay
+        unsent and are not merged into, the order stays `OPEN`, and the waiter's Send later prints
+        only what is still unsent. Rate
         limited per `token` (`GuestOrderRateLimiter`, same shape as `BookingRateLimiter`) - this
         is the app's second unauthenticated write endpoint after `POST /bookings`, and one QR
         code being hammered shouldn't be able to flood the kitchen printer.
@@ -9595,11 +10017,20 @@ paths:
         `staffArea`, every active row is returned exactly as stored, area-scoped and shared alike,
         for the shift-code management screen itself, where seeing both rows of a collision is the
         point.
+
+        `includeRetired=true` adds, for every `(staffArea, code)` with no active version, its latest
+        one (`active: false`) - what the management screen offers to bring back. No picker asks for it.
       parameters:
         - name: staffArea
           in: query
           schema:
             $ref: "#/components/schemas/StaffArea"
+        - name: includeRetired
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Active shift codes, optionally resolved to one area.
@@ -9614,18 +10045,14 @@ paths:
     post:
       operationId: createShiftCode
       tags: [Roster]
-      summary: Define a new shift code, or a new version of an existing one
+      summary: Define a new shift code
       description: >
-        Requires MANAGER or above. `ShiftCode` rows are never edited - creating one with the
-        same `staffArea`+`code` (including both null - two shared rows for the same `code`) as an
-        existing active row retires that row (`active` becomes `false`) and this one takes its
-        place for new entries, while every `RosterEntry` already pointing at the retired row keeps
-        meaning exactly what it meant. This is the same "agreed terms are frozen" precedent
-        `BookingSegmentNightlyRate` already applies to room rates - a code's hours changing today
-        must never reinterpret what an entry from last month meant. Defining an area-scoped code
-        never retires a shared code of the same `code` string, or vice versa - `staffArea` is part
-        of what identifies "the same code", so a shared and an area-scoped row coexist and the
-        area-scoped one takes precedence for its own area (see `GET /shift-codes`).
+        Requires MANAGER or above. A code that already exists for the same `staffArea` (both null
+        included), whatever its letter case, is refused with 409: changing its hours is
+        `POST /shift-codes/{id}/versions`, and a retired one is brought back with
+        `PATCH /shift-codes/{id}/active`. A shared code and an area-scoped one with the same `code`
+        may coexist - `staffArea` is part of what identifies "the same code", and the area-scoped
+        one takes precedence for its own area (see `GET /shift-codes`).
       requestBody:
         required: true
         content:
@@ -9640,7 +10067,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ShiftCode"
         "400":
-          description: A second interval was given without a first, or an interval's end isn't after its start.
+          description: >
+            A second interval without a first, an interval whose start and end are the same time, a first
+            half of a split shift that does not end before the second starts, or a `kind` that doesn't
+            match the hours.
           content:
             application/json:
               schema:
@@ -9656,7 +10086,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
         "409":
-          description: A version of this `(staffArea, code)` already starts on `effectiveFrom` (one version per start date). Use `POST /shift-codes/{id}/versions` to change it.
+          description: The code already exists for this area, active or retired - the message says which and what to do.
           content:
             application/json:
               schema:
@@ -9838,6 +10268,59 @@ paths:
           $ref: "#/components/responses/ForbiddenManagerPlus"
         "404":
           description: No such shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /shift-codes/{id}/active:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateShiftCodeActive
+      tags: [Roster]
+      summary: Retire a shift code, or bring a retired one back
+      description: >
+        Requires MANAGER or above; ADMIN for a code that needs a medical certificate. `active: false`
+        takes the code's current version out of every picker, import and default; days that already
+        have it keep it and read the same. `active: true` brings back a code's latest version.
+        Sending the value it already has changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftCodeActiveInput"
+      responses:
+        "200":
+          description: The shift code as it stands now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Caller is below MANAGER, or the code needs a medical certificate and they are not ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: >
+            Retiring: a weekly pattern of an active employee uses the code as its default, or it is the last
+            `OP` (the Today board shows people who clock in without a plan under it). Bringing back: this is
+            an old version, or the code has an active one already.
           content:
             application/json:
               schema:
@@ -10352,6 +10835,46 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/ForbiddenAdminOrHr"
+
+  /payslips/issue-all:
+    post:
+      operationId: issueAllPayslips
+      tags: [Payslips]
+      summary: Issue every draft of a month
+      description: >
+        Requires ADMIN or `HR`. Issues each draft of `period` by the rule of `POST /payslips/{id}/issue`, each in
+        its own transaction and with its own audit entry. A draft that cannot be issued is listed in `failed`
+        with the reason and does not stop the others. `expectedDrafts` is the number the caller was shown:
+        another number now is a 409 and nothing is issued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayslipIssueAllInput"
+      responses:
+        "200":
+          description: What was issued, and what was not.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipIssueAllResult"
+        "400":
+          description: Bad `period`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+        "409":
+          description: The number of drafts is not the one shown any more.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /payslips/{id}:
     parameters:
@@ -11407,6 +11930,9 @@ paths:
         ones and records new ones. By default only the live (non-voided) punches are returned -
         what every report counts. With `includeVoided=true` the voided ones come back too, each
         carrying who voided it, when and why, so the history of a day can be shown.
+
+        `from`/`to` are *work days* (`AttendancePunch.workDate`), not calendar days: the 06:00
+        clock-out of a night shift that began the evening before comes with that evening.
       parameters:
         - name: employeeUserId
           in: query
@@ -11493,12 +12019,14 @@ paths:
       description: >
         Requires ADMIN. The one way to fix a day: change a time, add or drop a punch,
         clear the day, or roll it back to an earlier version (send that version's times again).
-        `times` is the complete list of the day's punches in the hotel's own zone (`HH:mm`, strictly
-        increasing); directions are not sent - they alternate `IN`, `OUT`, `IN`, ... in time order,
-        the same positional rule every report pairs by. An empty list clears the day.
+        `times` is the complete list of the work day's punches in the hotel's own zone (`HH:mm`, in the
+        order they happened; a time earlier on the clock than the one before it is the next
+        morning - `22:00`, `06:00` - once, before noon and before the first time); directions are not sent - they alternate `IN`, `OUT`, `IN`, ... in time order,
+        the same positional rule every report pairs by. The punches keep the given day whatever the
+        roster says. An empty list clears the day.
 
         Nothing is deleted or edited in place, so the correction can't be used to hide anything:
-        every live punch of that day is *voided* (it stays in the table, flagged with who voided
+        every live punch of that work day is *voided* (it stays in the table, flagged with who voided
         it, when, and the `reason`) and the new times are recorded as `MANUAL` punches carrying the
         same `reason` and a shared `correctionId`. A scanner punch voided this way is never
         re-ingested by the next poll. Voided punches count in no report, summary or today board.
@@ -11521,7 +12049,9 @@ paths:
                 items:
                   $ref: "#/components/schemas/AttendancePunch"
         "400":
-          description: Missing reason, malformed or non-increasing times, a time in the future, or nothing changed.
+          description: >
+            Missing reason, times that are malformed or out of order, a time in the future, times that
+            run into the punches of the day before or after, or nothing changed.
           content:
             application/json:
               schema:
@@ -12191,7 +12721,9 @@ paths:
         (`/roster/import/**` is that path) - by way of a hidden metadata sheet that export writes
         alongside the visible grid, carrying the export's own timestamp plus, for every cell it
         wrote, exactly which `User` and which `ShiftCode` (by id, not by text) it meant. A cell
-        resolves positionally against that metadata whenever it's unchanged since export; a cell
+        that still reads as it was exported was not edited in the file and is never written, whatever the
+        roster says now (a shift deleted since the export is not brought back); only edited cells are
+        compared with the roster. A cell
         whose row or code text doesn't match the metadata (added or retyped by hand after export)
         falls back to ordinary name/code-text resolution instead - see each `RosterGridImportDiffRow.resolution`
         for which happened. Nothing is written by this call. Reports only rows that would actually
@@ -14437,9 +14969,12 @@ components:
   schemas:
     Role:
       type: string
-      enum: [ADMIN, MANAGER, CASHIER, WAITER]
+      enum: [ADMIN, MANAGER, CASHIER, WAITER, STAFF]
       description: >
-        Hierarchical: ADMIN > MANAGER > CASHIER > WAITER (see RoleHierarchy bean). A role
+        Hierarchical: ADMIN > MANAGER > CASHIER > WAITER > STAFF (see RoleHierarchy bean). `STAFF`
+        ("Staff (no POS)") is for people who never touch the till: it signs in, reads its own
+        schedule and the shift codes, and opens whatever its job functions open - no orders, tables,
+        menu, folios, shifts or print queue (those start at `WAITER`). A role
         check written as e.g. "CASHIER" is satisfied by CASHIER, MANAGER, or ADMIN. `/users/**`
         is the one exception — hard-restricted to ADMIN regardless of hierarchy.
 
@@ -14448,7 +14983,7 @@ components:
       enum: [ENGINEER, HOUSEKEEPER, THERAPIST, HR]
       description: >
         A second, independent authorization axis alongside `Role` — a sideways job, not a step
-        on the ADMIN > MANAGER > CASHIER > WAITER ladder. A function grants access to specific
+        on the ADMIN > MANAGER > CASHIER > WAITER > STAFF ladder. A function grants access to specific
         endpoints on its own, without granting anything else and without being expressed as a
         role comparison; it never appears in the RoleHierarchy bean. `User.functions` is a set
         (zero or more, no duplicates) — see that schema. `THERAPIST` marks a staff account as a
@@ -14589,6 +15124,10 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: >
+            The printer's address on the hotel network: a private IPv4 address, or a name that resolves to one. This
+            server's own address, a link-local one and anything public are a 400 on `host`, asked when the host changes;
+            the same check runs before every connection.
         port:
           type: integer
           minimum: 1
@@ -15134,6 +15673,13 @@ components:
         open work.
       required: [arrivingToday, departingToday, inHouse]
       properties:
+        webRequests:
+          type: array
+          description: >
+            Booking requests made on the website that nobody has answered (source `PUBLIC`, still `NEW`), oldest
+            first. Each is cancelled by the system at `cancelsAt` unless its status is changed.
+          items:
+            $ref: "#/components/schemas/WebBookingRequest"
         roomConflicts:
           type: array
           description: >
@@ -15154,6 +15700,38 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TodayBoardEntry"
+
+    WebBookingRequest:
+      type: object
+      required: [bookingId, guestName, roomName, checkIn, checkOut, adults, children, requestedAt, cancelsAt]
+      properties:
+        bookingId:
+          type: string
+        guestName:
+          type: string
+          x-sensitive: true
+        roomName:
+          type: string
+          description: The room type asked for.
+        checkIn:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        checkOut:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        adults:
+          type: integer
+        children:
+          type: integer
+        requestedAt:
+          type: string
+          format: date-time
+        cancelsAt:
+          type: string
+          format: date-time
+          description: >
+            From this moment the system cancels it (within about 15 minutes) if it is still unanswered: the
+            second business day after the request.
 
     RoomConflict:
       type: object
@@ -15514,7 +16092,9 @@ components:
 
     RoomUnitBlockInput:
       type: object
-      description: Body of `POST /room-units/{id}/blocks`.
+      description: >
+        Body of `POST /room-units/{id}/blocks`. `toDate` may not have passed already (400), and the
+        room may not have another block on any of these days (409, naming it).
       required: [fromDate, toDate, reason]
       properties:
         fromDate:
@@ -15525,6 +16105,7 @@ components:
           pattern: '^\d{4}-\d{2}-\d{2}$'
         reason:
           type: string
+          x-trim: true
           minLength: 1
         responsibleFunction:
           $ref: "#/components/schemas/BlockResponsibleFunction"
@@ -15667,6 +16248,25 @@ components:
         status:
           $ref: "#/components/schemas/MaintenanceTaskStatus"
 
+    RoomFirstImageInput:
+      type: object
+      description: Body of `PUT /rooms/{id}/images/first`.
+      required: [path]
+      properties:
+        path:
+          type: string
+          description: Exact image path as stored in `Room.images`.
+
+    MaintenanceTaskBlockExtendInput:
+      type: object
+      description: Body of `PATCH /maintenance-tasks/{id}/block`.
+      required: [toDate]
+      properties:
+        toDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: The new last day (inclusive).
+
     MaintenanceTaskBlockResult:
       type: object
       description: >
@@ -15685,9 +16285,9 @@ components:
       type: string
       enum: [BOOKED, COMPLETED, CANCELLED, NO_SHOW]
       description: >
-        Forward-only from `BOOKED` in practice: `PATCH /spa-appointments/{id}/status` accepts
-        `COMPLETED`/`CANCELLED`/`NO_SHOW` as targets (never back to `BOOKED`, never between the
-        three end states). `BOOKED` and `COMPLETED` both hold their slot - see `SpaAppointment`'s
+        Forward-only from `BOOKED`: `PATCH /spa-appointments/{id}/status` accepts
+        `COMPLETED`/`CANCELLED`/`NO_SHOW` as targets, never between the three end states; a manager
+        may put a `COMPLETED`/`NO_SHOW` one back to `BOOKED` on the day it was marked. `BOOKED` and `COMPLETED` both hold their slot - see `SpaAppointment`'s
         own description of the exclusion constraints, scoped `WHERE status IN ('BOOKED',
         'COMPLETED')` - completing a treatment must not free its table/therapist while it's still
         running. Only `CANCELLED`/`NO_SHOW` release the slot for a new booking of the same
@@ -15827,6 +16427,17 @@ components:
             `POST /spa-appointments/{id}/bill-missing-treatments` when the first one is already
             paid); they are not listed here, but `Order.spaAppointmentId` names the appointment and
             `missingTreatmentNames` is counted over all of them.
+        paidOrderNumber:
+          type: integer
+          format: int64
+          description: >
+            `Order.number` of an order billing this appointment that is already `PAID`; absent when
+            none is. On a cancelled or no-show appointment it means the guest is still charged.
+        mayReturnToBooked:
+          type: boolean
+          description: >
+            A `COMPLETED`/`NO_SHOW` mark made today (hotel day), which a manager may undo. The slot
+            itself is checked only when it is done.
         missingTreatmentNames:
           type: array
           items:
@@ -15947,8 +16558,8 @@ components:
     SpaAppointmentStatusUpdateInput:
       type: object
       description: >
-        Body of `PATCH /spa-appointments/{id}/status`. Only `COMPLETED`, `CANCELLED`, `NO_SHOW`
-        are legal targets - see `SpaAppointmentStatus`. `cancelReason` is only meaningful (and
+        Body of `PATCH /spa-appointments/{id}/status`. `BOOKED` only undoes `COMPLETED`/`NO_SHOW`,
+        see that endpoint. `cancelReason` is only meaningful (and
         only read) when `status` is `CANCELLED`.
       required: [status]
       properties:
@@ -16564,6 +17175,29 @@ components:
           type: string
           nullable: true
           description: The room unit to assign, or `null` to leave/make the booking unassigned.
+        expected:
+          $ref: "#/components/schemas/BookingScheduleSeen"
+
+    BookingScheduleSeen:
+      type: object
+      description: >
+        What the screen showed when the change was made: the stay's dates and the room of the part being
+        changed. If the booking is no longer like that, the change is refused with a 409 naming the present
+        dates and room (the quote answers `available: false` with `changedMeanwhile`) - unless it already has
+        exactly the dates and room asked for, which is an answered repeat of the same request and changes
+        nothing. Left out, nothing is compared.
+      required: [checkIn, checkOut]
+      properties:
+        checkIn:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        checkOut:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+        roomUnitId:
+          type: string
+          nullable: true
+          description: The room unit shown; `null` or omitted for none.
 
     RelocationInput:
       type: object
@@ -16613,6 +17247,23 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}-\d{2}$'
           description: The boundary date between the two segments to merge - some segment's `checkOut` equal to the next segment's `checkIn`.
+
+    RelocationUndoQuote:
+      type: object
+      required: [currentTotalPrice, newTotalPrice]
+      properties:
+        currentTotalPrice:
+          type: string
+          description: The whole booking's total now, decimal(10,2) as a string.
+        newTotalPrice:
+          type: string
+          description: Its total after the undo, decimal(10,2) as a string.
+        reopensPaid:
+          type: boolean
+          description: As `RepriceQuote.reopensPaid`.
+        paidWarning:
+          type: string
+          description: As `RepriceQuote.paidWarning`.
 
     BookingRearrangeInput:
       type: object
@@ -16703,6 +17354,11 @@ components:
           type: string
           nullable: true
           description: Set when `available` is `false` - the same wording `PATCH /bookings/{id}/schedule` would reject with.
+        changedMeanwhile:
+          type: boolean
+          description: >
+            True when the booking no longer has the dates and room of `BookingScheduleInput.expected`: somebody
+            changed it, and the screen should be read again. Absent otherwise.
         blockers:
           type: array
           description: >
@@ -17552,13 +18208,9 @@ components:
 
         Deliberately carries no computed/aggregated field (no stay count, no lifetime total, no
         cached last-stay date) - every fact about a guest is reachable by walking to `Booking` via
-        `guestId`, never stored here independently. This is what keeps a future merge (out of
-        scope for now - see `PUT /bookings/{id}/guest`) mechanical: repoint every
-        `Booking.guestId` from one `Guest` to another and delete the loser, with nothing cached
-        anywhere that would need recomputing. The one thing that doesn't merge cleanly even so is
-        `notes` itself - two cards for the same person can each accumulate their own free text
-        before anyone notices, and reconciling two paragraphs is a job for a person reading both,
-        not something a merge operation can do for you.
+        `guestId`, never stored here independently. This is what keeps `POST /guests/{id}/merge` simple:
+        it repoints `Booking.guestId` and deletes the duplicate. `notes` of the two cards are put one after
+        the other, for a person to tidy.
 
         `vip`/`dateOfBirth`/`tags` are staff-entered facts about the person, not computed ones -
         the "no computed field" rule above is untouched by them. They live on `Guest`, not only
@@ -18425,6 +19077,16 @@ components:
             maxLength: 50
           x-sensitive: true
 
+    GuestMergeInput:
+      type: object
+      description: Body of `POST /guests/{id}/merge`.
+      required: [duplicateGuestId]
+      properties:
+        duplicateGuestId:
+          type: string
+          minLength: 1
+          description: The card that goes into the other one and is deleted.
+
     GuestUpdateInput:
       type: object
       description: >
@@ -18745,7 +19407,7 @@ components:
         specifically so the frontend can show "order room service" only on a `CHECKED_IN` booking;
         this is a UI convenience only, never the actual gate (every `GuestOrder` write re-checks
         `Booking.occupancyStatus` itself - see that tag's own description).
-      required: [id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, createdAt]
+      required: [id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, adults, children, createdAt]
       properties:
         id:
           type: string
@@ -18772,6 +19434,12 @@ components:
           $ref: "#/components/schemas/BookingStatus"
         occupancyStatus:
           $ref: "#/components/schemas/OccupancyStatus"
+        adults:
+          type: integer
+          description: Adults in the party, as on the booking.
+        children:
+          type: integer
+          description: Children in the party, as on the booking.
         createdAt:
           type: string
           format: date-time
@@ -18820,7 +19488,7 @@ components:
           description: Hashed with bcrypt (cost 10) before storage; never stored or returned in plaintext.
         role:
           $ref: "#/components/schemas/Role"
-          default: MANAGER
+          default: WAITER
         overtimeEligible:
           type: boolean
           default: true
@@ -18950,15 +19618,25 @@ components:
           nullable: true
           description: Send an area to assign it, or explicit `null` to clear it - omitting the field entirely is rejected.
 
+    UserEmailUpdateInput:
+      type: object
+      description: Body of `PATCH /users/{id}/email`. Trimmed and stored in lower case.
+      required: [email]
+      properties:
+        email:
+          type: string
+          x-trim: true
+          format: email
+          maxLength: 200
+
     UserCredentialsInput:
       type: object
       description: >
         Body of `PATCH /users/{id}/credentials` - turns a no-login account (see `UserCreateInput`)
         into one that can authenticate. Both fields are required: unlike `PATCH /users/{id}/password`,
         there is no existing password to reset, and unlike a plain email change, this account has
-        no email to begin with. Only valid while the target account has no email yet - see that
-        operation's own description for why changing an *existing* login email is deliberately not
-        this endpoint's job.
+        no email to begin with. Only valid while the target account has no email yet - an existing
+        one is changed with `PATCH /users/{id}/email`.
       required: [email, password]
       properties:
         email:
@@ -19229,6 +19907,7 @@ components:
           type: number
           minimum: 0
           exclusiveMinimum: true
+          description: At most 99999999.99 (400 on `price`), two decimals.
         isAvailable:
           type: boolean
           default: true
@@ -19456,6 +20135,9 @@ components:
           description: "`null` for a room-service order opened by a guest, not a staff member - see this schema's own description."
         openedByEmail:
           type: string
+        openedByName:
+          type: string
+          description: The opener's name (their email when the account has no name) - what screens show.
         total:
           type: string
           description: Decimal(10,2) rendered as a string, e.g. `"1250.00"`.
@@ -19539,6 +20221,9 @@ components:
         voidedByEmail:
           type: string
           description: Same denormalization as `Order.openedByEmail`; falls back to the raw id for a deleted user.
+        voidedByName:
+          type: string
+          description: Who voided it by name (their email when the account has no name) - what screens show.
         voidedAt:
           type: string
           format: date-time
@@ -19601,6 +20286,13 @@ components:
             restaurant, bar or other non-spa table (`tableId` set) must come with at least one item
             here - an empty one only holds the table busy - and is a 400 otherwise. A spa-zone table
             is exempt, for the same create-first reason as the spa door.
+        onlyIfTableFree:
+          type: boolean
+          default: false
+          description: >
+            `true` refuses the order with 409 when `tableId` already has an `OPEN`/`SENT` order, so the screen can ask
+            "open it, or start a separate bill?" - two waiters who opened the same free table used to get two orders
+            without a word. Omitted or `false` opens the order whatever is on the table (a separate bill is legitimate).
         spaAppointmentId:
           type: string
           nullable: true
@@ -19811,6 +20503,20 @@ components:
         total:
           type: string
           description: Decimal(10,2) rendered as a string, e.g. `"1250.00"` — same server-computed total as `Order.total`.
+        number:
+          type: integer
+          format: int64
+          description: The order number printed on every ticket and receipt (`Order.number`).
+        createdAt:
+          type: string
+          format: date-time
+          description: When the order was opened.
+        staffNotice:
+          type: string
+          description: >
+            Only on the answer to a request that had to print: a sentence for the guest when a station has no
+            active printer, so nobody was told about the order by the system (the staff's `Order.printWarning`,
+            in the guest's words). Absent otherwise.
 
     Payment:
       type: object
@@ -19975,6 +20681,12 @@ components:
         closedByEmail:
           type: string
           description: Who closed the shift; absent while it is still open.
+        openedByName:
+          type: string
+          description: The opener's name (their email when the account has no name) - what screens show.
+        closedByName:
+          type: string
+          description: The closer's name (their email when the account has no name). Absent while the shift is open.
 
     ShiftListItem:
       type: object
@@ -20067,10 +20779,14 @@ components:
     BookingPosOrder:
       type: object
       description: One `Order` that was closed with `method=ROOM_CHARGE` against this booking.
-      required: [orderId, amount, paidAt, items]
+      required: [orderId, orderNumber, amount, paidAt, items]
       properties:
         orderId:
           type: string
+        orderNumber:
+          type: integer
+          format: int64
+          description: '`Order.number` - the number printed on the receipt ("#1234").'
         amount:
           type: string
           description: The `Payment.amount` recorded when this order was closed - decimal(10,2) rendered as a string.
@@ -20106,7 +20822,7 @@ components:
         paid, the deposit of a cancelled booking): what `POST .../folio-refunds` can give back. A `CANCELLED` booking owes nothing
         for the room - `roomTotal` and `earlyDepartureFee` still show what it was priced at, but
         neither counts in `folioTotal`.
-      required: [roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, creditBalance, roomChargeCount, overstayNights, overstayTotal, overstayIncludesTonight]
+      required: [roomTotal, earlyDepartureFee, roomChargesGross, roomChargesTotal, folioTotal, paidTotal, settledOutside, balanceDue, creditBalance, roomChargeCount, overstayNights, overstayTotal, overstayIncludesTonight, roomCharged, vatRate, vatIncluded]
       properties:
         roomTotal:
           type: string
@@ -20169,6 +20885,21 @@ components:
             Number of ROOM_CHARGE payments this stay has ever generated (a raw historical count,
             not "how many are still unsettled") - same count as `GET /bookings/{id}/pos-orders`
             would return entries.
+        roomCharged:
+          type: string
+          description: >
+            The room as it counts in `folioTotal`: `roomTotal` + `earlyDepartureFee`, or `0.00` when the
+            room is not owed (a cancelled booking, a no-show, a past stay nobody arrived for) -
+            decimal(10,2) rendered as a string. What the printed bill reads to say "not charged".
+        vatRate:
+          type: string
+          description: The VAT rate in percent (`GET /settings/vat`, e.g. "7.00") `vatIncluded` was computed with - the stored rate at the moment of the request.
+        vatIncluded:
+          type: string
+          description: >
+            The VAT already inside `folioTotal` (`folioTotal × vatRate / (100 + vatRate)`, half-up to two
+            decimals). Every price is VAT-inclusive: this is a breakdown for the guest's printed bill,
+            never an addition.
 
     FolioPaymentMethod:
       type: string
@@ -20335,11 +21066,13 @@ components:
         - BOOKING_CHECK_IN_UNDONE
         - BOOKING_CHECK_OUT_UNDONE
         - BOOKING_NO_SHOW_MARKED
+        - BOOKING_NO_SHOW_UNDONE
         - BOOKING_FOLIO_PAYMENT_RECORDED
         - BOOKING_FOLIO_PAYMENT_CANCELLED
         - BOOKING_FOLIO_REFUNDED
         - BOOKINGS_EXPORTED
         - ROOM_PRICE_CHANGED
+        - ROOM_FIRST_PHOTO_CHANGED
         - RATE_OVERRIDE_CHANGED
         - ORDER_CLOSED
         - ORDER_CANCELLED
@@ -20358,6 +21091,8 @@ components:
         - USER_STAFF_AREA_CHANGED
         - USER_FULL_NAME_CHANGED
         - USER_NAME_CHANGED
+        - USER_EMAIL_CHANGED
+        - USER_SIGNED_OUT_EVERYWHERE
         - ROOM_UNIT_CREATED
         - ROOM_UNIT_UPDATED
         - ROOM_UNIT_DELETED
@@ -20377,6 +21112,7 @@ components:
         - GUEST_CREATED
         - GUEST_UPDATED
         - GUEST_DELETED
+        - GUESTS_MERGED
         - BOOKING_GUEST_LINKED
         - SPA_MAP_IMAGE_UPDATED
         - BOOKING_SEGMENT_ROOM_CHANGED
@@ -20458,6 +21194,8 @@ components:
         - STAFF_EVE_REMINDER_CHANGED
         - STAFF_THERAPIST_MORNING_CHANGED
         - SHIFT_CODE_CERTIFICATE_CHANGED
+        - SHIFT_CODE_RETIRED
+        - SHIFT_CODE_RESTORED
         - ROSTER_MEDICAL_LEAVE_RECORDED
         - MEDICAL_CERTIFICATE_CREATED
         - MEDICAL_CERTIFICATE_FILES_ADDED
@@ -20527,6 +21265,11 @@ components:
             still say who did it. For a system-initiated action (see `actorUserId`), this is the
             fixed literal `"system@sunsetbeach.internal"`, not a real address (for the SiteMinder
             import, `"siteminder@sunsetbeach.internal"`).
+        actorName:
+          type: string
+          description: >
+            The acting account's name as it is now, for the screen to show instead of an address. Absent for a
+            system or import entry and for an account without a name - `actorEmail` says who it was then.
         actorRole:
           allOf:
             - $ref: "#/components/schemas/Role"
@@ -20787,7 +21530,8 @@ components:
         One version of one shift code, optionally scoped to one `StaffArea` - never edited once
         any `RosterEntry` references it. `startTime1`/`endTime1` is the first (or only) interval;
         `startTime2`/`endTime2` is present only for a split shift (both null together, never one
-        without the other). Zero intervals (all four null) means `OP` - worked, with no fixed
+        without the other). An end that is not after its start is on the next day (`22:00`-`06:00`);
+        only the last interval may do that, and equal times are refused. Zero intervals (all four null) means `OP` - worked, with no fixed
         hours. `countsAsWorked` and `isPaid` are independent: an ordinary shift is both true; `OP`
         is `countsAsWorked` true with no intervals; `PH` is `isPaid` true, `countsAsWorked` false -
         this is what removes the ambiguity of "holiday, annual leave, or a kept day off" being
@@ -20901,6 +21645,14 @@ components:
             A day with this code is sick leave that a medical certificate is expected for (`MC`).
             Only an `ABSENCE` code can have it. A classification like `kind`, changed in place by
             `PATCH /shift-codes/{id}/requires-certificate`. A missing certificate is never a block.
+
+    ShiftCodeActiveInput:
+      type: object
+      description: Body of `PATCH /shift-codes/{id}/active`.
+      required: [active]
+      properties:
+        active:
+          type: boolean
 
     ShiftCodeRequiresCertificateInput:
       type: object
@@ -21383,6 +22135,40 @@ components:
           type: string
           pattern: '^\d{4}-\d{2}$'
 
+    PayslipIssueAllInput:
+      type: object
+      required: [period, expectedDrafts]
+      properties:
+        period:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        expectedDrafts:
+          type: integer
+          minimum: 1
+          description: How many drafts the person confirmed.
+
+    PayslipIssueFailure:
+      type: object
+      required: [id, employeeName, reason]
+      properties:
+        id:
+          type: string
+        employeeName:
+          type: string
+        reason:
+          type: string
+
+    PayslipIssueAllResult:
+      type: object
+      required: [issuedCount, failed]
+      properties:
+        issuedCount:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipIssueFailure"
+
     PayslipPrepareResult:
       type: object
       required: [created]
@@ -21846,6 +22632,9 @@ components:
           type: integer
         updatedByEmail:
           type: string
+        updatedByName:
+          type: string
+          description: Who set it by name (their email when the account has no name) - what screens show.
         updatedAt:
           type: string
           format: date-time
@@ -21994,7 +22783,7 @@ components:
         not even a remembered mapping; it only reports what parsing the file, as it stands right
         now, would do. `canCommit` is true only once every name is mapped, every ambiguous "9" is
         resolved, and `issues` is empty.
-      required: [importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept]
+      required: [importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept, missingDays]
       properties:
         importId:
           type: string
@@ -22031,7 +22820,7 @@ components:
           type: boolean
           description: >
             True when the upload was made with "Replace this month with the file". Then, for every
-            person the file names and every day of the month, the roster is made to match the file
+            person the file names and every day the sheet has a column for (see `missingDays`), the roster is made to match the file
             as a difference, not a wipe: the same code as in the database stays untouched (id, note
             and a waiting shift request are kept); another code removes the old entry and creates
             the new; a day off in the file removes the entry (so does a row empty all month: a person
@@ -22053,6 +22842,13 @@ components:
           description: Existing entries that stay although the file differs - see `RosterImportKeptEntry`. Empty unless `replaceMonth`.
           items:
             $ref: "#/components/schemas/RosterImportKeptEntry"
+        missingDays:
+          type: array
+          description: >
+            Days of the month the sheet has no column for (its day row ends early). Nothing is known
+            about them, so no entry on them is added or removed, `replaceMonth` included. Empty for a full sheet.
+          items:
+            type: integer
 
     RosterImportNameMappingInput:
       type: object
@@ -22191,11 +22987,10 @@ components:
         staleSinceExport:
           type: boolean
           description: >
-            True when the existing `RosterEntry` (for REMOVE/CHANGE) was created or modified after
-            this file's own `RosterGridImportPreview.exportedAt` - the file may not know about a
-            change made through the ordinary roster grid after it was exported. Never blocks
+            True when this day changed on the roster after the file was exported: the existing entry was
+            created or modified since (`RosterGridImportPreview.exportedAt`), or - for an ADD - the day
+            had a shift in the export and has none now. Never blocks
             commit on its own; list it in `RosterGridImportCommitInput.excludeCells` to skip it.
-            Never true for ADD.
         pendingRetiredCodeId:
           type: string
           nullable: true
@@ -22384,7 +23179,7 @@ components:
         identical. `canCommit` is true only once `unmatchedEmployees`, `retiredCodes`, and
         `unknownCodes` are all empty - a `lockedConflict` or `staleSinceExport` diff row never
         blocks it (see `RosterGridImportDiffRow`'s own description of each).
-      required: [importId, year, month, exportedAt, diffRows, addCount, removeCount, changeCount, unchangedCount, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit]
+      required: [importId, year, month, exportedAt, diffRows, addCount, removeCount, changeCount, unchangedCount, notEditedCount, missingEmployees, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit]
       properties:
         importId:
           type: string
@@ -22409,6 +23204,16 @@ components:
           type: integer
         unchangedCount:
           type: integer
+        notEditedCount:
+          type: integer
+          description: >
+            Cells that were not edited in the file but differ from the roster as it is now - changed there
+            since the export. They stay as the roster has them; included in `unchangedCount`.
+        missingEmployees:
+          type: array
+          description: People of this month's roster whose row is not in the file (deleted from it). Their shifts are left as they are.
+          items:
+            type: string
         staleCount:
           type: integer
           description: 'How many rows in `diffRows` have `staleSinceExport: true`.'
@@ -22485,7 +23290,7 @@ components:
         null for a no-login account (see `UserCreateInput`) - attendance exists specifically for
         staff who punch in and out without ever signing into this system, so `employeeName` is
         the field to display, never absent.
-      required: [id, employeeUserId, employeeName, punchAt, direction, source, createdAt]
+      required: [id, employeeUserId, employeeName, punchAt, workDate, direction, source, createdAt]
       properties:
         id:
           type: string
@@ -22498,6 +23303,13 @@ components:
         punchAt:
           type: string
           format: date-time
+        workDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: >
+            The hotel day this punch is counted on - the day the shift began, so a clock-out after
+            midnight belongs to the evening before. Worked out on reading from the roster and the
+            punches around it (`AttendanceWorkDays`), or the day an administrator's correction put it on.
         direction:
           $ref: "#/components/schemas/PunchDirection"
         source:
@@ -22542,14 +23354,14 @@ components:
         date:
           type: string
           pattern: '^\d{4}-\d{2}-\d{2}$'
-          description: The hotel-local calendar day being corrected.
+          description: The work day being corrected - the day the shift began.
         times:
           type: array
           maxItems: 12
           items:
             type: string
             pattern: '^([01]\d|2[0-3]):[0-5]\d$'
-          description: Every punch of that day, `HH:mm` hotel time, strictly increasing. Empty clears the day.
+          description: Every punch of that work day in order, `HH:mm` hotel time; earlier on the clock than the one before = the next morning. Empty clears the day.
         reason:
           type: string
           minLength: 1
@@ -22676,7 +23488,7 @@ components:
         was deliberately left open. `incomplete` is true when this day's punches don't pair off
         evenly (an odd count) - closed only by recording another punch with a note through
         `POST /attendance`, never inferred.
-      required: [date, plannedIntervals, punches, incomplete]
+      required: [date, plannedIntervals, punches, incomplete, over]
       properties:
         date:
           type: string
@@ -22698,6 +23510,12 @@ components:
           description: Null when there are no punches yet for this day, not zero.
         incomplete:
           type: boolean
+        over:
+          type: boolean
+          description: >
+            The work day is behind us: nobody is still expected to clock in or out on it. False for
+            today and later, and for yesterday while its night shift can still be running. Only a day
+            that is over is missed or lacks a clock-out.
 
     TodayShiftState:
       type: string
@@ -22745,6 +23563,10 @@ components:
         or a punch today. Their roster entries and punches are not touched, so reactivating them
         brings the shift back.
 
+        **Yesterday's night shift** (a code whose end is on the next day) is listed instead of the
+        employee's row for today while it is running, and after its end for as long as they have not
+        clocked out (`AttendanceWorkDays` says until when). `date` is the day the row's shift began.
+
         `referenceTime` is deliberately one raw timestamp whose meaning switches with `state`, not
         a pre-formatted "in 23 minutes" string - the frontend derives (and re-derives, every poll
         tick) the relative time itself, so it never goes stale between polls on its own:
@@ -22752,12 +23574,16 @@ components:
         own expected start time, today; `ON_SHIFT` carries the actual punch time of the trailing
         unmatched `IN`; `FINISHED` carries the punch time of the last completed pair's `OUT`;
         `NOT_YET_ARRIVED` carries nothing - there is genuinely nothing to report yet.
-      required: [employeeUserId, employeeName, shiftCode, state]
+      required: [employeeUserId, employeeName, date, shiftCode, state]
       properties:
         employeeUserId:
           type: string
         employeeName:
           type: string
+        date:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: The day this row's shift began - today, or yesterday for a night shift still going on.
         staffArea:
           allOf: [{ $ref: "#/components/schemas/StaffArea" }]
           nullable: true
@@ -22883,6 +23709,9 @@ components:
             $ref: "#/components/schemas/OpenBookingOrder"
         snapshot:
           $ref: "#/components/schemas/OccupancyReportRow"
+        blockedRooms:
+          type: integer
+          description: Active rooms blocked on this night, already taken off `snapshot.roomNightsAvailable`.
         closure:
           nullable: true
           description: This date's closure, or null if nobody has closed it yet.
@@ -24727,6 +25556,7 @@ components:
           $ref: "#/components/schemas/ShiftChangeRequestChannel"
         reason:
           type: string
+          x-sensitive: true
           description: The employee's reason (up to 300 characters). Absent when none was required or given.
         shiftDate:
           type: string
@@ -24760,6 +25590,7 @@ components:
           format: date-time
         decisionComment:
           type: string
+          x-sensitive: true
         expiredReason:
           type: string
           description: Our own words for why a request became `EXPIRED`.
@@ -24782,8 +25613,11 @@ components:
           enum: [APPROVE, REJECT]
         comment:
           type: string
+          x-sensitive: true
           maxLength: 300
-          description: Shown to the employee with the decision.
+          description: >
+            Optional, for a rejection above all: why. Shown to the employee with the decision (their Telegram message,
+            their list of requests) and to whoever reads the requests.
 
     ShiftRequestDeciders:
       type: object

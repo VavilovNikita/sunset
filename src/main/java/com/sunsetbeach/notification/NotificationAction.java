@@ -21,6 +21,9 @@ public record NotificationAction(String kind, String subjectId, String arg) {
 
         public static final String SHIFT_REQUEST_APPROVE = "SHIFT_REQUEST_APPROVE";
         public static final String SHIFT_REQUEST_REJECT = "SHIFT_REQUEST_REJECT";
+        /** After Reject: type a reason first, or reject without one. */
+        public static final String SHIFT_REJECT_REASON = "SHIFT_REJECT_REASON";
+        public static final String SHIFT_REJECT_SKIP = "SHIFT_REJECT_SKIP";
         public static final String SHIFT_REQUEST_CANCEL = "SHIFT_REQUEST_CANCEL";
         public static final String SHIFT_MOVE = "SHIFT_MOVE";
         public static final String SHIFT_MOVE_DATE = "SHIFT_MOVE_DATE";
@@ -35,6 +38,9 @@ public record NotificationAction(String kind, String subjectId, String arg) {
         public static final String HR_VACATION_CLEAR = "HR_VACATION_CLEAR";
         public static final String TASK_START = "TASK_START";
         public static final String TASK_DONE = "TASK_DONE";
+        /** The answers to "Close the task?" that Done asks. */
+        public static final String TASK_DONE_YES = "TASK_DONE_YES";
+        public static final String TASK_DONE_NO = "TASK_DONE_NO";
         public static final String SET_THERAPIST_MORNING = "SET_THERAPIST_MORNING";
 
         private Kinds() {

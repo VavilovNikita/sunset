@@ -21,18 +21,15 @@ record ReportDateRange(LocalDate from, LocalDate to) {
         if (fromDate.isAfter(toDate)) {
             throw ValidationException.field("to", "must be on or after from");
         }
-        return new ReportDateRange(fromDate, toDate);
-    }
-
-    /** For the reports that work day by day: a period of centuries would run the server out of memory. */
-    static final int MAX_DAYS = 366;
-
-    ReportDateRange requireAtMostAYear() {
-        if (days() > MAX_DAYS) {
+        ReportDateRange range = new ReportDateRange(fromDate, toDate);
+        if (range.days() > MAX_DAYS) {
             throw ValidationException.field("to", "The period can be at most " + MAX_DAYS + " days.");
         }
-        return this;
+        return range;
     }
+
+    /** The longest period any report takes, checked in {@link #parse} so no report is without it: centuries would run the server out of memory. */
+    static final int MAX_DAYS = 366;
 
     /**
      * The single-night reports' optional {@code date} parameter: that date, or today hotel-local
@@ -53,7 +50,7 @@ record ReportDateRange(LocalDate from, LocalDate to) {
      */
     private static LocalDate parseDate(String field, String value) {
         try {
-            return LocalDate.parse(value);
+            return HotelDay.requireSensible(field, LocalDate.parse(value));
         } catch (DateTimeParseException e) {
             throw ValidationException.field(field, "must be a valid date (YYYY-MM-DD)");
         }

@@ -87,7 +87,7 @@ public class UserService {
             entity.setEmail(newLoginEmail(input.getEmail()));
             entity.setPasswordHash(passwordEncoder.encode(input.getPassword()));
         }
-        entity.setRole(input.getRole() != null ? input.getRole() : Role.MANAGER);
+        entity.setRole(input.getRole() != null ? input.getRole() : Role.WAITER);
         entity.setOvertimeEligible(input.getOvertimeEligible() != null ? input.getOvertimeEligible() : true);
         entity.setEnrollmentNumber(input.getEnrollmentNumber());
         entity.setStaffArea(input.getStaffArea());
@@ -132,11 +132,7 @@ public class UserService {
     /**
      * {@code PATCH /users/{id}/credentials} - the no-login-to-login transition named in
      * {@link #create}'s own comment (a dishwasher who becomes a receptionist). Only valid while
-     * the target has no email yet; changing an *existing* login email is deliberately not this
-     * method's job (see the operation's own openapi.yaml description for why) - reaching for this
-     * to fix a typo'd email would silently skip whatever a dedicated change-email operation ought
-     * to do (e.g. notifying the affected person), which doesn't exist today because nothing has
-     * needed it yet.
+     * the target has no email yet; changing an *existing* login email is {@link #updateEmail}.
      */
     @Transactional
     public User grantCredentials(String id, String email, String password) {
@@ -158,6 +154,50 @@ public class UserService {
                 AuditAction.USER_CREDENTIALS_GRANTED, AuditEntityType.USER, saved.getId(),
                 "Login credentials granted to " + saved.getName() + " (" + saved.getEmail() + ")");
         return userMapper.toDto(saved);
+    }
+
+    /**
+     * {@code PATCH /users/{id}/email} - an administrator corrects or replaces the address a person
+     * signs in with; the password stays. Every token already issued stops working, as after
+     * {@link #resetPassword}. The same address again changes nothing and signs nobody out.
+     */
+    @Transactional
+    public User updateEmail(String id, String email) {
+        UserEntity entity = userRepository.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
+        String previous = entity.getEmail();
+        if (previous == null) {
+            throw new ConflictException("This user has no login yet. Grant login access instead.");
+        }
+        String wanted = email.trim().toLowerCase(java.util.Locale.ROOT);
+        if (wanted.equals(previous)) {
+            return userMapper.toDto(entity);
+        }
+        if (userRepository.findByEmailIgnoreCase(wanted).stream().anyMatch(other -> !other.getId().equals(id))) {
+            throw new ConflictException("A user with that email already exists");
+        }
+        entity.setEmail(wanted);
+        entity.setTokenVersion(entity.getTokenVersion() + 1);
+        UserEntity saved;
+        try {
+            saved = userRepository.saveAndFlush(entity);
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflictException("A user with that email already exists");
+        }
+        auditLogService.record(
+                AuditAction.USER_EMAIL_CHANGED, AuditEntityType.USER, saved.getId(),
+                "Email of " + saved.getName() + " changed from " + previous + " to " + saved.getEmail());
+        return userMapper.toDto(saved);
+    }
+
+    /** {@code POST /auth/sign-out-everywhere} - the caller's own tokens, all of them. */
+    @Transactional
+    public void signOutEverywhere(String id) {
+        UserEntity entity = userRepository.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
+        entity.setTokenVersion(entity.getTokenVersion() + 1);
+        UserEntity saved = userRepository.save(entity);
+        auditLogService.record(
+                AuditAction.USER_SIGNED_OUT_EVERYWHERE, AuditEntityType.USER, saved.getId(),
+                saved.getName() + " signed out on all devices");
     }
 
     @Transactional

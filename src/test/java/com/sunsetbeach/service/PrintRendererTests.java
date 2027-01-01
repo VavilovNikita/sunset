@@ -422,4 +422,32 @@ class PrintRendererTests {
         }
         return -1;
     }
+
+    /** The name used to be cut and run into the price: "Grilled salmon with lemon butter sa1,250.00". */
+    @Test
+    void longDishNameOnAReceipt_wraps_andKeepsASpaceBeforeTheAmount() {
+        String name = "2x Grilled salmon with lemon butter sauce and asparagus";
+        PrintRenderer.ReceiptContent c = new PrintRenderer.ReceiptContent(
+                HEAD, List.of(new PrintRenderer.Row(name, "1250.00"), new PrintRenderer.Row("1x Exactly thirty-six characters lon", "90.00")),
+                "1340.00", "incl. VAT 7%", "87.66", null, null);
+
+        for (int size : new int[] {1, 2}) {
+            S s = receiptStyle();
+            s.itemSize = size;
+            int width = 42 / size;
+            List<String> lines = texts(PrintRenderer.receipt(s.build(), PrintRenderer.ReceiptKind.RECEIPT, c, null));
+            int first = 0;
+            while (!lines.get(first).startsWith("2x ")) first++;
+            assertThat(lines.get(first)).hasSize(width).endsWith(" 1250.00");
+            StringBuilder printed = new StringBuilder(lines.get(first).substring(0, width - "1250.00".length()).strip());
+            for (int i = first + 1; lines.get(i).startsWith("   "); i++) {
+                assertThat(lines.get(i).length()).isLessThanOrEqualTo(width);
+                printed.append(' ').append(lines.get(i).strip());
+            }
+            assertThat(printed.toString()).isEqualTo(name);
+        }
+        // One that just fits is a single line, as before.
+        assertThat(texts(PrintRenderer.receipt(receiptStyle().build(), PrintRenderer.ReceiptKind.RECEIPT, c, null)))
+                .contains("1x Exactly thirty-six characters lon 90.00");
+    }
 }

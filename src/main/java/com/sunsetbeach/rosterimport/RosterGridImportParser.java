@@ -17,7 +17,6 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
 /**
@@ -41,11 +40,17 @@ public class RosterGridImportParser {
     /** Column B text this class recognises as "end of the person grid" - see RosterExportService#writeTotalsRow's own labels; never a department or an employee. */
     private static final java.util.Set<String> TOTALS_ROW_LABELS = java.util.Set.of("Working", "Off", "Absent");
 
+    /** The department headings as RosterExportService writes them. */
+    private static final java.util.Set<String> GROUP_LABELS = java.util.stream.Stream.concat(
+                    java.util.Arrays.stream(StaffArea.values()).map(com.sunsetbeach.service.StaffAreas::label),
+                    java.util.stream.Stream.of(com.sunsetbeach.service.StaffAreas.NONE))
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+
     private static final int FIRST_GRID_ROW = 2; // Excel row 3 - row 0 is the day-number header, row 1 the weekday row.
 
     public ParsedGridImport parse(InputStream xlsx, int year, int month) {
         String sheetName = RosterGridImportFormat.visibleSheetName(year, month);
-        try (Workbook workbook = new XSSFWorkbook(xlsx)) {
+        try (Workbook workbook = ExcelFile.open(xlsx)) {
             Sheet sheet = workbook.getSheet(sheetName);
             if (sheet == null) {
                 throw new ScheduleParseException("No sheet named \"" + sheetName + "\" in this file - was it exported for a different month?");
@@ -53,8 +58,7 @@ public class RosterGridImportParser {
             Sheet metaSheet = workbook.getSheet(RosterGridImportFormat.METADATA_SHEET_NAME);
             if (metaSheet == null) {
                 throw new ScheduleParseException(
-                        "This file has no \"" + RosterGridImportFormat.METADATA_SHEET_NAME + "\" sheet - it wasn't produced by this app's own "
-                                + "roster export, or predates this feature. Re-export the month and try again.");
+                        "This file wasn't made by the roster's Export button, or its hidden sheet was removed. Export the month again and edit that file.");
             }
 
             int days = YearMonth.of(year, month).lengthOfMonth();
@@ -62,7 +66,7 @@ public class RosterGridImportParser {
             Map<String, ShiftCodeSnapshot> snapshots = readShiftCodeSnapshots(metaSheet);
             return parseGrid(sheet, YearMonth.of(year, month), days, exportedAt, snapshots);
         } catch (IOException e) {
-            throw new ScheduleParseException("Could not read this file as an Excel workbook (" + e.getMessage() + ")");
+            throw new ScheduleParseException("Could not read the file. Upload it again.");
         }
     }
 
@@ -91,20 +95,27 @@ public class RosterGridImportParser {
             if (TOTALS_ROW_LABELS.contains(nameText)) {
                 break; // totals block reached - nothing after this is grid content
             }
-            if (groupHeaderRows.contains(r)) {
-                continue; // a department header, not a person
+            String metadataEmployeeUserId = textOrNull(row.getCell(employeeIdCol));
+            // A department header, not a person. By its text too: deleting a row in Excel can leave the heading unmerged.
+            if (groupHeaderRows.contains(r) || (metadataEmployeeUserId == null && GROUP_LABELS.contains(nameText))) {
+                continue;
             }
 
-            String metadataEmployeeUserId = textOrNull(row.getCell(employeeIdCol));
-            rows.add(new ParsedGridImportRow(r, nameText, metadataEmployeeUserId));
+            Map<Integer, String> exportedShiftCodeIds = new LinkedHashMap<>();
+            for (int day = 1; day <= days; day++) {
+                String id = textOrNull(row.getCell(RosterGridImportFormat.shiftCodeIdColumn(days, day)));
+                if (id != null) {
+                    exportedShiftCodeIds.put(day, id);
+                }
+            }
+            rows.add(new ParsedGridImportRow(r, nameText, metadataEmployeeUserId, exportedShiftCodeIds));
 
             for (int day = 1; day <= days; day++) {
                 String rawCode = textOrNull(row.getCell(day));
                 if (rawCode == null) {
                     continue; // a day off - no cell to read, same convention as the hand-built importer
                 }
-                String metadataShiftCodeId = textOrNull(row.getCell(RosterGridImportFormat.shiftCodeIdColumn(days, day)));
-                cells.add(new ParsedGridImportCell(r, day, ym.atDay(day), rawCode, metadataShiftCodeId));
+                cells.add(new ParsedGridImportCell(r, day, ym.atDay(day), rawCode, exportedShiftCodeIds.get(day)));
             }
         }
 

@@ -3,10 +3,12 @@ package com.sunsetbeach.service;
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
 import com.sunsetbeach.entity.OrderEntity;
+import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
 import com.sunsetbeach.model.OrderStatus;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
+import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -32,13 +34,16 @@ public class OrderRooms {
     private final BookingRepository bookingRepository;
     private final BookingSegmentRepository segmentRepository;
     private final RoomUnitRepository roomUnitRepository;
+    private final RoomRepository roomRepository;
     private final Clock clock;
 
     public OrderRooms(
-            BookingRepository bookingRepository, BookingSegmentRepository segmentRepository, RoomUnitRepository roomUnitRepository, Clock clock) {
+            BookingRepository bookingRepository, BookingSegmentRepository segmentRepository, RoomUnitRepository roomUnitRepository,
+            RoomRepository roomRepository, Clock clock) {
         this.bookingRepository = bookingRepository;
         this.segmentRepository = segmentRepository;
         this.roomUnitRepository = roomUnitRepository;
+        this.roomRepository = roomRepository;
         this.clock = clock;
     }
 
@@ -75,10 +80,15 @@ public class OrderRooms {
         return result;
     }
 
-    /** The room the guest of {@code booking} was in at {@code atUtc} (a payment's time). */
-    Optional<String> labelAt(BookingEntity booking, LocalDateTime atUtc) {
+    /**
+     * The room the guest of {@code booking} was in at {@code atUtc} (a payment's time), as it is written on a receipt and
+     * in the shift report: "101 (Garden Villa)". The booking's room type alone when the night has no room yet.
+     */
+    String describeAt(BookingEntity booking, LocalDateTime atUtc) {
         String unitId = unitOn(booking, segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId()), hotelDay(atUtc));
-        return Optional.ofNullable(unitId).flatMap(roomUnitRepository::findById).map(RoomUnitEntity::getLabel);
+        Optional<RoomUnitEntity> unit = Optional.ofNullable(unitId).flatMap(roomUnitRepository::findById);
+        String type = roomRepository.findById(unit.map(RoomUnitEntity::getRoomId).orElse(booking.getRoomId())).map(RoomEntity::getName).orElse("");
+        return unit.map(u -> type.isBlank() ? u.getLabel() : u.getLabel() + " (" + type + ")").orElse(type);
     }
 
     private String unitOn(BookingEntity booking, List<BookingSegmentEntity> segments, LocalDate day) {

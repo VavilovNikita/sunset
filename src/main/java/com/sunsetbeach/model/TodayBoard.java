@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.sunsetbeach.model.RoomConflict;
 import com.sunsetbeach.model.TodayBoardEntry;
+import com.sunsetbeach.model.WebBookingRequest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -24,6 +25,9 @@ import jakarta.annotation.Generated;
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
 public class TodayBoard {
+
+  @Valid
+  private List<@Valid WebBookingRequest> webRequests = new ArrayList<>();
 
   @Valid
   private List<@Valid RoomConflict> roomConflicts = new ArrayList<>();
@@ -48,6 +52,33 @@ public class TodayBoard {
     this.arrivingToday = arrivingToday;
     this.departingToday = departingToday;
     this.inHouse = inHouse;
+  }
+
+  public TodayBoard webRequests(List<@Valid WebBookingRequest> webRequests) {
+    this.webRequests = webRequests;
+    return this;
+  }
+
+  public TodayBoard addWebRequestsItem(WebBookingRequest webRequestsItem) {
+    if (this.webRequests == null) {
+      this.webRequests = new ArrayList<>();
+    }
+    this.webRequests.add(webRequestsItem);
+    return this;
+  }
+
+  /**
+   * Booking requests made on the website that nobody has answered (source `PUBLIC`, still `NEW`), oldest first. Each is cancelled by the system at `cancelsAt` unless its status is changed. 
+   * @return webRequests
+   */
+  @Valid 
+  @JsonProperty("webRequests")
+  public List<@Valid WebBookingRequest> getWebRequests() {
+    return webRequests;
+  }
+
+  public void setWebRequests(List<@Valid WebBookingRequest> webRequests) {
+    this.webRequests = webRequests;
   }
 
   public TodayBoard roomConflicts(List<@Valid RoomConflict> roomConflicts) {
@@ -167,7 +198,8 @@ public class TodayBoard {
       return false;
     }
     TodayBoard todayBoard = (TodayBoard) o;
-    return Objects.equals(this.roomConflicts, todayBoard.roomConflicts) &&
+    return Objects.equals(this.webRequests, todayBoard.webRequests) &&
+        Objects.equals(this.roomConflicts, todayBoard.roomConflicts) &&
         Objects.equals(this.arrivingToday, todayBoard.arrivingToday) &&
         Objects.equals(this.departingToday, todayBoard.departingToday) &&
         Objects.equals(this.inHouse, todayBoard.inHouse);
@@ -175,13 +207,14 @@ public class TodayBoard {
 
   @Override
   public int hashCode() {
-    return Objects.hash(roomConflicts, arrivingToday, departingToday, inHouse);
+    return Objects.hash(webRequests, roomConflicts, arrivingToday, departingToday, inHouse);
   }
 
   @Override
   public String toString() {
     StringBuilder sb = new StringBuilder();
     sb.append("class TodayBoard {\n");
+    sb.append("    webRequests: ").append(toIndentedString(webRequests)).append("\n");
     sb.append("    roomConflicts: ").append(toIndentedString(roomConflicts)).append("\n");
     sb.append("    arrivingToday: ").append(toIndentedString(arrivingToday)).append("\n");
     sb.append("    departingToday: ").append(toIndentedString(departingToday)).append("\n");

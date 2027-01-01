@@ -186,7 +186,7 @@ class BookingSegmentSwapTests extends AbstractIntegrationTest {
      * the identical swap twice, from independent room pairs, once initiated from each side, and
      * requires both to succeed the same way. Regression coverage for the report that swapping out
      * of one room succeeded while the identical swap initiated from the other side failed with
-     * "already booked for an overlapping stay" - if the two checks in swapSegmentRoomUnits ever
+     * "already booked" - if the two checks in swapSegmentRoomUnits ever
      * stop excluding the same {segment, other} pair on both sides, this is what catches it.
      */
     @Test
@@ -337,7 +337,7 @@ class BookingSegmentSwapTests extends AbstractIntegrationTest {
         assertThatCode(() -> bookingService.swapSegmentRoomUnit(
                         bookingOne.getId(), segmentOneId, new SwapSegmentRoomUnitInput(segmentTwoId)))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("already booked");
+                .hasMessageContaining("is booked from");
 
         assertThat(segmentsOf(bookingOne.getId()).get(0).getRoomUnitId()).isEqualTo(unitA.getId());
         assertThat(segmentsOf(bookingTwo.getId()).get(0).getRoomUnitId()).isEqualTo(unitB.getId());

@@ -123,6 +123,6 @@ public class WhoIsOnShiftCommand implements BotCommandHandler {
 
     private static String areaName(TodayShiftStatus status, BotContext ctx) {
         StaffArea area = status.getStaffArea().isPresent() ? status.getStaffArea().get() : null;
-        return area == null ? ctx.t(Key.ONSHIFT_AREA_NONE) : area.getValue();
+        return area == null ? ctx.t(Key.ONSHIFT_AREA_NONE) : BotText.area(area, ctx.language());
     }
 }

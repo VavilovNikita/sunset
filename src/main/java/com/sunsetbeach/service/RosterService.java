@@ -22,7 +22,6 @@ import com.sunsetbeach.model.RosterMoveInput;
 import com.sunsetbeach.model.RosterReassignInput;
 import com.sunsetbeach.model.RosterSwapInput;
 import com.sunsetbeach.model.StaffArea;
-import com.sunsetbeach.repository.AttendancePunchRepository;
 import com.sunsetbeach.repository.EmployeePatternRepository;
 import com.sunsetbeach.repository.MedicalCertificateRepository;
 import com.sunsetbeach.repository.RosterEntryRepository;
@@ -62,7 +61,7 @@ public class RosterService {
     private final ShiftCodeRepository shiftCodeRepository;
     private final StaffAreaCoverageRuleRepository staffAreaCoverageRuleRepository;
     private final UserRepository userRepository;
-    private final AttendancePunchRepository attendancePunchRepository;
+    private final AttendanceWorkDays attendanceWorkDays;
     private final AuditLogService auditLogService;
     private final RosterChangeTracker changeTracker;
     private final ShiftChangeRequestRepository shiftChangeRequestRepository;
@@ -74,7 +73,7 @@ public class RosterService {
             ShiftCodeRepository shiftCodeRepository,
             StaffAreaCoverageRuleRepository staffAreaCoverageRuleRepository,
             UserRepository userRepository,
-            AttendancePunchRepository attendancePunchRepository,
+            AttendanceWorkDays attendanceWorkDays,
             AuditLogService auditLogService,
             RosterChangeTracker changeTracker,
             ShiftChangeRequestRepository shiftChangeRequestRepository,
@@ -84,7 +83,7 @@ public class RosterService {
         this.shiftCodeRepository = shiftCodeRepository;
         this.staffAreaCoverageRuleRepository = staffAreaCoverageRuleRepository;
         this.userRepository = userRepository;
-        this.attendancePunchRepository = attendancePunchRepository;
+        this.attendanceWorkDays = attendanceWorkDays;
         this.auditLogService = auditLogService;
         this.changeTracker = changeTracker;
         this.shiftChangeRequestRepository = shiftChangeRequestRepository;
@@ -114,9 +113,7 @@ public class RosterService {
      */
     private List<RosterEmployee> listEmployeesForMonth(List<RosterEntryEntity> monthEntries, YearMonth ym) {
         java.util.Set<String> extraIds = monthEntries.stream().map(RosterEntryEntity::getEmployeeUserId).collect(Collectors.toCollection(java.util.HashSet::new));
-        attendancePunchRepository
-                .findByPunchAtBetweenAndVoidedAtIsNullOrderByEmployeeUserIdAscPunchAtAsc(ym.atDay(1).atStartOfDay(), ym.plusMonths(1).atDay(1).atStartOfDay())
-                .forEach(p -> extraIds.add(p.getEmployeeUserId()));
+        extraIds.addAll(attendanceWorkDays.forEveryone(ym.atDay(1), ym.atEndOfMonth()).keySet());
         return userRepository.findAll().stream()
                 .filter(u -> u.isActive() || extraIds.contains(u.getId()))
                 .map(RosterService::toEmployeeDto)
@@ -191,6 +188,10 @@ public class RosterService {
             if (pattern.getDefaultShiftCodeId() == null || patternEmployee == null || !patternEmployee.isActive()) {
                 continue;
             }
+            // Retiring refuses a code an active employee's pattern uses; this is one of somebody who came back since.
+            if (isRetired(shiftCodeRepository.findById(pattern.getDefaultShiftCodeId()).orElseThrow())) {
+                continue;
+            }
             boolean sickCode = isSickLeaveCode(pattern.getDefaultShiftCodeId());
             for (LocalDate date = ym.atDay(1); !date.isAfter(ym.atEndOfMonth()); date = date.plusDays(1)) {
                 if (date.getDayOfWeek().name().equals(pattern.getWeeklyDayOff().name())) {
@@ -252,6 +253,17 @@ public class RosterService {
         }
     }
 
+    /** A retired code (no version of it in use) is on old days only. An older version of a code in use is not retired. */
+    private boolean isRetired(ShiftCodeEntity code) {
+        return !code.isActive() && shiftCodeRepository.findByStaffAreaAndCodeAndActiveTrue(code.getStaffArea(), code.getCode()).isEmpty();
+    }
+
+    private void requireNotRetired(ShiftCodeEntity code) {
+        if (isRetired(code)) {
+            throw new BadRequestException(code.getCode() + " is retired. Choose another code, or bring it back on the Shift codes page.");
+        }
+    }
+
     private ShiftCodeEntity codeOf(RosterEntryEntity entry) {
         return shiftCodeRepository.findById(entry.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
     }
@@ -267,6 +279,7 @@ public class RosterService {
         requireActiveEmployee(employee);
         ShiftCodeEntity shiftCode = shiftCodeRepository.findById(input.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
         requireMayHandleSickLeave(sickLeaveAllowed, shiftCode);
+        requireNotRetired(shiftCode);
         LocalDate date = LocalDate.parse(input.getDate());
         rosterEntryRepository.findByEmployeeUserIdAndDate(employee.getId(), date).ifPresent(e -> {
             throw new BadRequestException("This employee already has an entry on this date");
@@ -655,8 +668,11 @@ public class RosterService {
         return (code.getStaffArea() == null ? "" : code.getStaffArea().getValue()) + "|" + code.getCode();
     }
 
-    /** The version starting latest on or before {@code date}, or {@code null} if every version starts after it. */
+    /** The version starting latest on or before {@code date}, or {@code null} if every version starts after it or the code is retired. */
     private static ShiftCodeEntity versionInForce(List<ShiftCodeEntity> versions, LocalDate date) {
+        if (versions.stream().noneMatch(ShiftCodeEntity::isActive)) {
+            return null; // retired
+        }
         return versions.stream()
                 .filter(v -> !v.getEffectiveFrom().isAfter(date))
                 .max(java.util.Comparator.comparing(ShiftCodeEntity::getEffectiveFrom))

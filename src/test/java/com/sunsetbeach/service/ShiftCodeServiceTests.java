@@ -98,8 +98,8 @@ class ShiftCodeServiceTests extends AbstractIntegrationTest {
         createdShiftCodeIds.add(first.getId());
         assertThat(first.getActive()).isTrue();
 
-        ShiftCode second = shiftCodeService.create(
-                new ShiftCodeCreateInput(code, ShiftCodeKind.MORNING, true, true, "2026-02-01").staffArea(StaffArea.RESTAURANT).startTime1("10:00").endTime1("18:00"),
+        ShiftCode second = shiftCodeService.createVersion(
+                first.getId(), new com.sunsetbeach.model.ShiftCodeVersionInput(ShiftCodeKind.MORNING, true, true).effectiveFrom("2026-02-01").startTime1("10:00").endTime1("18:00"),
                 manager.getId());
         createdShiftCodeIds.add(second.getId());
 
@@ -145,15 +145,109 @@ class ShiftCodeServiceTests extends AbstractIntegrationTest {
     }
 
     @Test
-    void create_endBeforeStart_isRejected() {
+    void create_endBeforeStart_isANightShift_butNotAnEqualOne() {
         UserEntity manager = createManager();
-        assertThatThrownBy(() -> shiftCodeService.create(
-                        new ShiftCodeCreateInput("BAD" + UUID.randomUUID().toString().substring(0, 4), ShiftCodeKind.EVENING, true, true, "2026-01-01")
-                                .staffArea(StaffArea.KITCHEN)
-                                .startTime1("18:00")
-                                .endTime1("09:00"),
-                        manager.getId()))
-                .isInstanceOf(BadRequestException.class);
+        ShiftCode night = shiftCodeService.create(hours(ShiftCodeKind.EVENING, "22:00", "06:00", null, null), manager.getId());
+        createdShiftCodeIds.add(night.getId());
+        assertThat(night.getEndTime1().get()).isEqualTo("06:00");
+
+        assertRefused(hours(ShiftCodeKind.EVENING, "18:00", "18:00", null, null), manager, "Start 1 and End 1 can't be the same time");
+    }
+
+    @Test
+    void create_split_onlyTheLastPartMayEndTheNextDay_andThePartsFollowEachOther() {
+        UserEntity manager = createManager();
+        ShiftCode late = shiftCodeService.create(hours(ShiftCodeKind.SPLIT, "11:00", "15:00", "18:00", "00:30"), manager.getId());
+        createdShiftCodeIds.add(late.getId());
+
+        assertRefused(hours(ShiftCodeKind.SPLIT, "18:00", "02:00", "04:00", "08:00"), manager, "End 1 must be after Start 1");
+        assertRefused(hours(ShiftCodeKind.SPLIT, "09:00", "14:00", "13:00", "18:00"), manager, "Start 2 can't be before End 1");
+        assertRefused(hours(ShiftCodeKind.SPLIT, "09:00", "13:00", "18:00", "10:00"), manager, "before Start 1");
+        assertRefused(hours(ShiftCodeKind.MORNING, "09:00", null, null, null), manager, "Start 1 and End 1");
+    }
+
+    private static ShiftCodeCreateInput hours(ShiftCodeKind kind, String start1, String end1, String start2, String end2) {
+        return new ShiftCodeCreateInput("H" + UUID.randomUUID().toString().substring(0, 6), kind, true, true, "2026-01-01")
+                .staffArea(StaffArea.KITCHEN).startTime1(start1).endTime1(end1).startTime2(start2).endTime2(end2);
+    }
+
+    private void assertRefused(ShiftCodeCreateInput input, UserEntity manager, String words) {
+        assertThatThrownBy(() -> shiftCodeService.create(input, manager.getId())).isInstanceOf(BadRequestException.class).hasMessageContaining(words);
+    }
+
+    @Test
+    void create_aCodeThatExists_isRefusedInAnyLetterCase_activeOrRetired() {
+        UserEntity manager = createManager();
+        ShiftCodeCreateInput input = hours(ShiftCodeKind.MORNING, "07:00", "16:00", null, null);
+        ShiftCode code = shiftCodeService.create(input, manager.getId());
+        createdShiftCodeIds.add(code.getId());
+        ShiftCodeCreateInput again = new ShiftCodeCreateInput(input.getCode().toLowerCase(), ShiftCodeKind.MORNING, true, true, "2026-05-01")
+                .staffArea(StaffArea.KITCHEN).startTime1("08:00").endTime1("17:00");
+
+        assertThatThrownBy(() -> shiftCodeService.create(again, manager.getId()))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class)
+                .hasMessage(input.getCode() + " already exists (07:00-16:00). Change it with Edit.");
+        shiftCodeService.updateActive(code.getId(), false, false);
+        assertThatThrownBy(() -> shiftCodeService.create(again, manager.getId()))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class).hasMessageContaining("is retired");
+    }
+
+    @Test
+    void retire_takesTheCodeOutOfTheLists_andBringBackReturnsIt() {
+        UserEntity manager = createManager();
+        ShiftCode code = shiftCodeService.create(hours(ShiftCodeKind.MORNING, "07:00", "16:00", null, null), manager.getId());
+        createdShiftCodeIds.add(code.getId());
+
+        assertThat(shiftCodeService.updateActive(code.getId(), false, false).getActive()).isFalse();
+        assertThat(shiftCodeService.list(StaffArea.KITCHEN)).noneMatch(c -> c.getId().equals(code.getId()));
+        assertThat(shiftCodeService.list(null)).noneMatch(c -> c.getId().equals(code.getId()));
+        assertThat(shiftCodeService.list(null, true)).anyMatch(c -> c.getId().equals(code.getId()) && !c.getActive());
+        assertThat(shiftCodeService.resolveActive(StaffArea.KITCHEN, code.getCode())).isEmpty();
+
+        assertThat(shiftCodeService.updateActive(code.getId(), true, false).getActive()).isTrue();
+        assertThat(shiftCodeService.list(StaffArea.KITCHEN)).anyMatch(c -> c.getId().equals(code.getId()));
+    }
+
+    @Test
+    void retire_aCodeThatNeedsACertificate_isTheAdministrators_andAnOldVersionIsNotBroughtBack() {
+        UserEntity manager = createManager();
+        ShiftCode sick = shiftCodeService.create(
+                new ShiftCodeCreateInput("S" + UUID.randomUUID().toString().substring(0, 6), ShiftCodeKind.ABSENCE, false, true, "2026-01-01").requiresCertificate(true),
+                manager.getId());
+        createdShiftCodeIds.add(sick.getId());
+        assertThatThrownBy(() -> shiftCodeService.updateActive(sick.getId(), false, false)).isInstanceOf(com.sunsetbeach.error.ForbiddenException.class);
+        assertThat(shiftCodeService.updateActive(sick.getId(), false, true).getActive()).isFalse();
+
+        ShiftCode v1 = shiftCodeService.create(hours(ShiftCodeKind.MORNING, "07:00", "16:00", null, null), manager.getId());
+        ShiftCode v2 = shiftCodeService.createVersion(v1.getId(),
+                new com.sunsetbeach.model.ShiftCodeVersionInput(ShiftCodeKind.MORNING, true, true).effectiveFrom("2026-02-01").startTime1("08:00").endTime1("17:00"), manager.getId());
+        createdShiftCodeIds.addAll(List.of(v1.getId(), v2.getId()));
+        assertThatThrownBy(() -> shiftCodeService.updateActive(v1.getId(), true, true)).hasMessageContaining("already in use");
+        shiftCodeService.updateActive(v2.getId(), false, true);
+        assertThatThrownBy(() -> shiftCodeService.updateActive(v1.getId(), true, true)).hasMessageContaining("old version");
+    }
+
+    @Test
+    void resolveActive_ignoresLetterCase_onlyWhenOneCodeFits() {
+        UserEntity manager = createManager();
+        String text = "Zq" + UUID.randomUUID().toString().substring(0, 5);
+        ShiftCode code = shiftCodeService.create(
+                new ShiftCodeCreateInput(text, ShiftCodeKind.OPEN_SCHEDULE, true, true, "2026-01-01").staffArea(StaffArea.KITCHEN), manager.getId());
+        createdShiftCodeIds.add(code.getId());
+        assertThat(shiftCodeService.resolveActive(StaffArea.KITCHEN, text.toUpperCase())).get().extracting(c -> c.getId()).isEqualTo(code.getId());
+
+        // Two that differ only in case can exist from before; then only the exact text names one.
+        var twin = new com.sunsetbeach.entity.ShiftCodeEntity();
+        twin.setStaffArea(StaffArea.KITCHEN);
+        twin.setCode(text.toLowerCase());
+        twin.setKind(ShiftCodeKind.OPEN_SCHEDULE);
+        twin.setCountsAsWorked(true);
+        twin.setPaid(true);
+        twin.setEffectiveFrom(java.time.LocalDate.of(2026, 1, 1));
+        twin.setCreatedByUserId(manager.getId());
+        createdShiftCodeIds.add(shiftCodeRepository.saveAndFlush(twin).getId());
+        assertThat(shiftCodeService.resolveActive(StaffArea.KITCHEN, text.toUpperCase())).isEmpty();
+        assertThat(shiftCodeService.resolveActive(StaffArea.KITCHEN, text)).get().extracting(c -> c.getId()).isEqualTo(code.getId());
     }
 
     @Test

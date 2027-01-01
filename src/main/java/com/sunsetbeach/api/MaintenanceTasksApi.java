@@ -7,6 +7,7 @@ package com.sunsetbeach.api;
 
 import com.sunsetbeach.model.ErrorMessage;
 import com.sunsetbeach.model.MaintenanceTask;
+import com.sunsetbeach.model.MaintenanceTaskBlockExtendInput;
 import com.sunsetbeach.model.MaintenanceTaskBlockResult;
 import com.sunsetbeach.model.MaintenanceTaskStatusUpdateInput;
 import com.sunsetbeach.model.RoomUnitBlockInput;
@@ -35,7 +36,7 @@ public interface MaintenanceTasksApi {
 
     /**
      * POST /maintenance-tasks/{id}/block : Pull this task&#39;s room off sale
-     * Requires &#x60;MANAGER&#x60; or above - blocking a room stays a manager decision; filing a task does not require one. Reuses &#x60;RoomUnitBlockInput&#x60;/&#x60;RoomUnitService#createBlock&#x60; as-is (same overlap warning, same &#x60;fromDate &lt;&#x3D; toDate&#x60; validation) rather than a narrower schema - the manager still enters both dates, &#x60;toDate&#x60; being their best guess at when the work finishes (see &#x60;PATCH /maintenance-tasks/{id}/status&#x60;, which corrects it to the day work actually finished). Rejected if this task already has a block - remove the existing one via &#x60;DELETE /room-units/{id}/blocks/{blockId}&#x60; first if it needs replacing. 
+     * Requires &#x60;MANAGER&#x60; or above - blocking a room stays a manager decision; filing a task does not require one. Reuses &#x60;RoomUnitBlockInput&#x60;/&#x60;RoomUnitService#createBlock&#x60; as-is (same overlap warning, same &#x60;fromDate &lt;&#x3D; toDate&#x60; validation) rather than a narrower schema - the manager still enters both dates, &#x60;toDate&#x60; being their best guess at when the work finishes (see &#x60;PATCH /maintenance-tasks/{id}/status&#x60;, which corrects it to the day work actually finished). Rejected if this task already has a block that has not ended (&#x60;PATCH&#x60; makes that one longer; one that has run out is replaced) and for a &#x60;DONE&#x60; task. 
      *
      * @param id  (required)
      * @param roomUnitBlockInput  (required)
@@ -44,6 +45,7 @@ public interface MaintenanceTasksApi {
      *         or No valid JWT. (status code 401)
      *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
      *         or Task not found. (status code 404)
+     *         or The task is done, or the room already has a block on one of these days. (status code 409)
      */
     @RequestMapping(
         method = RequestMethod.POST,
@@ -83,6 +85,11 @@ public interface MaintenanceTasksApi {
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
             }
         });
         return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
@@ -92,7 +99,7 @@ public interface MaintenanceTasksApi {
 
     /**
      * POST /maintenance-tasks : File a maintenance task against a physical room
-     * Requires any authenticated staff session - the person who notices a problem is usually the one standing in the room, not necessarily a manager. Creates the task with status &#x60;OPEN&#x60; and no block (see &#x60;POST /maintenance-tasks/{id}/block&#x60; for that, &#x60;MANAGER&#x60; or above only). Photos are optional (zero or more, not every problem is photographable) and validated/stored the same way as &#x60;POST /rooms/{id}/images&#x60;/&#x60;POST /property-map/image&#x60; (see &#x60;ImageUploadValidator&#x60;): content-sniffed type, 8MB cap each, randomized filenames. Unlike room photos these are never reachable under &#x60;/uploads/_**&#x60; - see &#x60;GET /maintenance-tasks/{id}/photos/{filename}&#x60;. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function - the person who notices a problem is usually the one standing in the room, not necessarily a manager. Creates the task with status &#x60;OPEN&#x60; and no block (see &#x60;POST /maintenance-tasks/{id}/block&#x60; for that, &#x60;MANAGER&#x60; or above only). Photos are optional (zero or more, not every problem is photographable) and validated/stored the same way as &#x60;POST /rooms/{id}/images&#x60;/&#x60;POST /property-map/image&#x60; (see &#x60;ImageUploadValidator&#x60;): content-sniffed type, 8MB cap each, randomized filenames. Unlike room photos these are never reachable under &#x60;/uploads/_**&#x60; - see &#x60;GET /maintenance-tasks/{id}/photos/{filename}&#x60;. 
      *
      * @param roomUnitId  (required)
      * @param description  (required)
@@ -144,8 +151,71 @@ public interface MaintenanceTasksApi {
 
 
     /**
+     * PATCH /maintenance-tasks/{id}/block : Make this task&#39;s room block last longer
+     * Requires &#x60;MANAGER&#x60; or above. Only a block that has not ended yet, only to a later day; the warning and the two lists of affected bookings are about the added days. A block that has run out is replaced with a new one (&#x60;POST&#x60;). 
+     *
+     * @param id  (required)
+     * @param maintenanceTaskBlockExtendInput  (required)
+     * @return The task and the longer block. (status code 200)
+     *         or &#x60;toDate&#x60; is not later than the block&#39;s last day. (status code 400)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but lacks the required role (&#x60;MANAGER&#x60; or above). (status code 403)
+     *         or Task not found. (status code 404)
+     *         or The task is done, has no block or its block has ended, or another block of the room covers an added day. (status code 409)
+     */
+    @RequestMapping(
+        method = RequestMethod.PATCH,
+        value = "/maintenance-tasks/{id}/block",
+        produces = { "application/json" },
+        consumes = { "application/json" }
+    )
+    
+    default ResponseEntity<MaintenanceTaskBlockResult> extendMaintenanceTaskBlock(
+         @PathVariable("id") String id,
+         @Valid @RequestBody MaintenanceTaskBlockExtendInput maintenanceTaskBlockExtendInput
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"task\" : { \"blockToDate\" : \"blockToDate\", \"blockFromDate\" : \"blockFromDate\", \"description\" : \"description\", \"reportedByEmail\" : \"reportedByEmail\", \"photos\" : [ \"photos\", \"photos\" ], \"roomId\" : \"roomId\", \"roomName\" : \"roomName\", \"roomUnitId\" : \"roomUnitId\", \"reportedByUserId\" : \"reportedByUserId\", \"blockId\" : \"blockId\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"unitLabel\" : \"unitLabel\", \"id\" : \"id\", \"closedAt\" : \"2000-01-23T04:56:07.000+00:00\", \"status\" : \"OPEN\" }, \"blockResult\" : { \"affectedBookings\" : [ { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" }, { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" } ], \"warning\" : \"warning\", \"block\" : { \"fromDate\" : \"fromDate\", \"createdByEmail\" : \"createdByEmail\", \"reason\" : \"reason\", \"createdAt\" : \"2000-01-23T04:56:07.000+00:00\", \"toDate\" : \"toDate\", \"maintenanceTask\" : { \"description\" : \"description\", \"taskId\" : \"taskId\", \"status\" : \"OPEN\" }, \"responsibleFunction\" : \"ENGINEER\", \"id\" : \"id\", \"roomUnitId\" : \"roomUnitId\" }, \"affectedUnassignedBookings\" : [ { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" }, { \"checkIn\" : \"checkIn\", \"checkOut\" : \"checkOut\", \"bookingId\" : \"bookingId\", \"guestName\" : \"guestName\", \"status\" : \"NEW\" } ] } }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * GET /maintenance-tasks/{id}/photos/{filename} : Serve one photo attached to a maintenance task
-     * Requires any authenticated staff session. Staff-only, like &#x60;GET /property-map/image&#x60; - not reachable under &#x60;/uploads/_**&#x60;: a photo of, say, a broken air conditioner in a guest room is not public-site content the way a room&#39;s own marketing photos are. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function. Staff-only, like &#x60;GET /property-map/image&#x60; - not reachable under &#x60;/uploads/_**&#x60;: a photo of, say, a broken air conditioner in a guest room is not public-site content the way a room&#39;s own marketing photos are. 
      *
      * @param id  (required)
      * @param filename  (required)
@@ -184,7 +254,7 @@ public interface MaintenanceTasksApi {
 
     /**
      * GET /maintenance-tasks : List maintenance tasks
-     * Requires any authenticated staff session - the same floor as filing one (&#x60;POST&#x60;, below). A role that can file a task must be able to see it again; this project already treats that \&quot;can act but can&#39;t see\&quot; asymmetry as a bug it has introduced and fixed three times elsewhere (see &#x60;SecurityConfig&#x60;&#39;s own notes on &#x60;/room-units&#x60;/&#x60;/rooms&#x60;/&#x60;/availability&#x60;). No filters - the admin board loads every task and filters client-side (see &#x60;MaintenanceTaskBoard.tsx&#x60;); a &#x60;status&#x60;/&#x60;roomUnitId&#x60; query filter used to exist here but was never sent by any real caller and was removed. 
+     * Requires role &#x60;WAITER&#x60; or above, or the &#x60;ENGINEER&#x60; job function - the same floor as filing one (&#x60;POST&#x60;, below). A role that can file a task must be able to see it again; this project already treats that \&quot;can act but can&#39;t see\&quot; asymmetry as a bug it has introduced and fixed three times elsewhere (see &#x60;SecurityConfig&#x60;&#39;s own notes on &#x60;/room-units&#x60;/&#x60;/rooms&#x60;/&#x60;/availability&#x60;). No filters - the admin board loads every task and filters client-side (see &#x60;MaintenanceTaskBoard.tsx&#x60;); a &#x60;status&#x60;/&#x60;roomUnitId&#x60; query filter used to exist here but was never sent by any real caller and was removed. 
      *
      * @return Every task, newest first. (status code 200)
      *         or No valid JWT. (status code 401)

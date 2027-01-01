@@ -11,19 +11,21 @@ import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.OrderStatus;
 import com.sunsetbeach.model.SpaAppointmentStatus;
 import com.sunsetbeach.model.Table;
-import com.sunsetbeach.model.TableShape;
-import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.model.TableInput;
 import com.sunsetbeach.model.TablePositionInput;
+import com.sunsetbeach.model.TableShape;
+import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.model.Zone;
 import com.sunsetbeach.repository.OrderRepository;
 import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.TableRepository;
+import com.sunsetbeach.util.NameText;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -63,6 +65,7 @@ public class TableService {
 
     @Transactional
     public Table create(TableInput input) {
+        requireLabelFree(input, null);
         TableEntity entity = new TableEntity();
         tableMapper.applyInput(entity, input);
         TableEntity saved = tableRepository.saveAndFlush(entity);
@@ -74,6 +77,10 @@ public class TableService {
     public Table update(String id, TableInput input) {
         TableEntity entity = tableRepository.findById(id).orElseThrow(() -> new NotFoundException("Table not found"));
         requireNothingWouldBeLost(entity, input);
+        // Asked only about a changed name or zone: two tables that already share one (old data) can still be edited.
+        if (entity.getZone() != input.getZone() || !nameKey(entity.getLabel()).equals(nameKey(input.getLabel()))) {
+            requireLabelFree(input, id);
+        }
         String label = entity.getLabel();
         Zone zone = entity.getZone();
         int capacity = entity.getCapacity();
@@ -93,6 +100,22 @@ public class TableService {
                     AuditAction.POS_TABLE_UPDATED, AuditEntityType.TABLE, saved.getId(), "Table " + label + " changed: " + String.join(", ", changes));
         }
         return tableMapper.toDto(saved);
+    }
+
+    /** Two "T5" in one zone are one table to everybody: the order goes to the wrong one. Case and spacing don't tell them apart. */
+    private void requireLabelFree(TableInput input, String exceptId) {
+        String wanted = nameKey(input.getLabel());
+        tableRepository.findByZone(input.getZone()).stream()
+                .filter(t -> !t.getId().equals(exceptId) && nameKey(t.getLabel()).equals(wanted))
+                .findFirst()
+                .ifPresent(t -> {
+                    throw new ConflictException("There is already a table " + t.getLabel() + " in this zone"
+                            + (t.isActive() ? "." : " (switched off). Turn it back on or choose another name."));
+                });
+    }
+
+    private static String nameKey(String label) {
+        return NameText.collapse(label).toLowerCase(Locale.ROOT);
     }
 
     /**

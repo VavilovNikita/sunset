@@ -35,6 +35,8 @@ public class OrderCreateInput {
   @Valid
   private List<@Valid OrderItemInput> items = new ArrayList<>();
 
+  private Boolean onlyIfTableFree = false;
+
   private JsonNullable<String> spaAppointmentId = JsonNullable.<String>undefined();
 
   public OrderCreateInput tableId(String tableId) {
@@ -121,6 +123,25 @@ public class OrderCreateInput {
     this.items = items;
   }
 
+  public OrderCreateInput onlyIfTableFree(Boolean onlyIfTableFree) {
+    this.onlyIfTableFree = onlyIfTableFree;
+    return this;
+  }
+
+  /**
+   * `true` refuses the order with 409 when `tableId` already has an `OPEN`/`SENT` order, so the screen can ask \"open it, or start a separate bill?\" - two waiters who opened the same free table used to get two orders without a word. Omitted or `false` opens the order whatever is on the table (a separate bill is legitimate). 
+   * @return onlyIfTableFree
+   */
+  
+  @JsonProperty("onlyIfTableFree")
+  public Boolean getOnlyIfTableFree() {
+    return onlyIfTableFree;
+  }
+
+  public void setOnlyIfTableFree(Boolean onlyIfTableFree) {
+    this.onlyIfTableFree = onlyIfTableFree;
+  }
+
   public OrderCreateInput spaAppointmentId(String spaAppointmentId) {
     this.spaAppointmentId = JsonNullable.of(spaAppointmentId);
     return this;
@@ -153,6 +174,7 @@ public class OrderCreateInput {
         equalsNullable(this.bookingId, orderCreateInput.bookingId) &&
         equalsNullable(this.guestName, orderCreateInput.guestName) &&
         Objects.equals(this.items, orderCreateInput.items) &&
+        Objects.equals(this.onlyIfTableFree, orderCreateInput.onlyIfTableFree) &&
         equalsNullable(this.spaAppointmentId, orderCreateInput.spaAppointmentId);
   }
 
@@ -162,7 +184,7 @@ public class OrderCreateInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(hashCodeNullable(tableId), hashCodeNullable(bookingId), hashCodeNullable(guestName), items, hashCodeNullable(spaAppointmentId));
+    return Objects.hash(hashCodeNullable(tableId), hashCodeNullable(bookingId), hashCodeNullable(guestName), items, onlyIfTableFree, hashCodeNullable(spaAppointmentId));
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -180,6 +202,7 @@ public class OrderCreateInput {
     sb.append("    bookingId: ").append(toIndentedString(bookingId)).append("\n");
     sb.append("    guestName: ").append(toIndentedString(guestName)).append("\n");
     sb.append("    items: ").append(toIndentedString(items)).append("\n");
+    sb.append("    onlyIfTableFree: ").append(toIndentedString(onlyIfTableFree)).append("\n");
     sb.append("    spaAppointmentId: ").append(toIndentedString(spaAppointmentId)).append("\n");
     sb.append("}");
     return sb.toString();

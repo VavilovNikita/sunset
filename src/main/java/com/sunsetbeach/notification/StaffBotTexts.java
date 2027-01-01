@@ -119,6 +119,10 @@ final class StaffBotTexts {
         add(SHIFTS_TITLE, "Your shifts for the next {days} days:", "กะของคุณใน {days} วันข้างหน้า:", "Ваши смены на ближайшие {days} дн.:");
         add(SHIFTS_NONE, "You have no shifts in the next {days} days.", "คุณไม่มีกะใน {days} วันข้างหน้า", "В ближайшие {days} дн. у вас нет смен.");
         add(SHIFT_LINE, "{date}{tag}: {shift}{area}{request}", "{date}{tag}: {shift}{area}{request}", "{date}{tag}: {shift}{area}{request}");
+        add(SHIFTS_TOO_LATE,
+                "A shift without buttons starts too soon: changes can be asked for no later than {hours} h before it starts. Call the HR director.",
+                "กะที่ไม่มีปุ่มใกล้เริ่มแล้ว: ขอเปลี่ยนได้ไม่ช้ากว่า {hours} ชม. ก่อนเริ่มกะ กรุณาโทรหาผู้อำนวยการฝ่ายบุคคล",
+                "У смены без кнопок начало слишком скоро: изменение можно запросить не позднее чем за {hours} ч до начала. Позвоните HR-директору.");
         add(TAG_TODAY, " (today)", " (วันนี้)", " (сегодня)");
         add(TAG_TOMORROW, " (tomorrow)", " (พรุ่งนี้)", " (завтра)");
         add(SHIFT_REQUEST_TAG, "  - request: {status}", "  - คำขอ: {status}", "  - заявка: {status}");
@@ -166,6 +170,10 @@ final class StaffBotTexts {
         add(DAY_NO_SHIFT, "You have no shift today.", "วันนี้คุณไม่มีกะ", "Сегодня у вас нет смены.");
         add(DAY_SHIFT, "Shift: {shift}", "กะ: {shift}", "Смена: {shift}");
         add(DAY_STATE, "Status: {state}", "สถานะ: {state}", "Статус: {state}");
+        add(DAY_TERMINAL_DOWN,
+                "Status: unknown. The attendance terminal is not working, so your scans cannot be seen here. This does not mean you are late or absent.",
+                "สถานะ: ไม่ทราบ เครื่องสแกนนิ้วไม่ทำงาน จึงมองไม่เห็นการสแกนของคุณที่นี่ ไม่ได้หมายความว่าคุณมาสายหรือขาดงาน",
+                "Статус: неизвестен. Терминал посещаемости не работает, поэтому ваших отметок здесь не видно. Это не значит, что вы опоздали или не пришли.");
         add(DAY_PUNCHES, "Your scans today:", "การสแกนของคุณวันนี้:", "Ваши отметки сегодня:");
         add(DAY_NO_PUNCHES, "No scans yet.", "ยังไม่มีการสแกน", "Отметок пока нет.");
         add(DAY_IN, "in", "เข้า", "приход");
@@ -205,6 +213,13 @@ final class StaffBotTexts {
         add(PENDING_TITLE, "Requests waiting for a decision:", "คำขอที่รอการตัดสินใจ:", "Заявки, ожидающие решения:");
         add(PENDING_NONE, "No requests are waiting.", "ไม่มีคำขอที่รออยู่", "Ожидающих заявок нет.");
         add(PENDING_ITEM, "{name} asks to {what}.{reasonLine}{coverageLines}", "{name} ขอ{what}{reasonLine}{coverageLines}", "{name} просит {what}.{reasonLine}{coverageLines}");
+        add(REJECT_ASK, "{item}\n\nNot rejected yet. Add a reason for the employee, or press Skip to reject without one.",
+                "{item}\n\nยังไม่ได้ปฏิเสธ เพิ่มเหตุผลให้พนักงาน หรือกดข้ามเพื่อไม่อนุมัติโดยไม่ระบุเหตุผล",
+                "{item}\n\nЕщё не отклонено. Добавьте причину для сотрудника или нажмите «Пропустить», чтобы отклонить без неё.");
+        add(REJECT_ASK_TEXT, "Send the reason (up to 300 characters). The employee will see it. Or /cancel.",
+                "ส่งเหตุผล (ไม่เกิน 300 ตัวอักษร) พนักงานจะเห็นเหตุผลนี้ หรือ /cancel",
+                "Отправьте причину (до 300 символов). Сотрудник её увидит. Или /cancel.");
+        add(BTN_ADD_REASON, "Add a reason", "เพิ่มเหตุผล", "Добавить причину");
         add(TOAST_APPROVED, "Approved.", "อนุมัติแล้ว", "Одобрено.");
         add(TOAST_REJECTED, "Rejected.", "ไม่อนุมัติแล้ว", "Отклонено.");
         add(TOAST_ALREADY, "Already {status}.", "สถานะปัจจุบัน: {status}", "Уже: {status}.");
@@ -213,11 +228,11 @@ final class StaffBotTexts {
         add(VAC_STATUS, "Your leave: {from} - {to}. While it lasts requests go to the administrators.",
                 "วันลาของคุณ: {from} - {to} ระหว่างนี้คำขอจะส่งให้ผู้ดูแลระบบ", "Ваш отпуск: {from} - {to}. Пока он идёт, заявки решают администраторы.");
         add(VAC_NONE, "No leave is set.", "ไม่ได้ตั้งวันลา", "Отпуск не указан.");
-        add(VAC_ASK_FROM, "Send the first day of your leave as YYYY-MM-DD, or /cancel.",
-                "ส่งวันแรกของวันลาในรูปแบบ YYYY-MM-DD หรือ /cancel", "Отправьте первый день отпуска в формате ГГГГ-ММ-ДД или /cancel.");
-        add(VAC_ASK_TO, "Now the last day (YYYY-MM-DD).", "ตอนนี้ส่งวันสุดท้าย (YYYY-MM-DD)", "Теперь последний день (ГГГГ-ММ-ДД).");
-        add(VAC_BAD_DATE, "That is not a date like 2026-11-03, or it is before the first day.",
-                "ไม่ใช่วันที่รูปแบบ 2026-11-03 หรืออยู่ก่อนวันแรก", "Это не дата вида 2026-11-03 или она раньше первого дня.");
+        add(VAC_ASK_FROM, "Send the first day of your leave (25.11, 25.11.2026 or 2026-11-25), or /cancel.",
+                "ส่งวันแรกของวันลา (25.11, 25.11.2026 หรือ 2026-11-25) หรือ /cancel", "Отправьте первый день отпуска (25.11, 25.11.2026 или 2026-11-25) или /cancel.");
+        add(VAC_ASK_TO, "The leave starts on {from}. Now send the last day.", "วันลาเริ่ม {from} ตอนนี้ส่งวันสุดท้าย", "Отпуск начинается {from}. Теперь отправьте последний день.");
+        add(VAC_BAD_DATE, "That is not a date like 25.11 or 2026-11-25, or it is before the first day.",
+                "ไม่ใช่วันที่รูปแบบ 25.11 หรือ 2026-11-25 หรืออยู่ก่อนวันแรก", "Это не дата вида 25.11 или 2026-11-25, или она раньше первого дня.");
         add(VAC_SAVED, "Leave saved: {from} - {to}.", "บันทึกวันลาแล้ว: {from} - {to}", "Отпуск сохранён: {from} - {to}.");
         add(VAC_CLEARED, "Leave cleared.", "ล้างวันลาแล้ว", "Отпуск снят.");
         add(VAC_NO_HR, "Nobody holds the HR function.", "ไม่มีผู้ถือหน้าที่ HR", "Функция HR никому не назначена.");

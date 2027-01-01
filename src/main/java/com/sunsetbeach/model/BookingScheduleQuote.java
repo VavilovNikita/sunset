@@ -32,6 +32,8 @@ public class BookingScheduleQuote {
 
   private JsonNullable<String> reason = JsonNullable.<String>undefined();
 
+  private Boolean changedMeanwhile;
+
   @Valid
   private List<@Valid BookingExtensionBlocker> blockers = new ArrayList<>();
 
@@ -133,6 +135,25 @@ public class BookingScheduleQuote {
 
   public void setReason(JsonNullable<String> reason) {
     this.reason = reason;
+  }
+
+  public BookingScheduleQuote changedMeanwhile(Boolean changedMeanwhile) {
+    this.changedMeanwhile = changedMeanwhile;
+    return this;
+  }
+
+  /**
+   * True when the booking no longer has the dates and room of `BookingScheduleInput.expected`: somebody changed it, and the screen should be read again. Absent otherwise. 
+   * @return changedMeanwhile
+   */
+  
+  @JsonProperty("changedMeanwhile")
+  public Boolean getChangedMeanwhile() {
+    return changedMeanwhile;
+  }
+
+  public void setChangedMeanwhile(Boolean changedMeanwhile) {
+    this.changedMeanwhile = changedMeanwhile;
   }
 
   public BookingScheduleQuote blockers(List<@Valid BookingExtensionBlocker> blockers) {
@@ -270,6 +291,7 @@ public class BookingScheduleQuote {
         Objects.equals(this.nights, bookingScheduleQuote.nights) &&
         Objects.equals(this.available, bookingScheduleQuote.available) &&
         Objects.equals(this.reason, bookingScheduleQuote.reason) &&
+        Objects.equals(this.changedMeanwhile, bookingScheduleQuote.changedMeanwhile) &&
         Objects.equals(this.blockers, bookingScheduleQuote.blockers) &&
         Objects.equals(this.canRearrange, bookingScheduleQuote.canRearrange) &&
         Objects.equals(this.relocateFirst, bookingScheduleQuote.relocateFirst) &&
@@ -280,7 +302,7 @@ public class BookingScheduleQuote {
 
   @Override
   public int hashCode() {
-    return Objects.hash(totalPrice, nights, available, reason, blockers, canRearrange, relocateFirst, roomUnitFirst, reopensPaid, paidWarning);
+    return Objects.hash(totalPrice, nights, available, reason, changedMeanwhile, blockers, canRearrange, relocateFirst, roomUnitFirst, reopensPaid, paidWarning);
   }
 
   @Override
@@ -291,6 +313,7 @@ public class BookingScheduleQuote {
     sb.append("    nights: ").append(toIndentedString(nights)).append("\n");
     sb.append("    available: ").append(toIndentedString(available)).append("\n");
     sb.append("    reason: ").append(toIndentedString(reason)).append("\n");
+    sb.append("    changedMeanwhile: ").append(toIndentedString(changedMeanwhile)).append("\n");
     sb.append("    blockers: ").append(toIndentedString(blockers)).append("\n");
     sb.append("    canRearrange: ").append(toIndentedString(canRearrange)).append("\n");
     sb.append("    relocateFirst: ").append(toIndentedString(relocateFirst)).append("\n");

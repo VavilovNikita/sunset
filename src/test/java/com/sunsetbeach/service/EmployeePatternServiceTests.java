@@ -117,6 +117,26 @@ class EmployeePatternServiceTests extends AbstractIntegrationTest {
                 .isInstanceOf(BadRequestException.class);
     }
 
+    /** A shared code is every department's - and a code in somebody's pattern is not retired from under them. */
+    @Test
+    void set_aSharedDefaultCode_isAccepted_andCannotBeRetiredWhileUsed() {
+        UserEntity manager = createUser(Role.MANAGER);
+        UserEntity employee = createUser(Role.WAITER);
+        ShiftCode shared = shiftCodeService.create(
+                new ShiftCodeCreateInput("SH" + UUID.randomUUID().toString().substring(0, 4), ShiftCodeKind.MORNING, true, true, "2026-01-01")
+                        .startTime1("08:00").endTime1("17:00"),
+                manager.getId());
+        createdShiftCodeIds.add(shared.getId());
+
+        assertThat(employeePatternService.set(
+                employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(shared.getId()), manager.getId())
+                .getDefaultShiftCodeId().get()).isEqualTo(shared.getId());
+        assertThatThrownBy(() -> shiftCodeService.updateActive(shared.getId(), false, true)).hasMessageContaining("default code of 1 weekly pattern");
+
+        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY), manager.getId());
+        assertThat(shiftCodeService.updateActive(shared.getId(), false, true).getActive()).isFalse();
+    }
+
     @Test
     void set_aSickLeaveDefaultCode_isRefusedOnTheCodeField() {
         UserEntity manager = createUser(Role.MANAGER);

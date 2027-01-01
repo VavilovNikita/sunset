@@ -4,6 +4,7 @@ import com.sunsetbeach.api.GuestsApi;
 import com.sunsetbeach.model.Guest;
 import com.sunsetbeach.model.GuestCreateInput;
 import com.sunsetbeach.model.GuestDetail;
+import com.sunsetbeach.model.GuestMergeInput;
 import com.sunsetbeach.model.GuestUpdateInput;
 import com.sunsetbeach.model.OkTrue;
 import com.sunsetbeach.service.GuestService;
@@ -39,6 +40,11 @@ public class GuestController implements GuestsApi {
     @Override
     public ResponseEntity<Guest> updateGuest(String id, GuestUpdateInput guestUpdateInput) {
         return ResponseEntity.ok(guestService.update(id, guestUpdateInput));
+    }
+
+    @Override
+    public ResponseEntity<Guest> mergeGuests(String id, GuestMergeInput guestMergeInput) {
+        return ResponseEntity.ok(guestService.merge(id, guestMergeInput));
     }
 
     @Override

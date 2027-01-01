@@ -6,6 +6,7 @@ import com.sunsetbeach.entity.PayslipLineEntity;
 import com.sunsetbeach.entity.PayslipSettingsEntity;
 import com.sunsetbeach.entity.PayslipTemplateLineEntity;
 import com.sunsetbeach.entity.UserEntity;
+import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.error.SqlStates;
@@ -18,6 +19,8 @@ import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Payslip;
 import com.sunsetbeach.model.PayslipLine;
 import com.sunsetbeach.model.PayslipLineInput;
+import com.sunsetbeach.model.PayslipIssueAllResult;
+import com.sunsetbeach.model.PayslipIssueFailure;
 import com.sunsetbeach.model.PayslipPrefillSource;
 import com.sunsetbeach.model.PayslipPrepareResult;
 import com.sunsetbeach.model.PayslipSide;
@@ -44,8 +47,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Payslips (Staff -> Payslips). Pay is a monthly salary the accountant keeps off-system, so a payslip is typed in
@@ -63,6 +70,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PayslipService {
 
+    private static final Logger log = LoggerFactory.getLogger(PayslipService.class);
+
     public static final BigDecimal MAX_AMOUNT = new BigDecimal("9999999.99");
     public static final int MAX_NOTE_LENGTH = 60;
     public static final int MAX_FIELD_LENGTH = 80;
@@ -77,6 +86,7 @@ public class PayslipService {
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final Clock clock;
+    private final TransactionTemplate tx;
 
     public PayslipService(
             PayslipRepository payslipRepository,
@@ -85,7 +95,9 @@ public class PayslipService {
             PayslipProfileService profileService,
             UserRepository userRepository,
             AuditLogService auditLogService,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
+        this.tx = new TransactionTemplate(transactionManager);
         this.payslipRepository = payslipRepository;
         this.lineRepository = lineRepository;
         this.settingsService = settingsService;
@@ -415,6 +427,36 @@ public class PayslipService {
         auditLogService.record(AuditAction.PAYSLIP_ISSUED, AuditEntityType.PAYSLIP, id,
                 "Payslip for " + slip.getEmployeeName() + ", " + DateText.isoMonth(slip.getPeriod()) + " issued");
         return toDto(slip, lineRepository.findByPayslipId(id));
+    }
+
+    /**
+     * Every draft of a month through {@link #issue}, each in its own transaction: one that cannot be
+     * issued is reported with its reason and the others stay issued. {@code expectedDrafts} is what the
+     * person confirmed - a draft added meanwhile is not issued unseen.
+     */
+    public PayslipIssueAllResult issueAll(String period, int expectedDrafts, String callerId) {
+        YearMonth month = parsePeriod("period", period);
+        List<PayslipEntity> drafts = payslipRepository.findByPeriod(month.toString()).stream()
+                .filter(p -> PayslipEntity.DRAFT.equals(p.getStatus()))
+                .sorted(Comparator.comparing((PayslipEntity p) -> p.getEmployeeName().toLowerCase()))
+                .toList();
+        if (drafts.size() != expectedDrafts) {
+            throw new ConflictException("The drafts of " + DateText.isoMonth(month.toString()) + " have changed: there are "
+                    + drafts.size() + " now, not " + expectedDrafts + ". Nothing was issued. Check the list and try again.");
+        }
+        PayslipIssueAllResult result = new PayslipIssueAllResult(0, new ArrayList<>());
+        for (PayslipEntity draft : drafts) {
+            try {
+                tx.executeWithoutResult(status -> issue(draft.getId(), callerId));
+                result.setIssuedCount(result.getIssuedCount() + 1);
+            } catch (ConflictException | BadRequestException | NotFoundException e) {
+                result.addFailedItem(new PayslipIssueFailure(draft.getId(), draft.getEmployeeName(), e.getMessage()));
+            } catch (RuntimeException e) {
+                log.error("Could not issue payslip {}", draft.getId(), e);
+                result.addFailedItem(new PayslipIssueFailure(draft.getId(), draft.getEmployeeName(), "Something went wrong. Open it and issue it there."));
+            }
+        }
+        return result;
     }
 
     @Transactional

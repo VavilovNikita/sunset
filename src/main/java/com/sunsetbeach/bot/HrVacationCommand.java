@@ -8,12 +8,11 @@ import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.ForbiddenException;
 import com.sunsetbeach.model.Role;
+import com.sunsetbeach.notification.BotText;
 import com.sunsetbeach.notification.NotificationAction.Kinds;
 import com.sunsetbeach.notification.NotificationMessages.Key;
 import com.sunsetbeach.service.ShiftRequestDeciderService;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +29,6 @@ public class HrVacationCommand implements BotCommandHandler, BotActionHandler, B
 
     private static final String FROM = "HR_VACATION_FROM";
     private static final String TO = "HR_VACATION_TO";
-    private static final DateTimeFormatter DOTTED = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     private final ShiftRequestDeciderService deciderService;
     private final BotConversations conversations;
@@ -83,7 +81,7 @@ public class HrVacationCommand implements BotCommandHandler, BotActionHandler, B
         }
         String text = hr.getHrVacationFrom() == null
                 ? ctx.t(Key.VAC_NONE)
-                : ctx.t(Key.VAC_STATUS, Map.of("from", hr.getHrVacationFrom().toString(), "to", hr.getHrVacationTo().toString()));
+                : ctx.t(Key.VAC_STATUS, Map.of("from", day(hr.getHrVacationFrom(), ctx), "to", day(hr.getHrVacationTo(), ctx)));
         BotReply reply = BotReply.text(text).row(BotReply.Button.of(ctx.t(Key.BTN_VAC_SET), Kinds.HR_VACATION_SET, null));
         if (hr.getHrVacationFrom() != null) {
             reply.row(BotReply.Button.of(ctx.t(Key.BTN_VAC_CLEAR), Kinds.HR_VACATION_CLEAR, null));
@@ -125,12 +123,12 @@ public class HrVacationCommand implements BotCommandHandler, BotActionHandler, B
     /** One dialogue handler can't answer two states; {@link VacationEndDialogue} takes the second. */
     @Override
     public List<BotReply> onText(BotContext ctx, BotConversationEntity conversation, String text) {
-        LocalDate from = parse(text);
+        LocalDate from = BotDateParser.parse(text, ctx.today()).orElse(null);
         if (from == null) {
             return List.of(BotReply.text(ctx.t(Key.VAC_BAD_DATE)));
         }
         conversations.start(ctx.chatId(), ctx.user().getId(), TO, null, null, from);
-        return List.of(BotReply.text(ctx.t(Key.VAC_ASK_TO)));
+        return List.of(BotReply.text(ctx.t(Key.VAC_ASK_TO, Map.of("from", day(from, ctx)))));
     }
 
     /** The second step. */
@@ -152,8 +150,9 @@ public class HrVacationCommand implements BotCommandHandler, BotActionHandler, B
 
         @Override
         public List<BotReply> onText(BotContext ctx, BotConversationEntity conversation, String text) {
-            LocalDate to = parse(text);
             LocalDate from = conversation.getTargetDate();
+            // "3.01" after a first day in December is next January, whatever today is.
+            LocalDate to = BotDateParser.parse(text, from == null ? ctx.today() : from).orElse(null);
             if (to == null || from == null || to.isBefore(from)) {
                 return List.of(BotReply.text(ctx.t(Key.VAC_BAD_DATE)));
             }
@@ -165,21 +164,12 @@ public class HrVacationCommand implements BotCommandHandler, BotActionHandler, B
             } catch (BadRequestException | ForbiddenException e) {
                 return List.of(BotReply.text(ctx.t(Key.BOT_NOT_ALLOWED)));
             }
-            return List.of(BotReply.text(ctx.t(Key.VAC_SAVED, Map.of("from", from.toString(), "to", to.toString()))));
+            return List.of(BotReply.text(ctx.t(Key.VAC_SAVED, Map.of("from", day(from, ctx), "to", day(to, ctx)))));
         }
     }
 
-    /** {@code 2026-11-03} or {@code 03.11.2026}. */
-    static LocalDate parse(String text) {
-        String value = text.strip();
-        try {
-            return LocalDate.parse(value);
-        } catch (DateTimeParseException e) {
-            try {
-                return LocalDate.parse(value, DOTTED);
-            } catch (DateTimeParseException e2) {
-                return null;
-            }
-        }
+    /** With the year: a typed "3.01" may have become next year's. */
+    private static String day(LocalDate date, BotContext ctx) {
+        return BotText.date(date, ctx.language()) + " " + date.getYear();
     }
 }

@@ -2,6 +2,7 @@ package com.sunsetbeach.controller;
 
 import com.sunsetbeach.api.MaintenanceTasksApi;
 import com.sunsetbeach.model.MaintenanceTask;
+import com.sunsetbeach.model.MaintenanceTaskBlockExtendInput;
 import com.sunsetbeach.model.MaintenanceTaskBlockResult;
 import com.sunsetbeach.model.MaintenanceTaskStatusUpdateInput;
 import com.sunsetbeach.model.RoomUnitBlockInput;
@@ -42,6 +43,11 @@ public class MaintenanceTaskController implements MaintenanceTasksApi {
         Resource resource = maintenanceTaskService.resolvePhoto(id, filename);
         MediaType contentType = MediaTypeFactory.getMediaType(resource).orElse(MediaType.APPLICATION_OCTET_STREAM);
         return ResponseEntity.ok().contentType(contentType).body(resource);
+    }
+
+    @Override
+    public ResponseEntity<MaintenanceTaskBlockResult> extendMaintenanceTaskBlock(String id, MaintenanceTaskBlockExtendInput maintenanceTaskBlockExtendInput) {
+        return ResponseEntity.ok(maintenanceTaskService.extendBlock(id, java.time.LocalDate.parse(maintenanceTaskBlockExtendInput.getToDate())));
     }
 
     @Override

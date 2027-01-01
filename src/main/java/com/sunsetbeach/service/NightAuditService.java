@@ -94,21 +94,23 @@ public class NightAuditService {
     }
 
     /**
-     * The snapshot is {@link ReportService#occupancy}'s own {@code total} row for a one-night
-     * range - called, never reimplemented, so it can't drift from {@code GET /reports/occupancy}.
+     * The snapshot is {@link ReportService#nightOccupancy}: the occupancy report's {@code total} row for the night with
+     * the blocked rooms taken off, so it reads like the manager report of the same date.
      */
     @Transactional(readOnly = true)
     public NightAudit get(String date) {
         LocalDate day = date == null ? LocalDate.now(clock) : parseDate(date);
         String iso = day.toString();
+        ReportService.NightOccupancy occupancy = reportService.nightOccupancy(day);
         return new NightAudit(
                 iso,
                 toBookingDtos(missedArrivals(day), day, false),
                 toBookingDtos(notArrived(day), day, false),
                 toBookingDtos(missedDepartures(day), day, true),
                 unpaidBalances(day),
-                reportService.occupancy(iso, iso).getTotal(),
+                occupancy.total(),
                 nightAuditRepository.findByDate(day).map(this::toClosureDto).orElse(null))
+                .blockedRooms(occupancy.blockedRooms())
                 .unpaidOrders(openBookingOrders.withoutAGuestInHouse());
     }
 
@@ -191,7 +193,7 @@ public class NightAuditService {
     /** The openapi {@code pattern} only guarantees the shape - {@code 2026-02-30} passes it. Same as {@link ReportDateRange}. */
     private static LocalDate parseDate(String value) {
         try {
-            return LocalDate.parse(value);
+            return HotelDay.requireSensible("date", LocalDate.parse(value));
         } catch (DateTimeParseException e) {
             throw ValidationException.field("date", "must be a valid date (YYYY-MM-DD)");
         }

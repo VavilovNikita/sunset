@@ -320,4 +320,33 @@ class RoomServiceOrderingServiceTests extends AbstractIntegrationTest {
         assertThat(closed.getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(closed.getPaymentMethod().get()).isEqualTo(PaymentMethod.ROOM_CHARGE);
     }
+
+    /** After a reload the page shows what was ordered - and only what this guest placed, on the stay they are in. */
+    @Test
+    void theListOfTheStay_hasTheGuestsOwnOrders_newestFirst_closedOnesIncluded() {
+        String bookingId = checkedInBooking(GUEST_EMAIL);
+        GuestOrderView first = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
+        GuestOrderView second = roomServiceOrderingService.submit(GUEST_EMAIL, bookingId, oneMojito(), null);
+        UserEntity manager = new UserEntity();
+        manager.setEmail("manager-" + UUID.randomUUID() + "@example.com");
+        manager.setName("Room service manager");
+        manager.setPasswordHash("irrelevant-for-this-test");
+        manager.setRole(Role.MANAGER);
+        manager = userRepository.saveAndFlush(manager);
+        orderService.cancel(first.getId(), new com.sunsetbeach.model.OrderCancelInput().reason("Guest changed their mind"), manager.getId(), Role.MANAGER);
+        orderService.create(new OrderCreateInput().bookingId(bookingId), manager.getId()); // a bill staff opened
+        roomServiceOrderingService.submit("someone-else@example.com", checkedInBooking("someone-else@example.com"), oneMojito(), null);
+
+        List<GuestOrderView> list = roomServiceOrderingService.listForCurrentStay(GUEST_EMAIL.toUpperCase());
+
+        assertThat(list).extracting(GuestOrderView::getId).containsExactly(second.getId(), first.getId());
+        assertThat(list).extracting(GuestOrderView::getStatus).containsExactly(OrderStatus.SENT, OrderStatus.CANCELLED);
+        assertThat(list.get(0).getNumber()).isEqualTo(orderRepository.findById(second.getId()).orElseThrow().getNumber());
+        assertThat(list.get(0).getCreatedAt()).isNotNull();
+
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow();
+        booking.setOccupancyStatus(OccupancyStatus.CHECKED_OUT);
+        bookingRepository.saveAndFlush(booking);
+        assertThat(roomServiceOrderingService.listForCurrentStay(GUEST_EMAIL)).isEmpty();
+    }
 }

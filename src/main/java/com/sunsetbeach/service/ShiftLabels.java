@@ -26,6 +26,15 @@ public final class ShiftLabels {
         return first + ", " + code.getStartTime2().format(HHMM) + "-" + code.getEndTime2().format(HHMM);
     }
 
+    /** {@link #times} for a sentence, with words where there are none: {@code absence}, {@code no fixed hours}. */
+    static String hours(ShiftCodeEntity code) {
+        String times = times(code);
+        if (times != null) {
+            return times + (ShiftTimes.crossesMidnight(code) ? " next day" : "");
+        }
+        return code.isCountsAsWorked() ? "no fixed hours" : "absence";
+    }
+
     /**
      * The hotel-local moment a shift on {@code date} begins: its first interval's start, or the start of the
      * day for a code with no times (an open schedule claims nothing about when).

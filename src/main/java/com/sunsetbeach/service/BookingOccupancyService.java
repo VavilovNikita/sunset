@@ -2,6 +2,7 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
+import com.sunsetbeach.entity.BookingSource;
 import com.sunsetbeach.entity.CheckOutReleasedNightEntity;
 import com.sunsetbeach.entity.GuestEntity;
 import com.sunsetbeach.entity.RoomEntity;
@@ -13,6 +14,7 @@ import com.sunsetbeach.error.SqlStates;
 import com.sunsetbeach.mapper.BookingMapper;
 import com.sunsetbeach.mapper.DateText;
 import com.sunsetbeach.mapper.PriceFormat;
+import com.sunsetbeach.mapper.TimestampFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Booking;
@@ -34,6 +36,7 @@ import com.sunsetbeach.model.RoomStillHeld;
 import com.sunsetbeach.model.TodayBoard;
 import com.sunsetbeach.model.TodayBoardEntry;
 import com.sunsetbeach.model.TodayBoardRoomOccupant;
+import com.sunsetbeach.model.WebBookingRequest;
 import com.sunsetbeach.repository.BookingRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.CheckOutReleasedNightRepository;
@@ -95,6 +98,7 @@ public class BookingOccupancyService {
     private final BookingFolioCalculator folioCalculator;
     private final OpenBookingOrders openBookingOrders;
     private final CheckOutReleasedNightRepository releasedNightRepository;
+    private final BookingExpiryService bookingExpiryService;
     private final TransactionTemplate checkOutTransaction;
     private final Clock clock;
     /** One check-out of a booking at a time (by booking id, striped): see {@link #checkOut}. One server, so a lock in memory is enough. */
@@ -116,9 +120,11 @@ public class BookingOccupancyService {
             BookingFolioCalculator folioCalculator,
             OpenBookingOrders openBookingOrders,
             CheckOutReleasedNightRepository releasedNightRepository,
+            BookingExpiryService bookingExpiryService,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.releasedNightRepository = releasedNightRepository;
+        this.bookingExpiryService = bookingExpiryService;
         this.gymReservations = gymReservations;
         this.overstayChargeService = overstayChargeService;
         this.overstayRule = overstayRule;
@@ -496,6 +502,43 @@ public class BookingOccupancyService {
     }
 
     /**
+     * {@code POST /bookings/{id}/no-show/undo} (CASHIER+, like marking one): a guest marked by mistake, or one who is
+     * still on the way, is expected again. Nothing was released by the no-show, so nothing has to be taken back.
+     */
+    @Transactional
+    public Booking undoNoShow(String bookingId) {
+        BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new ConflictException("This booking is cancelled, so the no-show can't be undone.");
+        }
+        if (booking.getOccupancyStatus() != OccupancyStatus.NO_SHOW) {
+            throw new ConflictException("This booking is not marked as a no-show.");
+        }
+        BookingMapper.checkInClosedReason(booking, LocalDate.now(clock)).ifPresent(reason -> {
+            throw new ConflictException("This stay ended on " + DateText.date(booking.getCheckOut()) + ", so the no-show can't be undone.");
+        });
+        booking.setOccupancyStatus(OccupancyStatus.EXPECTED);
+        BookingEntity saved = bookingRepository.saveAndFlush(booking);
+        auditLogService.record(
+                AuditAction.BOOKING_NO_SHOW_UNDONE, AuditEntityType.BOOKING, saved.getId(),
+                "No-show of " + saved.getGuestName() + " undone - expected again");
+        return toDto(saved);
+    }
+
+    /**
+     * The website's requests nobody has answered, oldest first, each with the moment {@link BookingExpiryService}
+     * cancels it. That service's own candidates and its own deadline.
+     */
+    private List<WebBookingRequest> webRequests() {
+        return bookingRepository.findByStatusAndSourceOrderByCreatedAtAsc(BookingStatus.NEW, BookingSource.PUBLIC).stream()
+                .map(b -> new WebBookingRequest(
+                        b.getId(), b.getGuestName(), b.getRoom().getName(), b.getCheckIn().toString(), b.getCheckOut().toString(),
+                        b.getAdults(), b.getChildren(), TimestampFormat.toUtc(b.getCreatedAt()),
+                        TimestampFormat.toUtc(bookingExpiryService.cancelsAt(b.getCreatedAt()))))
+                .toList();
+    }
+
+    /**
      * The front desk's daily working set - see the generated {@code TodayBoard} schema's own
      * description for exactly which bookings land in which of the three lists. Computed fresh on
      * every call, not a stored snapshot. "Today" is the hotel's date from the shared {@link
@@ -530,7 +573,9 @@ public class BookingOccupancyService {
                 .stream()
                 .map(b -> toEntry(b, today, inHouseByUnit))
                 .toList();
-        return new TodayBoard(arriving, departing, inHouse).roomConflicts(roomConflicts(arriving, inHouse, inHouseByUnit));
+        return new TodayBoard(arriving, departing, inHouse)
+                .roomConflicts(roomConflicts(arriving, inHouse, inHouseByUnit))
+                .webRequests(webRequests());
     }
 
     private List<BookingEntity> expectedOn(LocalDate day) {

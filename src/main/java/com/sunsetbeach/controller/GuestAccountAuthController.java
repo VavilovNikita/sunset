@@ -82,20 +82,22 @@ public class GuestAccountAuthController {
     public GuestAccountAuthResponse login(@Valid @RequestBody GuestAccountLoginInput input, HttpServletRequest httpRequest) {
         String email = input.getEmail().trim();
         String ip = ClientIpResolver.resolve(httpRequest);
-        loginRateLimiter.checkAllowed(ip, email);
+        GuestAccountLoginRateLimiter.Attempt attempt = loginRateLimiter.begin(ip, email);
 
         GuestAccountEntity account;
         try {
             account = guestAccountService.login(email, input.getPassword());
         } catch (UnauthorizedException e) {
+            throw e; // a guess: stays counted
+        } catch (RuntimeException e) {
             // Only a genuine wrong-email/wrong-password guess counts toward the limit - a correct
-            // password against an unverified account (ForbiddenException, uncaught here) already
-            // proves legitimate possession, so it isn't a guessing attempt and shouldn't burn down
-            // a real guest's own attempt budget while they go check their inbox.
-            loginRateLimiter.recordFailure(ip, email);
+            // password against an unverified account (ForbiddenException) already proves legitimate
+            // possession and shouldn't burn down a real guest's own attempt budget while they go
+            // check their inbox. Nor is an outage a guess.
+            attempt.giveBack();
             throw e;
         }
-        loginRateLimiter.recordSuccess(ip, email);
+        attempt.succeeded();
         return issueResponse(account);
     }
 
