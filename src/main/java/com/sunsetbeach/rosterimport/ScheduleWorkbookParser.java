@@ -16,7 +16,6 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.usermodel.XSSFColor;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
 /**
@@ -70,6 +69,8 @@ public class ScheduleWorkbookParser {
             "restaurant", StaffArea.RESTAURANT,
             "kitchen", StaffArea.KITCHEN);
 
+    private static final String DEPARTMENT_NAMES = "Admin, Front office, Maintenance, House keeping, Restaurant, Kitchen";
+
     /** Pure ARGB match - the workbook's own "Yellow" standard colour, fill applied with no tint. */
     private static final String YELLOW_ARGB = "FFFFFF00";
     /** Theme index for "Accent 4" in this workbook's theme (0-indexed: dk1,lt1,dk2,lt2,accent1..6) - see this class's own javadoc. */
@@ -79,11 +80,11 @@ public class ScheduleWorkbookParser {
 
     public ParsedSchedule parse(InputStream xlsx, int year, int month) {
         String sheetName = expectedSheetName(year, month);
-        try (Workbook workbook = new XSSFWorkbook(xlsx)) {
+        try (Workbook workbook = ExcelFile.open(xlsx)) {
             Sheet sheet = findSheet(workbook, sheetName);
             return parseSheet(sheet, YearMonth.of(year, month));
         } catch (IOException e) {
-            throw new ScheduleParseException("Could not read this file as an Excel workbook (" + e.getMessage() + ")");
+            throw new ScheduleParseException("Could not read the file. Upload it again.");
         }
     }
 
@@ -113,12 +114,16 @@ public class ScheduleWorkbookParser {
     }
 
     private ParsedSchedule parseSheet(Sheet sheet, YearMonth yearMonth) {
-        int lastDayColumn = findLastDayColumn(sheet);
+        // A 31-column template used for a shorter month: the extra columns are no days of it.
+        int lastDayColumn = Math.min(findLastDayColumn(sheet), FIRST_DAY_COLUMN + yearMonth.lengthOfMonth() - 1);
+        List<Integer> missingDays = java.util.stream.IntStream
+                .rangeClosed(lastDayColumn - FIRST_DAY_COLUMN + 2, yearMonth.lengthOfMonth()).boxed().toList();
 
         List<ParsedCell> cells = new ArrayList<>();
         List<ParseIssue> issues = new ArrayList<>();
         List<ParsedPerson> people = new ArrayList<>();
         StaffArea currentArea = null;
+        ParseIssue noHeading = null; // what is said about rows under no known department, worded once per heading
 
         int lastRow = sheet.getLastRowNum();
         for (int r = FIRST_DEPARTMENT_ROW; r <= lastRow; r++) {
@@ -136,8 +141,10 @@ public class ScheduleWorkbookParser {
                 }
                 StaffArea area = DEPARTMENT_LABELS.get(normalized);
                 if (area == null) {
-                    issues.add(new ParseIssue(cellRef(r, DEPARTMENT_COLUMN), "Unrecognised department header: \"" + deptText.trim() + "\""));
                     currentArea = null;
+                    noHeading = new ParseIssue(cellRef(r, DEPARTMENT_COLUMN), "\"" + deptText.trim() + "\" is not a department this import knows ("
+                            + DEPARTMENT_NAMES + "), so the people under it can't be imported");
+                    issues.add(noHeading);
                 } else {
                     currentArea = area;
                 }
@@ -148,7 +155,6 @@ public class ScheduleWorkbookParser {
             }
 
             String rawName = normalizeName(nameText);
-            boolean rowHadCode = false;
             if (currentArea != null) {
                 people.add(new ParsedPerson(rawName, currentArea));
             }
@@ -159,10 +165,8 @@ public class ScheduleWorkbookParser {
                     continue; // a day off - no cell to read
                 }
                 String ref = cellRef(r, c);
-                rowHadCode = true;
                 if (currentArea == null) {
-                    issues.add(new ParseIssue(ref, "\"" + rawName + "\" has no recognised department above this row"));
-                    continue;
+                    continue; // the heading's own line says it
                 }
 
                 FillColor fillColor = null;
@@ -170,8 +174,7 @@ public class ScheduleWorkbookParser {
                     fillColor = detectNineFill(codeCell);
                     if (fillColor == null) {
                         issues.add(new ParseIssue(
-                                ref, "\"9\" at " + ref + " has neither the yellow nor the light-blue fill this file uses to tell its two 9 "
-                                        + "shifts apart - refusing to guess which one this is"));
+                                ref, "\"9\" without the yellow or light-blue fill: there are two 9 shifts, and only the colour says which one it is"));
                         continue;
                     }
                 }
@@ -179,13 +182,28 @@ public class ScheduleWorkbookParser {
                 int dayNumber = c - FIRST_DAY_COLUMN + 1;
                 cells.add(new ParsedCell(rawName, currentArea, yearMonth.atDay(dayNumber), rawCode, fillColor, ref));
             }
-            if (currentArea == null && !rowHadCode) {
-                // An empty row is a person too, so it needs a department like any other (a row with codes reported it per cell).
-                issues.add(new ParseIssue(cellRef(r, NAME_COLUMN), "\"" + rawName + "\" has no recognised department above this row"));
+            if (currentArea == null && noHeading == null) {
+                noHeading = new ParseIssue(cellRef(r, NAME_COLUMN), "There is no department heading above \"" + rawName + "\", so the people there can't be imported");
+                issues.add(noHeading);
             }
         }
 
-        return new ParsedSchedule(cells, issues, people);
+        return new ParsedSchedule(cells, oneLinePerCause(issues), people, missingDays);
+    }
+
+    /** The same sentence about many cells is one line with the number of them, at the first one. */
+    public static List<ParseIssue> oneLinePerCause(List<ParseIssue> issues) {
+        Map<String, List<ParseIssue>> byMessage = new java.util.LinkedHashMap<>();
+        issues.forEach(i -> byMessage.computeIfAbsent(i.message(), k -> new ArrayList<>()).add(i));
+        return byMessage.values().stream().map(same -> {
+            ParseIssue first = same.get(0);
+            if (same.size() == 1) {
+                return first;
+            }
+            String cells = same.stream().limit(3).map(ParseIssue::cellRef).collect(java.util.stream.Collectors.joining(", "));
+            return new ParseIssue(first.cellRef(), first.message() + " - " + same.size() + " cells: " + cells
+                    + (same.size() > 3 ? " and " + (same.size() - 3) + " more" : ""));
+        }).toList();
     }
 
     /**

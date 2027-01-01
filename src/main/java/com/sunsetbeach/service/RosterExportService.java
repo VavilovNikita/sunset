@@ -13,7 +13,6 @@ import com.sunsetbeach.model.RosterMonth;
 import com.sunsetbeach.model.ShiftCode;
 import com.sunsetbeach.model.ShiftCodeKind;
 import com.sunsetbeach.model.StaffArea;
-import com.sunsetbeach.repository.AttendancePunchRepository;
 import com.sunsetbeach.repository.RosterEntryRepository;
 import com.sunsetbeach.repository.ShiftCodeRepository;
 import com.sunsetbeach.repository.UserRepository;
@@ -79,7 +78,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>{@link #exportActuals} ({@code GET /roster/actuals-export}) reports what the roster planned
  * against what {@code AttendancePunch} actually recorded, MANAGER floor. Unlike {@code
- * exportGrid}, it queries {@code RosterEntryRepository}/{@code AttendancePunchRepository} directly
+ * exportGrid}, it queries {@code RosterEntryRepository}/{@link AttendanceWorkDays} directly
  * rather than going through {@code RosterService#getMonth}: that method's employee universe is
  * every *active* {@code User}, but this export's is the union of "had a counts-as-worked entry" and
  * "punched at least once" - narrower in the ordinary case (an active employee with neither is
@@ -98,13 +97,6 @@ public class RosterExportService {
     private static final List<StaffArea> STAFF_AREA_ORDER =
             List.of(StaffArea.ADMIN, StaffArea.FRONT_OFFICE, StaffArea.MAINTENANCE, StaffArea.HOUSEKEEPING, StaffArea.RESTAURANT, StaffArea.KITCHEN);
 
-    private static final Map<StaffArea, String> STAFF_AREA_LABELS = Map.of(
-            StaffArea.ADMIN, "Admin",
-            StaffArea.FRONT_OFFICE, "Front office",
-            StaffArea.MAINTENANCE, "Maintenance",
-            StaffArea.HOUSEKEEPING, "Housekeeping",
-            StaffArea.RESTAURANT, "Restaurant",
-            StaffArea.KITCHEN, "Kitchen");
 
     // Same neutral lightness-by-start-time scale as RosterGrid.tsx's own chipRgbFor - see that
     // file's own comment block for why these exact anchors/mix cap were chosen.
@@ -125,7 +117,7 @@ public class RosterExportService {
     private final AuditLogService auditLogService;
     private final RosterEntryRepository rosterEntryRepository;
     private final ShiftCodeRepository shiftCodeRepository;
-    private final AttendancePunchRepository attendancePunchRepository;
+    private final AttendanceWorkDays attendanceWorkDays;
     private final UserRepository userRepository;
     private final Clock clock;
 
@@ -134,7 +126,7 @@ public class RosterExportService {
             AuditLogService auditLogService,
             RosterEntryRepository rosterEntryRepository,
             ShiftCodeRepository shiftCodeRepository,
-            AttendancePunchRepository attendancePunchRepository,
+            AttendanceWorkDays attendanceWorkDays,
             UserRepository userRepository,
             Clock clock) {
         this.clock = clock;
@@ -142,7 +134,7 @@ public class RosterExportService {
         this.auditLogService = auditLogService;
         this.rosterEntryRepository = rosterEntryRepository;
         this.shiftCodeRepository = shiftCodeRepository;
-        this.attendancePunchRepository = attendancePunchRepository;
+        this.attendanceWorkDays = attendanceWorkDays;
         this.userRepository = userRepository;
     }
 
@@ -221,7 +213,7 @@ public class RosterExportService {
 
                 Row groupRow = sheet.createRow(rowIndex++);
                 Cell groupCell = groupRow.createCell(0);
-                groupCell.setCellValue(group.getKey() != null ? STAFF_AREA_LABELS.get(group.getKey()) : "No area set");
+                groupCell.setCellValue(StaffAreas.label(group.getKey()));
                 groupCell.setCellStyle(groupStyle);
                 sheet.addMergedRegion(new CellRangeAddress(groupRow.getRowNum(), groupRow.getRowNum(), 0, days));
 
@@ -294,11 +286,7 @@ public class RosterExportService {
 
     /** {@link RosterMonth#getEmployees} (active people) plus the deactivated ones {@link #exportEmployeeIds} adds, name-ordered. */
     private List<RosterEmployee> gridEmployees(YearMonth ym, RosterMonth data) {
-        Set<String> punchEmployeeIds = attendancePunchRepository
-                .findByPunchAtBetweenAndVoidedAtIsNullOrderByEmployeeUserIdAscPunchAtAsc(ym.atDay(1).atStartOfDay(), ym.atEndOfMonth().plusDays(1).atStartOfDay())
-                .stream()
-                .map(AttendancePunchEntity::getEmployeeUserId)
-                .collect(Collectors.toSet());
+        Set<String> punchEmployeeIds = attendanceWorkDays.forEveryone(ym.atDay(1), ym.atEndOfMonth()).keySet();
         Set<String> ids = exportEmployeeIds(data.getEntries().stream().map(RosterEntry::getEmployeeUserId).toList(), punchEmployeeIds);
         List<RosterEmployee> result = new java.util.ArrayList<>(data.getEmployees());
         ids.removeAll(result.stream().map(RosterEmployee::getId).collect(Collectors.toSet()));
@@ -321,9 +309,11 @@ public class RosterExportService {
         LocalDate from = ym.atDay(1);
         LocalDate to = ym.atEndOfMonth();
 
-        List<RosterEntryEntity> entries = rosterEntryRepository.findByDateBetween(from, to);
+        // One day more than is reported: whether the month's last night is over depends on the shift after it.
+        List<RosterEntryEntity> entriesAndNextDay = rosterEntryRepository.findByDateBetween(from, to.plusDays(1));
+        List<RosterEntryEntity> entries = entriesAndNextDay.stream().filter(e -> !e.getDate().isAfter(to)).toList();
         Map<String, ShiftCodeEntity> shiftCodesById = shiftCodeRepository
-                .findAllById(entries.stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList())
+                .findAllById(entriesAndNextDay.stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList())
                 .stream()
                 .collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
         Map<String, List<RosterEntryEntity>> assignedByEmployee = entries.stream()
@@ -333,12 +323,13 @@ public class RosterExportService {
                 })
                 .collect(Collectors.groupingBy(RosterEntryEntity::getEmployeeUserId));
 
-        // Ordered by employeeUserId then punchAt (see the repository method's own javadoc) - each
-        // group's own list below stays punchAt-sorted for free, exactly what same-day pairing needs.
-        LocalDate today = LocalDate.now(clock);
-        List<AttendancePunchEntity> punches =
-                attendancePunchRepository.findByPunchAtBetweenAndVoidedAtIsNullOrderByEmployeeUserIdAscPunchAtAsc(from.atStartOfDay(), to.plusDays(1).atStartOfDay());
-        Map<String, List<AttendancePunchEntity>> punchesByEmployee = punches.stream().collect(Collectors.groupingBy(AttendancePunchEntity::getEmployeeUserId));
+        // By work day, each day's punches in order (AttendanceWorkDays): a night's clock-out is with the evening it closes.
+        LocalDateTime now = LocalDateTime.now(clock);
+        Map<String, java.util.NavigableMap<LocalDate, List<AttendancePunchEntity>>> punchesByEmployee = attendanceWorkDays.forEveryone(from, to);
+        Map<String, ShiftCodeEntity> codeByEmployeeAndDay = new HashMap<>();
+        entriesAndNextDay.forEach(e -> codeByEmployeeAndDay.put(e.getEmployeeUserId() + "|" + e.getDate(), shiftCodesById.get(e.getShiftCodeId())));
+        DayOver dayOver = (employeeId, day, open) -> AttendanceWorkDays.isOver(
+                day, codeByEmployeeAndDay.get(employeeId + "|" + day), codeByEmployeeAndDay.get(employeeId + "|" + day.plusDays(1)), open, now);
 
         // The grid export's set of people (exportEmployeeIds): a punch with no roster entry is
         // exactly the anomaly this export exists to surface, and an active employee nobody
@@ -349,9 +340,9 @@ public class RosterExportService {
         List<String> orderedEmployeeIds = employeeIds.stream().sorted((a, b) -> RosterService.EMPLOYEE_NAME_ORDER.compare(employees.get(a).getName(), employees.get(b).getName())).toList();
 
         try (XSSFWorkbook workbook = new XSSFWorkbook()) {
-            writeActualsSummarySheet(workbook, orderedEmployeeIds, employees, assignedByEmployee, shiftCodesById, punchesByEmployee, today);
+            writeActualsSummarySheet(workbook, orderedEmployeeIds, employees, assignedByEmployee, shiftCodesById, punchesByEmployee, dayOver);
             writeActualsPunchSheet(workbook, ym, orderedEmployeeIds, employees, punchesByEmployee);
-            writeLateAndAnomaliesSheet(workbook, orderedEmployeeIds, employees, assignedByEmployee, shiftCodesById, punchesByEmployee, today);
+            writeLateAndAnomaliesSheet(workbook, orderedEmployeeIds, employees, assignedByEmployee, shiftCodesById, punchesByEmployee, dayOver);
 
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             SpreadsheetSafe.sanitize(workbook);
@@ -370,7 +361,7 @@ public class RosterExportService {
     private void writeActualsSummarySheet(
             XSSFWorkbook workbook, List<String> employeeIds, Map<String, UserEntity> employees,
             Map<String, List<RosterEntryEntity>> assignedByEmployee, Map<String, ShiftCodeEntity> shiftCodesById,
-            Map<String, List<AttendancePunchEntity>> punchesByEmployee, LocalDate today) {
+            Map<String, java.util.NavigableMap<LocalDate, List<AttendancePunchEntity>>> punchesByEmployee, DayOver dayOver) {
         XSSFSheet sheet = workbook.createSheet("Summary");
         XSSFCellStyle headerStyle = boldStyle(workbook);
 
@@ -384,7 +375,7 @@ public class RosterExportService {
 
         int rowIndex = 1;
         for (String employeeId : employeeIds) {
-            ActualsTotals totals = actualsTotalsFor(assignedByEmployee.get(employeeId), shiftCodesById, punchesByEmployee.get(employeeId), today);
+            ActualsTotals totals = actualsTotalsFor(assignedByEmployee.get(employeeId), shiftCodesById, punchesByEmployee.get(employeeId), (day, open) -> dayOver.test(employeeId, day, open));
             Row row = sheet.createRow(rowIndex++);
             row.createCell(0).setCellValue(employees.get(employeeId).getName());
             row.createCell(1).setCellValue(totals.daysAssigned());
@@ -411,7 +402,7 @@ public class RosterExportService {
      */
     private void writeActualsPunchSheet(
             XSSFWorkbook workbook, YearMonth ym, List<String> employeeIds, Map<String, UserEntity> employees,
-            Map<String, List<AttendancePunchEntity>> punchesByEmployee) {
+            Map<String, java.util.NavigableMap<LocalDate, List<AttendancePunchEntity>>> punchesByEmployee) {
         XSSFSheet sheet = workbook.createSheet("Arrivals & departures");
         XSSFCellStyle headerStyle = boldStyle(workbook);
         headerStyle.setAlignment(HorizontalAlignment.CENTER);
@@ -442,8 +433,7 @@ public class RosterExportService {
             nameCell.setCellValue(employees.get(employeeId).getName());
             nameCell.setCellStyle(nameStyle);
 
-            Map<LocalDate, List<AttendancePunchEntity>> byDate = punchesByEmployee.getOrDefault(employeeId, List.of()).stream()
-                    .collect(Collectors.groupingBy(p -> p.getPunchAt().toLocalDate()));
+            Map<LocalDate, List<AttendancePunchEntity>> byDate = punchesByEmployee.getOrDefault(employeeId, java.util.Collections.emptyNavigableMap());
             int maxLines = 1;
             for (int day = 1; day <= days; day++) {
                 Cell cell = row.createCell(day);
@@ -458,7 +448,7 @@ public class RosterExportService {
         }
 
         Row legend = sheet.createRow(rowIndex + 1);
-        legend.createCell(0).setCellValue("IN-OUT per day; IN-? = no matching OUT; * = entered manually, not scanned");
+        legend.createCell(0).setCellValue("IN-OUT per day; IN-? = no matching OUT; * = entered manually, not scanned; an OUT after midnight is on the day the shift began");
 
         sheet.setColumnWidth(0, 18 * 256);
         for (int day = 1; day <= days; day++) {
@@ -511,7 +501,7 @@ public class RosterExportService {
     private void writeLateAndAnomaliesSheet(
             XSSFWorkbook workbook, List<String> employeeIds, Map<String, UserEntity> employees,
             Map<String, List<RosterEntryEntity>> assignedByEmployee, Map<String, ShiftCodeEntity> shiftCodesById,
-            Map<String, List<AttendancePunchEntity>> punchesByEmployee, LocalDate today) {
+            Map<String, java.util.NavigableMap<LocalDate, List<AttendancePunchEntity>>> punchesByEmployee, DayOver dayOver) {
         XSSFSheet sheet = workbook.createSheet("Late & anomalies");
         XSSFCellStyle headerStyle = boldStyle(workbook);
 
@@ -532,8 +522,7 @@ public class RosterExportService {
             String name = employees.get(employeeId).getName();
             Map<LocalDate, RosterEntryEntity> entryByDate = assignedByEmployee.getOrDefault(employeeId, List.of()).stream()
                     .collect(Collectors.toMap(RosterEntryEntity::getDate, e -> e));
-            Map<LocalDate, List<AttendancePunchEntity>> punchesByDate = punchesByEmployee.getOrDefault(employeeId, List.of()).stream()
-                    .collect(Collectors.groupingBy(p -> p.getPunchAt().toLocalDate()));
+            Map<LocalDate, List<AttendancePunchEntity>> punchesByDate = punchesByEmployee.getOrDefault(employeeId, java.util.Collections.emptyNavigableMap());
 
             Set<LocalDate> dates = new TreeSet<>(entryByDate.keySet());
             dates.addAll(punchesByDate.keySet());
@@ -548,7 +537,7 @@ public class RosterExportService {
                     // Only the odd-punch-count check below still applies to such a day.
                 } else if (dayPunches.isEmpty()) {
                     // A day that hasn't happened yet (or is still going) can't have been missed.
-                    if (!date.isBefore(today)) continue;
+                    if (!dayOver.test(employeeId, date, false)) continue;
                     rowIndex = writeAnomalyRow(rows, rowIndex, name, date, "MISSED",
                             "Scheduled " + shiftCodesById.get(entry.getShiftCodeId()).getCode() + " - no punches recorded");
                     continue;
@@ -557,7 +546,7 @@ public class RosterExportService {
                 }
 
                 // Today's lone punch is someone still in the house, not a missed clock-out.
-                if (dayPunches.size() % 2 != 0 && date.isBefore(today)) {
+                if (dayPunches.size() % 2 != 0 && dayOver.test(employeeId, date, true)) {
                     rowIndex = writeAnomalyRow(rows, rowIndex, name, date, "INCOMPLETE", dayPunches.size() + " punch(es) recorded - an odd count");
                 }
             }
@@ -581,28 +570,24 @@ public class RosterExportService {
     /** Only reached when both an entry and at least one punch exist that day - see {@link #writeLateAndAnomaliesSheet}. */
     private int writeLateAndLeftEarlyRows(
             List<String[]> rows, int rowIndex, String employeeName, LocalDate date, ShiftCodeEntity shiftCode, List<AttendancePunchEntity> dayPunches) {
-        List<LocalTime[]> intervals = new java.util.ArrayList<>();
-        if (shiftCode.getStartTime1() != null) intervals.add(new LocalTime[] {shiftCode.getStartTime1(), shiftCode.getEndTime1()});
-        if (shiftCode.getStartTime2() != null) intervals.add(new LocalTime[] {shiftCode.getStartTime2(), shiftCode.getEndTime2()});
-
         // LATE and MISSED come from the shared presence rule (a pair or an open IN covers every interval it
         // overlaps); LEFT_EARLY is the end of that same presence being before the interval's end.
         LocalDateTime now = LocalDateTime.now(clock);
-        for (LocalTime[] interval : intervals) {
-            LocalDateTime start = date.atTime(interval[0]);
-            LocalDateTime end = date.atTime(interval[1]);
+        for (ShiftTimes.Interval interval : ShiftTimes.on(date, shiftCode)) {
+            LocalDateTime start = interval.start();
+            LocalDateTime end = interval.end();
             var presence = AttendancePunchPairing.presenceIn(dayPunches, start, end, now);
             if (presence.isEmpty()) {
                 if (end.isBefore(now)) {
                     rowIndex = writeAnomalyRow(rows, rowIndex, employeeName, date, "MISSED",
-                            "Nobody clocked in for the " + interval[0].format(TIME_FORMAT) + " shift");
+                            "Nobody clocked in for the " + start.format(TIME_FORMAT) + " shift");
                 }
                 continue;
             }
             long lateMinutes = Duration.between(start, presence.get().arrivedAt()).toMinutes();
             if (lateMinutes > 0) {
                 rowIndex = writeAnomalyRow(rows, rowIndex, employeeName, date, "LATE",
-                        lateMinutes + " min late for the " + interval[0].format(TIME_FORMAT) + " shift (clocked in "
+                        lateMinutes + " min late for the " + start.format(TIME_FORMAT) + " shift (clocked in "
                                 + presence.get().arrivedAt().toLocalTime().format(TIME_FORMAT) + ")");
             }
             // An open IN (leftAt null) is someone still in the house, never LEFT_EARLY.
@@ -610,7 +595,7 @@ public class RosterExportService {
                 long earlyMinutes = Duration.between(presence.get().leftAt(), end).toMinutes();
                 if (earlyMinutes > 0) {
                     rowIndex = writeAnomalyRow(rows, rowIndex, employeeName, date, "LEFT_EARLY",
-                            earlyMinutes + " min left early from the " + interval[1].format(TIME_FORMAT) + " shift (clocked out "
+                            earlyMinutes + " min left early from the " + end.format(TIME_FORMAT) + " shift (clocked out "
                                     + presence.get().leftAt().toLocalTime().format(TIME_FORMAT) + ")");
                 }
             }
@@ -623,6 +608,11 @@ public class RosterExportService {
         return rowIndex + 1;
     }
 
+    /** {@link AttendanceWorkDays#isOver} for one employee's day; {@code open}: its punches don't pair off. */
+    private interface DayOver {
+        boolean test(String employeeId, LocalDate day, boolean open);
+    }
+
     private record ActualsTotals(int daysAssigned, BigDecimal hoursAssigned, int daysPresent, BigDecimal hoursWorked, int incompleteDays) {
     }
 
@@ -632,22 +622,21 @@ public class RosterExportService {
      * class reads {@code punchesByEmployee}/{@code assignedByEmployee}.
      */
     private ActualsTotals actualsTotalsFor(
-            List<RosterEntryEntity> assignedEntries, Map<String, ShiftCodeEntity> shiftCodesById, List<AttendancePunchEntity> employeePunches,
-            LocalDate today) {
+            List<RosterEntryEntity> assignedEntries, Map<String, ShiftCodeEntity> shiftCodesById,
+            Map<LocalDate, List<AttendancePunchEntity>> employeePunches, java.util.function.BiPredicate<LocalDate, Boolean> dayOver) {
         List<RosterEntryEntity> assigned = assignedEntries == null ? List.of() : assignedEntries;
         BigDecimal hoursAssigned = BigDecimal.ZERO;
         for (RosterEntryEntity entry : assigned) {
             hoursAssigned = hoursAssigned.add(hoursWorked(shiftCodesById.get(entry.getShiftCodeId())));
         }
 
-        List<AttendancePunchEntity> punches = employeePunches == null ? List.of() : employeePunches;
-        Map<LocalDate, List<AttendancePunchEntity>> byDay = punches.stream().collect(Collectors.groupingBy(p -> p.getPunchAt().toLocalDate(), LinkedHashMap::new, Collectors.toList()));
+        Map<LocalDate, List<AttendancePunchEntity>> byDay = employeePunches == null ? Map.of() : employeePunches;
 
         int incompleteDays = 0;
         int workedMinutes = 0;
         for (Map.Entry<LocalDate, List<AttendancePunchEntity>> day : byDay.entrySet()) {
             List<AttendancePunchEntity> dayPunches = day.getValue();
-            if (dayPunches.size() % 2 != 0 && day.getKey().isBefore(today)) {
+            if (dayPunches.size() % 2 != 0 && dayOver.test(day.getKey(), true)) {
                 incompleteDays++;
             }
             workedMinutes += AttendancePunchPairing.sumWorkedMinutes(dayPunches);
@@ -660,13 +649,7 @@ public class RosterExportService {
 
     /** {@code OP} has no interval at all and contributes zero here - it still counts as a day assigned, just not as hours. */
     private static BigDecimal hoursWorked(ShiftCodeEntity shiftCode) {
-        long minutes = 0;
-        if (shiftCode.getStartTime1() != null) {
-            minutes += Duration.between(shiftCode.getStartTime1(), shiftCode.getEndTime1()).toMinutes();
-        }
-        if (shiftCode.getStartTime2() != null) {
-            minutes += Duration.between(shiftCode.getStartTime2(), shiftCode.getEndTime2()).toMinutes();
-        }
+        long minutes = ShiftTimes.minutes(shiftCode);
         return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
     }
 

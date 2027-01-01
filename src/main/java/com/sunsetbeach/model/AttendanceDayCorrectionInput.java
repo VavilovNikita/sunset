@@ -71,7 +71,7 @@ public class AttendanceDayCorrectionInput {
   }
 
   /**
-   * The hotel-local calendar day being corrected.
+   * The work day being corrected - the day the shift began.
    * @return date
    */
   @NotNull @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$") 
@@ -98,7 +98,7 @@ public class AttendanceDayCorrectionInput {
   }
 
   /**
-   * Every punch of that day, `HH:mm` hotel time, strictly increasing. Empty clears the day.
+   * Every punch of that work day in order, `HH:mm` hotel time; earlier on the clock than the one before = the next morning. Empty clears the day.
    * @return times
    */
   @NotNull @Size(max = 12) 

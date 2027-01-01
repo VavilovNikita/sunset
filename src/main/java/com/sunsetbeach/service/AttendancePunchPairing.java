@@ -2,6 +2,7 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.AttendancePunchEntity;
 import com.sunsetbeach.model.PunchDirection;
+import com.sunsetbeach.model.PunchSource;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -9,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Pairs consecutive IN/OUT punches within a single day into worked minutes - the one pairing rule
+ * Pairs consecutive IN/OUT punches within a single work day ({@link AttendanceWorkDays}) into worked minutes - the one pairing rule
  * this system has (see {@code AttendancePunchEntity}'s own javadoc: pairing happens at read time,
  * never at write time). Shared by {@link AttendanceService#summary} (one employee, one month, per
  * day), {@link RosterExportService}'s actuals export (every employee, one month, per day), and
@@ -26,9 +27,8 @@ final class AttendancePunchPairing {
     }
 
     /**
-     * {@code dayPunches} must already be sorted by {@code punchAt} and belong to a single calendar
-     * day - both callers get this for free from how they already fetch punches (see each caller's
-     * own grouping). Pairs are formed positionally (1st+2nd, 3rd+4th, ...), not by matching
+     * {@code dayPunches} must already be sorted by {@code punchAt} and belong to a single work day,
+     * which is what {@link AttendanceWorkDays} hands out. Pairs are formed positionally (1st+2nd, 3rd+4th, ...), not by matching
      * direction - a trailing unpaired punch (an incomplete day) is simply left out of the result
      * rather than guessed at.
      */
@@ -76,15 +76,26 @@ final class AttendancePunchPairing {
         return arrivedAt == null ? Optional.empty() : Optional.of(new IntervalPresence(arrivedAt, leftAt));
     }
 
+    /**
+     * The direction of the work day's punch number {@code index}. Its place decides it, except where a person chose the
+     * direction themselves (a punch typed in on its own). The stored direction of a scan is only what its calendar day
+     * said at the time: the 06:00 clock-out of a night was stored as an IN.
+     */
+    static PunchDirection directionAt(List<AttendancePunchEntity> dayPunches, int index) {
+        AttendancePunchEntity punch = dayPunches.get(index);
+        if (punch.getSource() == PunchSource.MANUAL && punch.getCorrectionId() == null) return punch.getDirection();
+        return index % 2 == 0 ? PunchDirection.IN : PunchDirection.OUT;
+    }
+
     static boolean hasTrailingUnmatchedIn(List<AttendancePunchEntity> dayPunches) {
-        return dayPunches.size() % 2 == 1 && dayPunches.get(dayPunches.size() - 1).getDirection() == PunchDirection.IN;
+        return dayPunches.size() % 2 == 1 && directionAt(dayPunches, dayPunches.size() - 1) == PunchDirection.IN;
     }
 
     static int sumWorkedMinutes(List<AttendancePunchEntity> dayPunches) {
         int minutes = 0;
-        for (PunchPair pair : pairs(dayPunches)) {
-            if (pair.in().getDirection() == PunchDirection.IN && pair.out().getDirection() == PunchDirection.OUT) {
-                minutes += (int) Duration.between(pair.in().getPunchAt(), pair.out().getPunchAt()).toMinutes();
+        for (int i = 0; i + 1 < dayPunches.size(); i += 2) {
+            if (directionAt(dayPunches, i) == PunchDirection.IN && directionAt(dayPunches, i + 1) == PunchDirection.OUT) {
+                minutes += (int) Duration.between(dayPunches.get(i).getPunchAt(), dayPunches.get(i + 1).getPunchAt()).toMinutes();
             }
         }
         return minutes;

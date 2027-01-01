@@ -130,12 +130,12 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
      * Explicit {@code effectiveFrom} for the "retire and redefine the same code" tests - the DB's
      * own {@code (staffArea, code, effectiveFrom)} uniqueness (see CLAUDE.md's Migrations section)
      * means two versions of the same code can never share a date, even though {@code
-     * ShiftCodeService#create} itself deactivates the first automatically.
+     * ShiftCodeService#createOrReplace} itself deactivates the first automatically.
      */
     private ShiftCode createCode(StaffArea area, String code, String start1, String end1, String effectiveFrom) {
         ShiftCodeCreateInput input = new ShiftCodeCreateInput(code, ShiftCodeKind.MORNING, true, true, effectiveFrom).staffArea(area);
         if (start1 != null) input.startTime1(start1).endTime1(end1);
-        ShiftCode saved = shiftCodeService.create(input, admin.getId());
+        ShiftCode saved = shiftCodeService.createOrReplace(input, admin.getId(), true);
         createdShiftCodeIds.add(saved.getId());
         return saved;
     }
@@ -207,44 +207,82 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
         assertThat(entryFor(emp.getId(), date).getShiftCodeId()).isEqualTo(code.getId());
     }
 
+    /**
+     * An export kept while the roster went on: deleting, adding and changing shifts after it. Nothing in the file was
+     * edited, so importing it must write nothing - it used to bring the deleted shift back and delete the new one.
+     */
     @Test
-    void commit_add_recreatesAnEntryDeletedAfterExport() throws IOException {
+    void anOlderFile_nobodyEdited_changesNothing_andSaysHowManyDaysDiffer() throws IOException {
         UserEntity emp = createUser(Role.WAITER, StaffArea.RESTAURANT);
-        ShiftCode code = createCode(StaffArea.RESTAURANT, "AD" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
-        LocalDate date = LocalDate.of(2028, 3, 11);
-        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), code.getId()), admin.getId());
+        ShiftCode codeA = createCode(StaffArea.RESTAURANT, "OA" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
+        ShiftCode codeB = createCode(StaffArea.RESTAURANT, "OB" + UUID.randomUUID().toString().substring(0, 4), "10:00", "18:00");
+        LocalDate deleted = LocalDate.of(2028, 3, 11);
+        LocalDate added = LocalDate.of(2028, 3, 12);
+        LocalDate changed = LocalDate.of(2028, 3, 13);
+        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), deleted.toString(), codeA.getId()), admin.getId());
+        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), changed.toString(), codeA.getId()), admin.getId());
 
         byte[] bytes = rosterExportService.exportGrid(2028, 3, admin.getId());
-        rosterEntryRepository.delete(entryFor(emp.getId(), date));
+        rosterEntryRepository.delete(entryFor(emp.getId(), deleted));
+        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), added.toString(), codeB.getId()), admin.getId());
+        RosterEntryEntity entry = entryFor(emp.getId(), changed);
+        entry.setShiftCodeId(codeB.getId());
+        rosterEntryRepository.saveAndFlush(entry);
 
         RosterGridImportPreview preview = rosterGridImportService.preview(multipart(bytes), 2028, 3);
-        assertThat(preview.getDiffRows()).anySatisfy(r -> {
-            assertThat(r.getEmployeeUserId()).isEqualTo(emp.getId());
-            assertThat(r.getDate()).isEqualTo(date.toString());
-            assertThat(r.getChangeType().getValue()).isEqualTo("ADD");
-            assertThat(r.getNewCode().get()).isEqualTo(code.getCode());
-        });
-        assertThat(preview.getCanCommit()).isTrue();
+        assertThat(preview.getDiffRows()).isEmpty();
+        assertThat(preview.getNotEditedCount()).isEqualTo(3);
 
-        RosterGridImportResult result = rosterGridImportService.commit(new RosterGridImportCommitInput(preview.getImportId()), admin.getId());
-        assertThat(result.getCreated()).isEqualTo(1);
-        assertThat(entryFor(emp.getId(), date).getShiftCodeId()).isEqualTo(code.getId());
+        rosterGridImportService.commit(new RosterGridImportCommitInput(preview.getImportId()), admin.getId());
+        assertThat(rosterEntryRepository.findByEmployeeUserIdAndDate(emp.getId(), deleted)).isEmpty();
+        assertThat(entryFor(emp.getId(), added).getShiftCodeId()).isEqualTo(codeB.getId());
+        assertThat(entryFor(emp.getId(), changed).getShiftCodeId()).isEqualTo(codeB.getId());
     }
 
     @Test
-    void commit_remove_deletesAnEntryAddedAfterExportAndFlagsItStale() throws IOException {
+    void aShiftDeletedSinceTheExport_andEditedInTheFile_isStaleAndCanBeLeftOut() throws IOException {
         UserEntity emp = createUser(Role.WAITER, StaffArea.RESTAURANT);
-        ShiftCode code = createCode(StaffArea.RESTAURANT, "RM" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
-        LocalDate date = LocalDate.of(2028, 3, 12);
-
-        byte[] bytes = rosterExportService.exportGrid(2028, 3, admin.getId()); // file has a blank cell here
-        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), code.getId()), admin.getId()); // added after export
+        ShiftCode codeA = createCode(StaffArea.RESTAURANT, "AD" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
+        ShiftCode codeB = createCode(StaffArea.RESTAURANT, "AE" + UUID.randomUUID().toString().substring(0, 4), "10:00", "18:00");
+        LocalDate date = LocalDate.of(2028, 3, 11);
+        LocalDate free = LocalDate.of(2028, 3, 12);
+        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), codeA.getId()), admin.getId());
+        byte[] bytes = rosterExportService.exportGrid(2028, 3, admin.getId());
+        // Small letters are the same code.
+        bytes = retypeVisibleCode(bytes, 2028, 3, emp.getName(), 11, codeB.getCode().toLowerCase());
+        bytes = retypeVisibleCode(bytes, 2028, 3, emp.getName(), 12, codeB.getCode());
+        rosterEntryRepository.delete(entryFor(emp.getId(), date));
 
         RosterGridImportPreview preview = rosterGridImportService.preview(multipart(bytes), 2028, 3);
-        assertThat(preview.getDiffRows()).anySatisfy(r -> {
-            assertThat(r.getEmployeeUserId()).isEqualTo(emp.getId());
+        assertThat(preview.getDiffRows()).hasSize(2).allMatch(r -> r.getChangeType().getValue().equals("ADD"));
+        assertThat(preview.getDiffRows()).filteredOn(r -> r.getStaleSinceExport()).extracting(r -> r.getDate()).containsExactly(date.toString());
+        assertThat(preview.getCanCommit()).isTrue();
+
+        RosterGridImportResult result = rosterGridImportService.commit(
+                new RosterGridImportCommitInput(preview.getImportId())
+                        .addExcludeCellsItem(new com.sunsetbeach.model.RosterGridImportExcludedCell(emp.getId(), date.toString())),
+                admin.getId());
+        assertThat(result.getCreated()).isEqualTo(1);
+        assertThat(rosterEntryRepository.findByEmployeeUserIdAndDate(emp.getId(), date)).isEmpty();
+        assertThat(entryFor(emp.getId(), free).getShiftCodeId()).isEqualTo(codeB.getId());
+    }
+
+    @Test
+    void aCellEmptiedInTheFile_removesTheShift_andIsStaleWhenItChangedSince() throws IOException {
+        UserEntity emp = createUser(Role.WAITER, StaffArea.RESTAURANT);
+        ShiftCode codeA = createCode(StaffArea.RESTAURANT, "RM" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
+        ShiftCode codeB = createCode(StaffArea.RESTAURANT, "RN" + UUID.randomUUID().toString().substring(0, 4), "10:00", "18:00");
+        LocalDate date = LocalDate.of(2028, 3, 12);
+        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), codeA.getId()), admin.getId());
+        byte[] bytes = retypeVisibleCode(rosterExportService.exportGrid(2028, 3, admin.getId()), 2028, 3, emp.getName(), 12, "");
+        RosterEntryEntity entry = entryFor(emp.getId(), date);
+        entry.setShiftCodeId(codeB.getId());
+        rosterEntryRepository.saveAndFlush(entry);
+
+        RosterGridImportPreview preview = rosterGridImportService.preview(multipart(bytes), 2028, 3);
+        assertThat(preview.getDiffRows()).singleElement().satisfies(r -> {
             assertThat(r.getChangeType().getValue()).isEqualTo("REMOVE");
-            assertThat(r.getPreviousCode().get()).isEqualTo(code.getCode());
+            assertThat(r.getPreviousCode().get()).isEqualTo(codeB.getCode());
             assertThat(r.getStaleSinceExport()).isTrue();
         });
 
@@ -254,28 +292,35 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
     }
 
     @Test
-    void commit_change_restoresTheFilesCodeOverADirectDbEdit() throws IOException {
+    void aRowDeletedFromTheFile_leavesThosePeopleAlone_andNamesThem() throws IOException {
         UserEntity emp = createUser(Role.WAITER, StaffArea.RESTAURANT);
-        ShiftCode codeA = createCode(StaffArea.RESTAURANT, "CA" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
-        ShiftCode codeB = createCode(StaffArea.RESTAURANT, "CB" + UUID.randomUUID().toString().substring(0, 4), "10:00", "18:00");
+        ShiftCode code = createCode(StaffArea.RESTAURANT, "DR" + UUID.randomUUID().toString().substring(0, 4), "09:00", "17:00");
         LocalDate date = LocalDate.of(2028, 3, 13);
-        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), codeA.getId()), admin.getId());
-
-        byte[] bytes = rosterExportService.exportGrid(2028, 3, admin.getId());
-        RosterEntryEntity entry = entryFor(emp.getId(), date);
-        entry.setShiftCodeId(codeB.getId());
-        rosterEntryRepository.saveAndFlush(entry);
+        rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), code.getId()), admin.getId());
+        byte[] bytes = deleteRow(rosterExportService.exportGrid(2028, 3, admin.getId()), 2028, 3, emp.getName());
 
         RosterGridImportPreview preview = rosterGridImportService.preview(multipart(bytes), 2028, 3);
-        assertThat(preview.getDiffRows()).anySatisfy(r -> {
-            assertThat(r.getChangeType().getValue()).isEqualTo("CHANGE");
-            assertThat(r.getPreviousCode().get()).isEqualTo(codeB.getCode());
-            assertThat(r.getNewCode().get()).isEqualTo(codeA.getCode());
-            assertThat(r.getResolution().getValue()).isEqualTo("POSITIONAL");
-        });
 
-        rosterGridImportService.commit(new RosterGridImportCommitInput(preview.getImportId()), admin.getId());
-        assertThat(entryFor(emp.getId(), date).getShiftCodeId()).isEqualTo(codeA.getId());
+        assertThat(preview.getMissingEmployees()).containsExactly(emp.getName());
+        assertThat(preview.getUnmatchedEmployees()).isEmpty(); // a heading that lost its merge is not a person
+        assertThat(preview.getDiffRows()).isEmpty();
+    }
+
+    /** What Excel leaves after deleting a row: the rows below move up, and the headings' merged cells are lost here altogether. */
+    private byte[] deleteRow(byte[] bytes, int year, int month, String employeeName) {
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            Sheet sheet = workbook.getSheet(RosterGridImportFormat.visibleSheetName(year, month));
+            while (sheet.getNumMergedRegions() > 0) sheet.removeMergedRegion(0);
+            Row row = findEmployeeRow(sheet, employeeName);
+            int index = row.getRowNum();
+            sheet.removeRow(row);
+            sheet.shiftRows(index + 1, sheet.getLastRowNum(), -1);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Test
@@ -286,7 +331,7 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
         LocalDate date = LocalDate.of(2028, 3, 14);
         rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), codeA.getId()), admin.getId());
 
-        byte[] bytes = rosterExportService.exportGrid(2028, 3, admin.getId());
+        byte[] bytes = retypeVisibleCode(rosterExportService.exportGrid(2028, 3, admin.getId()), 2028, 3, emp.getName(), 14, "");
         RosterEntryEntity entry = entryFor(emp.getId(), date);
         entry.setShiftCodeId(codeB.getId());
         entry.setLocked(true);
@@ -294,14 +339,14 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
 
         RosterGridImportPreview preview = rosterGridImportService.preview(multipart(bytes), 2028, 3);
         assertThat(preview.getDiffRows()).anySatisfy(r -> {
-            assertThat(r.getChangeType().getValue()).isEqualTo("CHANGE");
+            assertThat(r.getChangeType().getValue()).isEqualTo("REMOVE");
             assertThat(r.getLockedConflict()).isTrue();
         });
         assertThat(preview.getCanCommit()).isTrue(); // a locked conflict never blocks commit, only skips itself
 
         RosterGridImportResult result = rosterGridImportService.commit(new RosterGridImportCommitInput(preview.getImportId()), admin.getId());
         assertThat(result.getSkippedLocked()).isEqualTo(1);
-        assertThat(result.getChanged()).isZero();
+        assertThat(result.getRemoved()).isZero();
         assertThat(entryFor(emp.getId(), date).getShiftCodeId()).isEqualTo(codeB.getId()); // untouched
     }
 
@@ -315,7 +360,6 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
     void resolution_sameCodeTextInTwoAreas_neverConflated() throws IOException {
         ShiftCode codeFrontOffice = createCode(StaffArea.FRONT_OFFICE, "SAME", "09:00", "17:00");
         ShiftCode codeKitchen = createCode(StaffArea.KITCHEN, "SAME", "10:00", "18:00");
-        ShiftCode differentKitchenCode = createCode(StaffArea.KITCHEN, "DIFF" + UUID.randomUUID().toString().substring(0, 4), "11:00", "19:00");
         UserEntity empFrontOffice = createUser(Role.WAITER, StaffArea.FRONT_OFFICE);
         UserEntity empKitchen = createUser(Role.WAITER, StaffArea.KITCHEN);
         LocalDate date = LocalDate.of(2028, 3, 15);
@@ -328,20 +372,13 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
         assertThat(unmodifiedPreview.getDiffRows())
                 .noneMatch(r -> r.getEmployeeUserId().equals(empFrontOffice.getId()) || r.getEmployeeUserId().equals(empKitchen.getId()));
 
-        // Now change only the kitchen employee's entry directly in the DB - the front office
-        // employee's identically-texted "SAME" cell must stay unaffected.
-        RosterEntryEntity kitchenEntry = entryFor(empKitchen.getId(), date);
-        kitchenEntry.setShiftCodeId(differentKitchenCode.getId());
-        rosterEntryRepository.saveAndFlush(kitchenEntry);
-
-        RosterGridImportPreview afterPreview = rosterGridImportService.preview(multipart(bytes), 2028, 3);
-        assertThat(afterPreview.getDiffRows()).noneMatch(r -> r.getEmployeeUserId().equals(empFrontOffice.getId()));
-        assertThat(afterPreview.getDiffRows()).anySatisfy(r -> {
-            assertThat(r.getEmployeeUserId()).isEqualTo(empKitchen.getId());
-            assertThat(r.getChangeType().getValue()).isEqualTo("CHANGE");
-            assertThat(r.getPreviousCode().get()).isEqualTo(differentKitchenCode.getCode());
-            assertThat(r.getNewCode().get()).isEqualTo("SAME");
-        });
+        // "SAME" typed on another day is the code of that person's own department.
+        byte[] edited = retypeVisibleCode(bytes, 2028, 3, empKitchen.getName(), 16, "SAME");
+        edited = retypeVisibleCode(edited, 2028, 3, empFrontOffice.getName(), 16, "SAME");
+        RosterGridImportPreview editedPreview = rosterGridImportService.preview(multipart(edited), 2028, 3);
+        rosterGridImportService.commit(new RosterGridImportCommitInput(editedPreview.getImportId()), admin.getId());
+        assertThat(entryFor(empKitchen.getId(), date.plusDays(1)).getShiftCodeId()).isEqualTo(codeKitchen.getId());
+        assertThat(entryFor(empFrontOffice.getId(), date.plusDays(1)).getShiftCodeId()).isEqualTo(codeFrontOffice.getId());
     }
 
     @Test
@@ -352,7 +389,14 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
         LocalDate date = LocalDate.of(2028, 3, 16);
         rosterService.createEntry(new RosterEntryCreateInput(emp.getId(), date.toString(), original.getId()), admin.getId());
 
-        byte[] bytes = rosterExportService.exportGrid(2028, 3, admin.getId());
+        // A row that lost its hidden employee id (found by name) has no "as exported" to compare with, so its cells
+        // are all read - the one way a code's own hidden id, retired since, still has to be written.
+        RosterImportNameMappingEntity mapping = new RosterImportNameMappingEntity();
+        mapping.setRawName(emp.getName());
+        mapping.setEmployeeUserId(emp.getId());
+        mapping.setCreatedByUserId(admin.getId());
+        nameMappingRepository.saveAndFlush(mapping);
+        byte[] bytes = clearHiddenEmployeeId(rosterExportService.exportGrid(2028, 3, admin.getId()), 2028, 3, emp.getName(), 31);
 
         // Retires `original` by defining a new version of the same (area, code) with different
         // hours, then deletes the entry itself - so restoring from the file actually needs to
@@ -436,7 +480,7 @@ class RosterGridImportServiceTests extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> rosterGridImportService.commit(new RosterGridImportCommitInput(preview.getImportId()), admin.getId()))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("unmatched");
+                .hasMessageContaining("not matched to an employee");
     }
 
     @Test

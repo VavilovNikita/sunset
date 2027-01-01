@@ -103,8 +103,13 @@ public class RosterController implements RosterApi {
     }
 
     @Override
-    public ResponseEntity<List<ShiftCode>> listShiftCodes(StaffArea staffArea) {
-        return ResponseEntity.ok(shiftCodeService.list(staffArea));
+    public ResponseEntity<List<ShiftCode>> listShiftCodes(StaffArea staffArea, Boolean includeRetired) {
+        return ResponseEntity.ok(shiftCodeService.list(staffArea, Boolean.TRUE.equals(includeRetired)));
+    }
+
+    @Override
+    public ResponseEntity<ShiftCode> updateShiftCodeActive(String id, com.sunsetbeach.model.ShiftCodeActiveInput shiftCodeActiveInput) {
+        return ResponseEntity.ok(shiftCodeService.updateActive(id, shiftCodeActiveInput.getActive(), callerIsAdmin()));
     }
 
     @Override

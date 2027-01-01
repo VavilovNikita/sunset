@@ -58,7 +58,7 @@ public class AttendanceService {
     private static final Logger log = LoggerFactory.getLogger(AttendanceService.class);
 
     /** The open-schedule code an unrostered-but-punched employee is shown under on the today board. */
-    private static final String OPEN_SCHEDULE_CODE = "OP";
+    static final String OPEN_SCHEDULE_CODE = "OP";
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -66,6 +66,7 @@ public class AttendanceService {
     private final RosterEntryRepository rosterEntryRepository;
     private final ShiftCodeRepository shiftCodeRepository;
     private final ShiftCodeService shiftCodeService;
+    private final AttendanceWorkDays workDays;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
     private final Clock clock;
@@ -77,6 +78,7 @@ public class AttendanceService {
             RosterEntryRepository rosterEntryRepository,
             ShiftCodeRepository shiftCodeRepository,
             ShiftCodeService shiftCodeService,
+            AttendanceWorkDays workDays,
             UserRepository userRepository,
             AuditLogService auditLogService,
             Clock clock,
@@ -86,6 +88,7 @@ public class AttendanceService {
         this.rosterEntryRepository = rosterEntryRepository;
         this.shiftCodeRepository = shiftCodeRepository;
         this.shiftCodeService = shiftCodeService;
+        this.workDays = workDays;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.clock = clock;
@@ -97,20 +100,43 @@ public class AttendanceService {
         return list(employeeUserId, from, to, false);
     }
 
+    /** {@code from..to} are work days ({@link AttendanceWorkDays}): a night's clock-out comes with the evening it closes. */
     @Transactional(readOnly = true)
     public List<AttendancePunch> list(String employeeUserId, LocalDate from, LocalDate to, boolean includeVoided) {
         UserEntity employee = userRepository.findById(employeeUserId).orElseThrow(() -> new NotFoundException("Employee not found"));
-        List<AttendancePunchEntity> entities = includeVoided
-                ? attendancePunchRepository.findByEmployeeUserIdAndPunchAtBetweenOrderByPunchAt(employeeUserId, from.atStartOfDay(), to.plusDays(1).atStartOfDay())
-                : attendancePunchRepository.findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employeeUserId, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
-        return toDtos(entities, employee);
+        List<AttendancePunch> punches = new ArrayList<>();
+        workDays.forEmployee(employeeUserId, from, to).forEach((day, dayPunches) -> punches.addAll(toDtos(day, dayPunches, employee)));
+        if (includeVoided) {
+            // A voided punch is not paired with anything any more. It is shown on the day whose correction voided it;
+            // one voided before that was recorded (or by the system) was of its own calendar day.
+            Map<LocalDate, List<AttendancePunchEntity>> voided = attendancePunchRepository
+                    .findByEmployeeUserIdAndPunchAtBetweenOrderByPunchAt(employeeUserId, from.atStartOfDay(), to.plusDays(2).atStartOfDay()).stream()
+                    .filter(AttendancePunchEntity::isVoided)
+                    .collect(Collectors.groupingBy(p -> p.getWorkDate() != null ? p.getWorkDate() : p.getPunchAt().toLocalDate()));
+            voided.forEach((day, dayPunches) -> {
+                if (!day.isBefore(from) && !day.isAfter(to)) punches.addAll(toDtos(day, dayPunches, employee));
+            });
+        }
+        punches.sort(java.util.Comparator.comparing(AttendancePunch::getPunchAt));
+        return punches;
     }
 
-    private List<AttendancePunch> toDtos(List<AttendancePunchEntity> entities, UserEntity employee) {
+    private List<AttendancePunch> toDtos(LocalDate day, List<AttendancePunchEntity> entities, UserEntity employee) {
         Map<String, String> emails = resolveEmails(entities.stream()
                 .flatMap(e -> java.util.stream.Stream.of(e.getRecordedByUserId(), e.getVoidedByUserId()))
                 .filter(java.util.Objects::nonNull).distinct().toList());
-        return entities.stream().map(e -> toDto(e, employee, emails.get(e.getRecordedByUserId()), emails.get(e.getVoidedByUserId()))).toList();
+        return toDtos(day, entities, employee, emails);
+    }
+
+    /** One work day's punches, live or voided ones. A live punch carries the direction its place in the day gives it. */
+    private List<AttendancePunch> toDtos(LocalDate day, List<AttendancePunchEntity> entities, UserEntity employee, Map<String, String> emails) {
+        List<AttendancePunch> dtos = new ArrayList<>();
+        for (int i = 0; i < entities.size(); i++) {
+            AttendancePunchEntity e = entities.get(i);
+            PunchDirection direction = e.isVoided() ? e.getDirection() : AttendancePunchPairing.directionAt(entities, i);
+            dtos.add(toDto(e, day, direction, employee, emails.get(e.getRecordedByUserId()), emails.get(e.getVoidedByUserId())));
+        }
+        return dtos;
     }
 
     /**
@@ -121,6 +147,12 @@ public class AttendanceService {
      * date here, on the server, so what a manager's own device clock or time zone says never
      * enters into it. Directions are not trusted from the caller - they alternate IN/OUT in time
      * order, the same positional rule {@link AttendancePunchPairing} reads them by.
+     *
+     * <p>The day is a <em>work day</em> ({@link AttendanceWorkDays}): a time earlier on the clock than the one before it
+     * is the next morning ({@link #correctedTimes}). What is recorded, and what is voided, is pinned to the day the
+     * administrator named, whatever the roster says later. A live punch inside the corrected span that the rule had put
+     * on a neighbouring day is part of this day too and is replaced with it; times that would run into what is left of
+     * the neighbouring days are refused, or the same minutes would count twice.
      *
      * <p>Every live punch of the day is voided and re-recorded even when only one time changed:
      * a day's versions then stay clean sets (what a correction replaced / what it recorded), which
@@ -144,20 +176,30 @@ public class AttendanceService {
         }
 
         LocalDateTime now = LocalDateTime.now(clock);
-        List<LocalDateTime> newTimes = new ArrayList<>();
-        for (String time : input.getTimes()) {
-            LocalDateTime at = day.atTime(LocalTime.parse(time));
-            if (!newTimes.isEmpty() && !at.isAfter(newTimes.get(newTimes.size() - 1))) {
-                throw ValidationException.field("times", "Times must be in increasing order, with no repeats");
-            }
-            if (at.isAfter(now)) {
-                throw ValidationException.field("times", "A punch can't be recorded in the future");
-            }
-            newTimes.add(at);
+        List<LocalDateTime> newTimes = correctedTimes(day, input.getTimes());
+        if (!newTimes.isEmpty() && newTimes.get(newTimes.size() - 1).isAfter(now)) {
+            throw ValidationException.field("times", "A punch can't be recorded in the future");
         }
 
-        List<AttendancePunchEntity> current = attendancePunchRepository
-                .findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employee.getId(), day.atStartOfDay(), day.plusDays(1).atStartOfDay());
+        var around = workDays.forEmployee(employee.getId(), day.minusDays(1), day.plusDays(1));
+        List<AttendancePunchEntity> current = new ArrayList<>(around.getOrDefault(day, List.of()));
+        if (!newTimes.isEmpty()) {
+            LocalDateTime first = newTimes.get(0);
+            LocalDateTime last = newTimes.get(newTimes.size() - 1);
+            for (LocalDate neighbour : List.of(day.minusDays(1), day.plusDays(1))) {
+                for (AttendancePunchEntity punch : around.getOrDefault(neighbour, List.of())) {
+                    LocalDateTime at = punch.getPunchAt().truncatedTo(java.time.temporal.ChronoUnit.MINUTES);
+                    boolean inside = !at.isBefore(first) && !at.isAfter(last);
+                    if (inside && punch.getWorkDate() == null) {
+                        current.add(punch);
+                    } else if (inside || (neighbour.isBefore(day) ? at.isAfter(last) : at.isBefore(first))) {
+                        throw ValidationException.field("times", "These times run into " + DateText.date(neighbour) + ", which has a punch at "
+                                + at.toLocalTime().format(TIME_FORMAT) + ". Correct that day first.");
+                    }
+                }
+            }
+            current.sort(java.util.Comparator.comparing(AttendancePunchEntity::getPunchAt));
+        }
         List<LocalDateTime> currentMinutes = current.stream().map(p -> p.getPunchAt().truncatedTo(java.time.temporal.ChronoUnit.MINUTES)).toList();
         if (currentMinutes.equals(newTimes)) {
             throw ValidationException.field("times", "These are already the day's punches - nothing to correct");
@@ -167,6 +209,7 @@ public class AttendanceService {
         LocalDateTime voidedAt = TimestampFormat.nowUtc(clock);
         for (AttendancePunchEntity punch : current) {
             punch.voidBy(actorUserId, correctionId, reason, voidedAt);
+            punch.setWorkDate(day);
         }
         attendancePunchRepository.saveAll(current);
 
@@ -175,6 +218,7 @@ public class AttendanceService {
             AttendancePunchEntity entity = new AttendancePunchEntity();
             entity.setEmployeeUserId(employee.getId());
             entity.setPunchAt(newTimes.get(i));
+            entity.setWorkDate(day);
             entity.setDirection(i % 2 == 0 ? PunchDirection.IN : PunchDirection.OUT);
             entity.setSource(PunchSource.MANUAL);
             entity.setRecordedByUserId(actorUserId);
@@ -188,14 +232,49 @@ public class AttendanceService {
                 AuditAction.ATTENDANCE_DAY_CORRECTED,
                 AuditEntityType.ATTENDANCE_PUNCH,
                 correctionId,
-                "Corrected " + employee.getName() + "'s punches on " + DateText.date(day) + ": " + describeTimes(current.stream().map(AttendancePunchEntity::getPunchAt).toList())
-                        + " -> " + describeTimes(newTimes) + " (" + current.size() + " voided, " + saved.size() + " recorded). Reason: " + reason);
+                "Corrected " + employee.getName() + "'s punches on " + DateText.date(day) + ": " + describeTimes(day, current.stream().map(AttendancePunchEntity::getPunchAt).toList())
+                        + " -> " + describeTimes(day, newTimes) + " (" + current.size() + " voided, " + saved.size() + " recorded). Reason: " + reason);
 
-        return toDtos(saved, employee);
+        return toDtos(day, saved, employee);
     }
 
-    private static String describeTimes(List<LocalDateTime> times) {
-        return times.isEmpty() ? "no punches" : times.stream().map(t -> t.toLocalTime().format(TIME_FORMAT)).collect(Collectors.joining(", "));
+    /**
+     * {@code HH:mm} hotel times of one work day, in the order they happened. One that is earlier on the clock than the
+     * one before it is the next morning, and so is everything after it - once, before noon and before the first time
+     * (a day is under 24 hours), so two times typed the wrong way round are still refused and not read as a night.
+     */
+    private static List<LocalDateTime> correctedTimes(LocalDate day, List<String> times) {
+        List<LocalDateTime> result = new ArrayList<>();
+        LocalDate date = day;
+        LocalTime first = null;
+        LocalTime previous = null;
+        for (String text : times) {
+            LocalTime time = LocalTime.parse(text);
+            if (previous != null && time.isBefore(previous) && date.equals(day)) {
+                date = day.plusDays(1);
+            } else if (previous != null && !time.isAfter(previous)) {
+                throw wrongOrder();
+            }
+            if (first == null) first = time;
+            if (date.isAfter(day) && (!time.isBefore(first) || !time.isBefore(LocalTime.NOON))) {
+                throw wrongOrder();
+            }
+            result.add(date.atTime(time));
+            previous = time;
+        }
+        return result;
+    }
+
+    private static ValidationException wrongOrder() {
+        return ValidationException.field(
+                "times", "Times must be in increasing order, with no repeats. A clock-out after midnight goes last and is before 12:00 the next day.");
+    }
+
+    private static String describeTimes(LocalDate day, List<LocalDateTime> times) {
+        return times.isEmpty()
+                ? "no punches"
+                : times.stream().map(t -> t.toLocalTime().format(TIME_FORMAT) + (t.toLocalDate().isAfter(day) ? " (next day)" : ""))
+                        .collect(Collectors.joining(", "));
     }
 
     /**
@@ -222,11 +301,9 @@ public class AttendanceService {
         if (punchAt.isAfter(LocalDateTime.now(clock))) {
             throw ValidationException.field("punchAt", "A punch can't be recorded in the future");
         }
-        LocalDate day = punchAt.toLocalDate();
-        long priorCountToday = attendancePunchRepository
-                .findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employee.getId(), day.atStartOfDay(), day.plusDays(1).atStartOfDay())
-                .size();
-        boolean closesAnIncompleteDay = priorCountToday % 2 == 1;
+        AttendanceWorkDays.Placement placement = workDays.placementOf(employee.getId(), punchAt);
+        LocalDate day = placement.day();
+        boolean closesAnIncompleteDay = (placement.earlier() + placement.later()) % 2 == 1;
 
         AttendancePunchEntity entity = new AttendancePunchEntity();
         entity.setEmployeeUserId(employee.getId());
@@ -242,9 +319,9 @@ public class AttendanceService {
                 AuditEntityType.ATTENDANCE_PUNCH,
                 saved.getId(),
                 (closesAnIncompleteDay ? "Corrected " : "Recorded ") + employee.getName() + "'s " + saved.getDirection().getValue() + " punch at "
-                        + punchAt.format(TIME_FORMAT) + " on " + DateText.date(day));
+                        + punchAt.format(TIME_FORMAT) + " on " + DateText.date(punchAt.toLocalDate()));
 
-        return toDto(saved, employee, actor.getEmail());
+        return toDto(saved, day, saved.getDirection(), employee, actor.getEmail(), null);
     }
 
     /**
@@ -275,8 +352,9 @@ public class AttendanceService {
      * <p><b>Direction is decided here, from this employee's own punch history, never from {@code
      * reportedDirection}.</b> A live K60 was found labeling three consecutive same-day scans all
      * "In" - the device's raw per-record punch byte can't be trusted as the source of truth (see
-     * {@code ZkTerminalClientImpl#directionOf}'s own javadoc). Every prior punch today (any {@code
-     * PunchSource} - a manual correction earlier in the day still counts) is fetched, and an even
+     * {@code ZkTerminalClientImpl#directionOf}'s own javadoc). Every prior punch of the same work day - {@link
+     * AttendanceWorkDays}, so a scan at 06:00 after a night counts with the evening before - is fetched (any {@code
+     * PunchSource} - a manual correction earlier in the day still counts), and an even
      * count before this one (0, 2, 4, ...) makes this one {@code IN}, an odd count makes it {@code OUT} -
      * the same alternation {@code AttendancePunchPairing} and {@code recordPunch}'s own {@code
      * closesAnIncompleteDay} already assume elsewhere; this is what makes that assumption actually
@@ -306,10 +384,6 @@ public class AttendanceService {
             return DeviceIngestResult.DUPLICATE;
         }
 
-        LocalDate day = deviceTimestamp.toLocalDate();
-        List<AttendancePunchEntity> dayPunches = attendancePunchRepository
-                .findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employee.getId(), day.atStartOfDay(), day.plusDays(1).atStartOfDay());
-
         // Voided punches count here: a repeat of a scan somebody corrected away is still a repeat.
         Optional<LocalDateTime> near = attendancePunchRepository
                 .findByEmployeeUserIdAndPunchAtBetweenOrderByPunchAt(
@@ -326,8 +400,8 @@ public class AttendanceService {
             return DeviceIngestResult.IGNORED_DUPLICATE_SCAN;
         }
 
-        long earlier = dayPunches.stream().filter(p -> p.getPunchAt().isBefore(deviceTimestamp)).count();
-        PunchDirection computedDirection = earlier % 2 == 0 ? PunchDirection.IN : PunchDirection.OUT;
+        AttendanceWorkDays.Placement placement = workDays.placementOf(employee.getId(), deviceTimestamp);
+        PunchDirection computedDirection = placement.earlier() % 2 == 0 ? PunchDirection.IN : PunchDirection.OUT;
         if (reportedDirection != null && reportedDirection != computedDirection) {
             log.warn(
                     "Device {} reported {} as the direction for enrollment {} at {}, but this employee's punch history today says {} - trusting "
@@ -343,16 +417,15 @@ public class AttendanceService {
         entity.setDeviceId(device.getId());
         entity.setEnrollmentNumber(enrollmentNumber);
         attendancePunchRepository.saveAndFlush(entity);
-        if (earlier < dayPunches.size()) {
-            realignScannerDirections(employee.getId(), day);
+        if (placement.later() > 0) {
+            realignScannerDirections(employee.getId(), placement.day());
         }
         return DeviceIngestResult.INGESTED;
     }
 
     /** A punch stored after a later one shifts the parity of what follows it. A MANUAL direction was a person's choice and stays. */
     private void realignScannerDirections(String employeeUserId, LocalDate day) {
-        List<AttendancePunchEntity> punches = attendancePunchRepository
-                .findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employeeUserId, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
+        List<AttendancePunchEntity> punches = workDays.forEmployee(employeeUserId, day, day).getOrDefault(day, List.of());
         for (int i = 0; i < punches.size(); i++) {
             if (punches.get(i).getSource() == PunchSource.SCANNER) {
                 punches.get(i).setDirection(i % 2 == 0 ? PunchDirection.IN : PunchDirection.OUT);
@@ -373,16 +446,17 @@ public class AttendanceService {
         LocalDate from = ym.atDay(1);
         LocalDate to = ym.atEndOfMonth();
 
-        List<RosterEntryEntity> entries = rosterEntryRepository.findByEmployeeUserIdAndDateBetween(employeeUserId, from, to);
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        // One day more than is shown: whether the last night is over depends on the shift after it.
+        List<RosterEntryEntity> entries = rosterEntryRepository.findByEmployeeUserIdAndDateBetween(employeeUserId, from, to.plusDays(1));
         Map<LocalDate, RosterEntryEntity> entryByDate = entries.stream().collect(Collectors.toMap(RosterEntryEntity::getDate, e -> e));
         Map<String, ShiftCodeEntity> shiftCodesById =
                 shiftCodeRepository.findAllById(entries.stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList()).stream()
                         .collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
 
-        List<AttendancePunchEntity> punches = attendancePunchRepository
-                .findByEmployeeUserIdAndPunchAtBetweenAndVoidedAtIsNullOrderByPunchAt(employeeUserId, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
-        Map<LocalDate, List<AttendancePunchEntity>> punchesByDate = punches.stream().collect(Collectors.groupingBy(p -> p.getPunchAt().toLocalDate()));
-        Map<String, String> recorderEmails = resolveEmails(punches.stream().map(AttendancePunchEntity::getRecordedByUserId).filter(java.util.Objects::nonNull).distinct().toList());
+        Map<LocalDate, List<AttendancePunchEntity>> punchesByDate = workDays.forEmployee(employeeUserId, from, to);
+        Map<String, String> recorderEmails = resolveEmails(punchesByDate.values().stream().flatMap(List::stream).map(AttendancePunchEntity::getRecordedByUserId).filter(java.util.Objects::nonNull).distinct().toList());
 
         List<AttendanceDaySummary> summaries = new ArrayList<>();
         for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
@@ -400,9 +474,7 @@ public class AttendanceService {
             }
 
             List<AttendancePunchEntity> dayPunches = punchesByDate.getOrDefault(date, List.of());
-            List<AttendancePunch> punchDtos = dayPunches.stream()
-                    .map(p -> toDto(p, employee, recorderEmails.get(p.getRecordedByUserId())))
-                    .toList();
+            List<AttendancePunch> punchDtos = toDtos(date, dayPunches, employee, recorderEmails);
 
             boolean incomplete = dayPunches.size() % 2 != 0;
             // Null (not present), not zero, when there is no complete IN/OUT pair yet - a lone
@@ -411,7 +483,9 @@ public class AttendanceService {
             // alongside incomplete=true - the two facts aren't mutually exclusive.
             Integer workedMinutes = dayPunches.size() < 2 ? null : AttendancePunchPairing.sumWorkedMinutes(dayPunches);
 
-            AttendanceDaySummary daySummary = new AttendanceDaySummary(date.toString(), plannedIntervals, punchDtos, incomplete);
+            RosterEntryEntity nextEntry = entryByDate.get(date.plusDays(1));
+            boolean over = AttendanceWorkDays.isOver(date, shiftCode, nextEntry == null ? null : shiftCodesById.get(nextEntry.getShiftCodeId()), incomplete, now);
+            AttendanceDaySummary daySummary = new AttendanceDaySummary(date.toString(), plannedIntervals, punchDtos, incomplete, over);
             if (shiftCode != null) {
                 daySummary.shiftCode(ShiftCodeService.toDto(shiftCode, null));
             }
@@ -440,6 +514,10 @@ public class AttendanceService {
      * while the punches themselves already count toward actuals on their own. An {@code ABSENCE}
      * entry still keeps someone off the board, punched or not - that is a plan, not a gap in one.
      *
+     * <p>Yesterday's night shift is still somebody's shift at 02:00: while it runs, and after its end for as long as the
+     * employee has not clocked out ({@link AttendanceWorkDays#nightClosesUntil}), their row is that shift and not today's
+     * ({@code date} says which). One row per employee, always.
+     *
      * <p>A deactivated employee is never on the board, rostered or punched. This only hides them:
      * their entries and punches are untouched, so reactivating brings today's shift back. The
      * notification scan and block notifications read this board, so they follow.
@@ -449,19 +527,34 @@ public class AttendanceService {
         LocalDate today = LocalDate.now(clock);
         LocalDateTime now = LocalDateTime.now(clock);
 
-        List<RosterEntryEntity> entries = rosterEntryRepository.findByDateBetween(today, today);
-        Map<String, ShiftCodeEntity> shiftCodesById =
-                shiftCodeRepository.findAllById(entries.stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList()).stream()
-                        .collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
+        LocalDate yesterday = today.minusDays(1);
+        Map<LocalDate, List<RosterEntryEntity>> entriesByDate = rosterEntryRepository.findByDateBetween(yesterday, today).stream()
+                .collect(Collectors.groupingBy(RosterEntryEntity::getDate));
+        List<RosterEntryEntity> entries = entriesByDate.getOrDefault(today, List.of());
+        Map<String, ShiftCodeEntity> shiftCodesById = shiftCodeRepository
+                .findAllById(entriesByDate.values().stream().flatMap(List::stream).map(RosterEntryEntity::getShiftCodeId).distinct().toList()).stream()
+                .collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
+        var punches = workDays.forEveryone(yesterday, today);
 
-        List<RosterEntryEntity> workingEntries = entries.stream().filter(e -> shiftCodesById.get(e.getShiftCodeId()).isCountsAsWorked()).toList();
+        Map<String, ShiftCodeEntity> codeToday = new java.util.HashMap<>();
+        entries.forEach(e -> codeToday.put(e.getEmployeeUserId(), shiftCodesById.get(e.getShiftCodeId())));
+        List<RosterEntryEntity> nightEntries = entriesByDate.getOrDefault(yesterday, List.of()).stream()
+                .filter(e -> {
+                    ShiftCodeEntity code = shiftCodesById.get(e.getShiftCodeId());
+                    boolean open = AttendancePunchPairing.hasTrailingUnmatchedIn(punchesOn(punches, e.getEmployeeUserId(), yesterday));
+                    return code.isCountsAsWorked() && ShiftTimes.crossesMidnight(code)
+                            && !AttendanceWorkDays.isOver(yesterday, code, codeToday.get(e.getEmployeeUserId()), open, now);
+                })
+                .toList();
+        Set<String> onTheNight = nightEntries.stream().map(RosterEntryEntity::getEmployeeUserId).collect(Collectors.toSet());
+        List<RosterEntryEntity> workingEntries = java.util.stream.Stream.concat(
+                        nightEntries.stream(),
+                        entries.stream().filter(e -> shiftCodesById.get(e.getShiftCodeId()).isCountsAsWorked() && !onTheNight.contains(e.getEmployeeUserId())))
+                .toList();
 
-        List<AttendancePunchEntity> punches = attendancePunchRepository
-                .findByPunchAtBetweenAndVoidedAtIsNullOrderByEmployeeUserIdAscPunchAtAsc(today.atStartOfDay(), today.plusDays(1).atStartOfDay());
-        Map<String, List<AttendancePunchEntity>> punchesByEmployee = punches.stream().collect(Collectors.groupingBy(AttendancePunchEntity::getEmployeeUserId));
-
-        Set<String> rosteredToday = entries.stream().map(RosterEntryEntity::getEmployeeUserId).collect(Collectors.toSet());
-        List<String> unscheduledIds = punchesByEmployee.keySet().stream().filter(id -> !rosteredToday.contains(id)).toList();
+        List<String> unscheduledIds = punches.keySet().stream()
+                .filter(id -> !codeToday.containsKey(id) && !onTheNight.contains(id) && !punchesOn(punches, id, today).isEmpty())
+                .toList();
         if (workingEntries.isEmpty() && unscheduledIds.isEmpty()) {
             return List.of();
         }
@@ -477,8 +570,7 @@ public class AttendanceService {
             // Deactivated (or missing) employees are hidden, not deleted: their entries and punches stay.
             if (employee == null || !employee.isActive()) continue;
             ShiftCodeEntity shiftCode = shiftCodesById.get(entry.getShiftCodeId());
-            List<AttendancePunchEntity> dayPunches = punchesByEmployee.getOrDefault(employee.getId(), List.of());
-            board.add(toTodayShiftStatus(employee, shiftCode, dayPunches, today, now).unscheduled(false));
+            board.add(toTodayShiftStatus(employee, shiftCode, punchesOn(punches, employee.getId(), entry.getDate()), entry.getDate(), now).unscheduled(false));
         }
         for (String employeeId : unscheduledIds) {
             UserEntity employee = employees.get(employeeId);
@@ -488,9 +580,15 @@ public class AttendanceService {
                 log.warn("{} punched today with no roster entry, but no active {} shift code exists to show them under", employee.getName(), OPEN_SCHEDULE_CODE);
                 continue;
             }
-            board.add(toTodayShiftStatus(employee, op.get(), punchesByEmployee.get(employeeId), today, now).unscheduled(true));
+            board.add(toTodayShiftStatus(employee, op.get(), punchesOn(punches, employeeId, today), today, now).unscheduled(true));
         }
         return board;
+    }
+
+    private static List<AttendancePunchEntity> punchesOn(
+            Map<String, java.util.NavigableMap<LocalDate, List<AttendancePunchEntity>>> punches, String employeeId, LocalDate day) {
+        var days = punches.get(employeeId);
+        return days == null ? List.of() : days.getOrDefault(day, List.of());
     }
 
     /**
@@ -510,17 +608,15 @@ public class AttendanceService {
      * interval it overlaps, the same rule the export and the notification scan use).
      */
     private TodayShiftStatus toTodayShiftStatus(
-            UserEntity employee, ShiftCodeEntity shiftCode, List<AttendancePunchEntity> dayPunches, LocalDate today, LocalDateTime now) {
-        List<LocalTime[]> intervals = new ArrayList<>();
-        if (shiftCode.getStartTime1() != null) intervals.add(new LocalTime[] {shiftCode.getStartTime1(), shiftCode.getEndTime1()});
-        if (shiftCode.getStartTime2() != null) intervals.add(new LocalTime[] {shiftCode.getStartTime2(), shiftCode.getEndTime2()});
+            UserEntity employee, ShiftCodeEntity shiftCode, List<AttendancePunchEntity> dayPunches, LocalDate date, LocalDateTime now) {
+        List<ShiftTimes.Interval> intervals = ShiftTimes.on(date, shiftCode);
 
         boolean hasTrailingUnmatchedIn = AttendancePunchPairing.hasTrailingUnmatchedIn(dayPunches);
         // First interval nobody was present for - "present" is AttendancePunchPairing#presenceIn, shared with
         // the notification scan and the export, so a pair spanning both halves of a split shift covers both.
         int firstUncovered = intervals.size();
         for (int i = 0; i < intervals.size(); i++) {
-            if (AttendancePunchPairing.presenceIn(dayPunches, today.atTime(intervals.get(i)[0]), today.atTime(intervals.get(i)[1]), now).isEmpty()) {
+            if (AttendancePunchPairing.presenceIn(dayPunches, intervals.get(i).start(), intervals.get(i).end(), now).isEmpty()) {
                 firstUncovered = i;
                 break;
             }
@@ -548,9 +644,8 @@ public class AttendanceService {
             state = TodayShiftState.FINISHED;
             referenceTime = dayPunches.get(dayPunches.size() - 1).getPunchAt();
         } else {
-            LocalTime[] currentInterval = intervals.get(firstUncovered);
-            LocalDateTime intervalStart = today.atTime(currentInterval[0]);
-            LocalDateTime intervalEnd = today.atTime(currentInterval[1]);
+            LocalDateTime intervalStart = intervals.get(firstUncovered).start();
+            LocalDateTime intervalEnd = intervals.get(firstUncovered).end();
             LocalDateTime upcomingFrom = intervalStart.minus(upcomingWindow);
 
             if (firstUncovered > 0 && now.isBefore(upcomingFrom)) {
@@ -569,10 +664,10 @@ public class AttendanceService {
             referenceTime = intervalStart;
         }
 
-        TodayShiftStatus dto = new TodayShiftStatus(employee.getId(), employee.getName(), ShiftCodeService.toDto(shiftCode, null), state);
+        TodayShiftStatus dto = new TodayShiftStatus(employee.getId(), employee.getName(), date.toString(), ShiftCodeService.toDto(shiftCode, null), state);
         if (employee.getStaffArea() != null) dto.staffArea(employee.getStaffArea());
         // Every branch above leaves referenceTime as clock-zone (Bangkok) wall-clock - punchAt and
-        // today.atTime(...) alike - so it's zoned here once, never TimestampFormat.toUtc(), which
+        // the interval starts alike - so it's zoned here once, never TimestampFormat.toUtc(), which
         // would only label those digits as UTC (see that utility's own javadoc).
         if (referenceTime != null) dto.referenceTime(referenceTime.atZone(clock.getZone()).toOffsetDateTime());
         return dto;
@@ -590,15 +685,12 @@ public class AttendanceService {
         return userRepository.findAllById(userIds).stream().collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
     }
 
-    private AttendancePunch toDto(AttendancePunchEntity e, UserEntity employee, String recordedByEmail) {
-        return toDto(e, employee, recordedByEmail, null);
-    }
-
-    private AttendancePunch toDto(AttendancePunchEntity e, UserEntity employee, String recordedByEmail, String voidedByEmail) {
+    private AttendancePunch toDto(
+            AttendancePunchEntity e, LocalDate workDate, PunchDirection direction, UserEntity employee, String recordedByEmail, String voidedByEmail) {
         // punchAt is clock-zone wall-clock (see recordPunch), so it's zoned, not toUtc()-labeled;
         // createdAt is Hibernate-populated UTC, which is exactly what toUtc() is for.
         AttendancePunch dto = new AttendancePunch(
-                e.getId(), e.getEmployeeUserId(), employee.getName(), e.getPunchAt().atZone(clock.getZone()).toOffsetDateTime(), e.getDirection(), e.getSource(),
+                e.getId(), e.getEmployeeUserId(), employee.getName(), e.getPunchAt().atZone(clock.getZone()).toOffsetDateTime(), workDate.toString(), direction, e.getSource(),
                 TimestampFormat.toUtc(e.getCreatedAt()));
         dto.setEmployeeEmail(employee.getEmail());
         if (recordedByEmail != null) {

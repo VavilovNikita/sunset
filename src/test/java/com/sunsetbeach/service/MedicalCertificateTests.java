@@ -759,8 +759,8 @@ class MedicalCertificateTests extends NotificationTestBase {
                 mc.getId(), new ShiftCodeVersionInput(ShiftCodeKind.ABSENCE, false, false).effectiveFrom("2021-01-01"), manager.getId());
         shiftCodeIds.add(kept.getId());
         assertThat(kept.getRequiresCertificate()).isTrue();
-        ShiftCode redefined = shiftCodeService.create(
-                new ShiftCodeCreateInput(kept.getCode(), ShiftCodeKind.ABSENCE, false, true, "2022-01-01"), manager.getId());
+        ShiftCode redefined = shiftCodeService.createOrReplace(
+                new ShiftCodeCreateInput(kept.getCode(), ShiftCodeKind.ABSENCE, false, true, "2022-01-01"), manager.getId(), true);
         shiftCodeIds.add(redefined.getId());
         assertThat(redefined.getRequiresCertificate()).isTrue();
         assertThatThrownBy(() -> shiftCodeService.createVersion(redefined.getId(),

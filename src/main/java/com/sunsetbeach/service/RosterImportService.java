@@ -234,9 +234,8 @@ public class RosterImportService {
         Resolution resolution = resolve(schedule, YearMonth.of(staged.year(), staged.month()), staged.replaceMonth());
         if (!resolution.issues.isEmpty() || resolution.hasUnmappedNames() || resolution.hasUnresolvedColors()) {
             throw new BadRequestException(
-                    "Cannot commit: " + resolution.issues.size() + " unreadable cell(s), " + resolution.unmappedNameCount()
-                            + " unmapped name(s), " + resolution.unresolvedColorCount() + " unresolved \"9\" colour(s) - call preview again to see "
-                            + "what's left");
+                    "This file can't be imported yet: " + resolution.issues.size() + " problem(s) in the sheet, " + resolution.unmappedNameCount()
+                            + " name(s) not matched to an employee, " + resolution.unresolvedColorCount() + " colour(s) of \"9\" not chosen.");
         }
 
         // Checked before the first write, so a deactivated employee in the file refuses the whole
@@ -277,7 +276,10 @@ public class RosterImportService {
             auditLogService.record(
                     AuditAction.ROSTER_MONTH_IMPORTED, AuditEntityType.ROSTER_ENTRY, null,
                     "Replaced " + DateText.month(ym) + " schedule: " + created + " created, " + removed + " removed, "
-                            + resolution.unchanged + " unchanged, " + resolution.kept.size() + " kept (locked or sick leave)" + departments);
+                            + resolution.unchanged + " unchanged, " + resolution.kept.size() + " kept (locked or sick leave)"
+                            + (resolution.missingDays.isEmpty() ? "" : ", days " + resolution.missingDays.get(0) + "-"
+                                    + resolution.missingDays.get(resolution.missingDays.size() - 1) + " not in the sheet and left as they were")
+                            + departments);
         } else {
             auditLogService.record(
                     AuditAction.ROSTER_MONTH_IMPORTED, AuditEntityType.ROSTER_ENTRY, null,
@@ -345,6 +347,7 @@ public class RosterImportService {
         final Map<String, NameStatus> namesByRawName = new LinkedHashMap<>();
         final Map<String, CodeStatus> codesByKey = new LinkedHashMap<>();
         final List<RosterImportCollision> collisions = new ArrayList<>();
+        List<Integer> missingDays = List.of();
         java.util.Set<String> existingEntryDates = java.util.Set.of();
         boolean replace;
         /** Replace mode: every mapped person the file has a row for, with codes or without. */
@@ -394,6 +397,8 @@ public class RosterImportService {
         Resolution resolution = new Resolution();
         resolution.replace = replace;
         resolution.issues.addAll(schedule.issues());
+        resolution.missingDays = schedule.missingDays();
+        List<ParseIssue> unknownCodes = new ArrayList<>();
 
         Map<String, Optional<UserEntity>> nameLookupCache = new java.util.HashMap<>();
         Map<String, Optional<ShiftCodeEntity>> shiftCodeLookupCache = new java.util.HashMap<>();
@@ -471,9 +476,9 @@ public class RosterImportService {
                     .computeIfAbsent(shiftCacheKey, k -> shiftCodeService.resolveActive(cell.staffArea(), effectiveCodeFinal))
                     .orElse(null);
             if (shiftCode == null) {
-                resolution.issues.add(new ParseIssue(
-                        cell.cellRef(), "Unknown code \"" + effectiveCode + "\" for " + cell.staffArea().getValue() + " - no active shift code "
-                                + "defined for it yet"));
+                unknownCodes.add(new ParseIssue(
+                        cell.cellRef(), "Unknown code \"" + effectiveCode + "\" for " + StaffAreas.label(cell.staffArea())
+                                + ": add it (or bring it back) on the Shift codes page"));
                 continue;
             }
             if (!codeStatus.resolved) {
@@ -485,6 +490,8 @@ public class RosterImportService {
                 resolution.resolvedCells.add(new ResolvedCell(cell, nameStatus.employeeUserId, shiftCode));
             }
         }
+
+        resolution.issues.addAll(ScheduleWorkbookParser.oneLinePerCause(unknownCodes));
 
         if (replace) {
             resolution.namesByRawName.values().stream().filter(n -> n.employeeUserId != null).forEach(n -> resolution.fileEmployeeIds.add(n.employeeUserId));
@@ -547,6 +554,9 @@ public class RosterImportService {
         for (RosterEntryEntity entry : existing) {
             if (!employeesById.containsKey(entry.getEmployeeUserId())) {
                 continue; // not in the file
+            }
+            if (resolution.missingDays.contains(entry.getDate().getDayOfMonth())) {
+                continue; // the sheet has no column for that day: nothing said, nothing removed
             }
             UserEntity owner = employeesById.get(entry.getEmployeeUserId());
             if (!owner.isActive() && !withCodes.contains(owner.getId())) {
@@ -634,7 +644,7 @@ public class RosterImportService {
                     return dto;
                 }).toList(),
                 resolution.collisions, (int) entriesToCreate, canCommit,
-                resolution.replace, resolution.removeEntryIds.size(), resolution.unchanged, resolution.kept);
+                resolution.replace, resolution.removeEntryIds.size(), resolution.unchanged, resolution.kept, resolution.missingDays);
     }
 
     private static String normalizeName(String text) {
@@ -643,14 +653,7 @@ public class RosterImportService {
 
     /** Informal, human-facing only - not used for any resolution logic. */
     private static String describeHours(ShiftCodeEntity shiftCode) {
-        if (shiftCode.getStartTime1() == null) {
-            return "No fixed hours";
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append(shiftCode.getStartTime1()).append('-').append(shiftCode.getEndTime1());
-        if (shiftCode.getStartTime2() != null) {
-            sb.append(" / ").append(shiftCode.getStartTime2()).append('-').append(shiftCode.getEndTime2());
-        }
-        return sb.toString();
+        String hours = ShiftLabels.hours(shiftCode);
+        return Character.toUpperCase(hours.charAt(0)) + hours.substring(1);
     }
 }

@@ -462,6 +462,7 @@ public class SecurityConfig {
                         // relative to them doesn't matter - listed here anyway, next to the rest
                         // of this resource's rules.
                         .requestMatchers(HttpMethod.POST, "/shift-codes/*/versions").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
+                        .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/active").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/kind").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         .requestMatchers(HttpMethod.PATCH, "/shift-codes/*/display-color").hasRole(com.sunsetbeach.model.Role.MANAGER.getValue())
                         // Generating and copying a month stay MANAGER+: the generator reads the patterns on the server,
