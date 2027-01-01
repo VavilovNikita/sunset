@@ -42,6 +42,8 @@ public class AttendanceDaySummary {
 
   private Boolean incomplete;
 
+  private Boolean over;
+
   public AttendanceDaySummary() {
     super();
   }
@@ -49,11 +51,12 @@ public class AttendanceDaySummary {
   /**
    * Constructor with only required parameters
    */
-  public AttendanceDaySummary(String date, List<@Valid ShiftInterval> plannedIntervals, List<@Valid AttendancePunch> punches, Boolean incomplete) {
+  public AttendanceDaySummary(String date, List<@Valid ShiftInterval> plannedIntervals, List<@Valid AttendancePunch> punches, Boolean incomplete, Boolean over) {
     this.date = date;
     this.plannedIntervals = plannedIntervals;
     this.punches = punches;
     this.incomplete = incomplete;
+    this.over = over;
   }
 
   public AttendanceDaySummary date(String date) {
@@ -186,6 +189,25 @@ public class AttendanceDaySummary {
     this.incomplete = incomplete;
   }
 
+  public AttendanceDaySummary over(Boolean over) {
+    this.over = over;
+    return this;
+  }
+
+  /**
+   * The work day is behind us: nobody is still expected to clock in or out on it. False for today and later, and for yesterday while its night shift can still be running. Only a day that is over is missed or lacks a clock-out. 
+   * @return over
+   */
+  @NotNull 
+  @JsonProperty("over")
+  public Boolean getOver() {
+    return over;
+  }
+
+  public void setOver(Boolean over) {
+    this.over = over;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -200,7 +222,8 @@ public class AttendanceDaySummary {
         Objects.equals(this.plannedIntervals, attendanceDaySummary.plannedIntervals) &&
         Objects.equals(this.punches, attendanceDaySummary.punches) &&
         equalsNullable(this.workedMinutes, attendanceDaySummary.workedMinutes) &&
-        Objects.equals(this.incomplete, attendanceDaySummary.incomplete);
+        Objects.equals(this.incomplete, attendanceDaySummary.incomplete) &&
+        Objects.equals(this.over, attendanceDaySummary.over);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -209,7 +232,7 @@ public class AttendanceDaySummary {
 
   @Override
   public int hashCode() {
-    return Objects.hash(date, hashCodeNullable(shiftCode), plannedIntervals, punches, hashCodeNullable(workedMinutes), incomplete);
+    return Objects.hash(date, hashCodeNullable(shiftCode), plannedIntervals, punches, hashCodeNullable(workedMinutes), incomplete, over);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -229,6 +252,7 @@ public class AttendanceDaySummary {
     sb.append("    punches: ").append(toIndentedString(punches)).append("\n");
     sb.append("    workedMinutes: ").append(toIndentedString(workedMinutes)).append("\n");
     sb.append("    incomplete: ").append(toIndentedString(incomplete)).append("\n");
+    sb.append("    over: ").append(toIndentedString(over)).append("\n");
     sb.append("}");
     return sb.toString();
   }

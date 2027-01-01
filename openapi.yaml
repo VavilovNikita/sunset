@@ -9595,11 +9595,20 @@ paths:
         `staffArea`, every active row is returned exactly as stored, area-scoped and shared alike,
         for the shift-code management screen itself, where seeing both rows of a collision is the
         point.
+
+        `includeRetired=true` adds, for every `(staffArea, code)` with no active version, its latest
+        one (`active: false`) - what the management screen offers to bring back. No picker asks for it.
       parameters:
         - name: staffArea
           in: query
           schema:
             $ref: "#/components/schemas/StaffArea"
+        - name: includeRetired
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Active shift codes, optionally resolved to one area.
@@ -9614,18 +9623,14 @@ paths:
     post:
       operationId: createShiftCode
       tags: [Roster]
-      summary: Define a new shift code, or a new version of an existing one
+      summary: Define a new shift code
       description: >
-        Requires MANAGER or above. `ShiftCode` rows are never edited - creating one with the
-        same `staffArea`+`code` (including both null - two shared rows for the same `code`) as an
-        existing active row retires that row (`active` becomes `false`) and this one takes its
-        place for new entries, while every `RosterEntry` already pointing at the retired row keeps
-        meaning exactly what it meant. This is the same "agreed terms are frozen" precedent
-        `BookingSegmentNightlyRate` already applies to room rates - a code's hours changing today
-        must never reinterpret what an entry from last month meant. Defining an area-scoped code
-        never retires a shared code of the same `code` string, or vice versa - `staffArea` is part
-        of what identifies "the same code", so a shared and an area-scoped row coexist and the
-        area-scoped one takes precedence for its own area (see `GET /shift-codes`).
+        Requires MANAGER or above. A code that already exists for the same `staffArea` (both null
+        included), whatever its letter case, is refused with 409: changing its hours is
+        `POST /shift-codes/{id}/versions`, and a retired one is brought back with
+        `PATCH /shift-codes/{id}/active`. A shared code and an area-scoped one with the same `code`
+        may coexist - `staffArea` is part of what identifies "the same code", and the area-scoped
+        one takes precedence for its own area (see `GET /shift-codes`).
       requestBody:
         required: true
         content:
@@ -9640,7 +9645,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ShiftCode"
         "400":
-          description: A second interval was given without a first, or an interval's end isn't after its start.
+          description: >
+            A second interval without a first, an interval whose start and end are the same time, a first
+            half of a split shift that does not end before the second starts, or a `kind` that doesn't
+            match the hours.
           content:
             application/json:
               schema:
@@ -9656,7 +9664,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
         "409":
-          description: A version of this `(staffArea, code)` already starts on `effectiveFrom` (one version per start date). Use `POST /shift-codes/{id}/versions` to change it.
+          description: The code already exists for this area, active or retired - the message says which and what to do.
           content:
             application/json:
               schema:
@@ -9838,6 +9846,59 @@ paths:
           $ref: "#/components/responses/ForbiddenManagerPlus"
         "404":
           description: No such shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /shift-codes/{id}/active:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateShiftCodeActive
+      tags: [Roster]
+      summary: Retire a shift code, or bring a retired one back
+      description: >
+        Requires MANAGER or above; ADMIN for a code that needs a medical certificate. `active: false`
+        takes the code's current version out of every picker, import and default; days that already
+        have it keep it and read the same. `active: true` brings back a code's latest version.
+        Sending the value it already has changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShiftCodeActiveInput"
+      responses:
+        "200":
+          description: The shift code as it stands now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShiftCode"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Caller is below MANAGER, or the code needs a medical certificate and they are not ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "404":
+          description: No such shift code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: >
+            Retiring: a weekly pattern of an active employee uses the code as its default, or it is the last
+            `OP` (the Today board shows people who clock in without a plan under it). Bringing back: this is
+            an old version, or the code has an active one already.
           content:
             application/json:
               schema:
@@ -11407,6 +11468,9 @@ paths:
         ones and records new ones. By default only the live (non-voided) punches are returned -
         what every report counts. With `includeVoided=true` the voided ones come back too, each
         carrying who voided it, when and why, so the history of a day can be shown.
+
+        `from`/`to` are *work days* (`AttendancePunch.workDate`), not calendar days: the 06:00
+        clock-out of a night shift that began the evening before comes with that evening.
       parameters:
         - name: employeeUserId
           in: query
@@ -11493,12 +11557,14 @@ paths:
       description: >
         Requires ADMIN. The one way to fix a day: change a time, add or drop a punch,
         clear the day, or roll it back to an earlier version (send that version's times again).
-        `times` is the complete list of the day's punches in the hotel's own zone (`HH:mm`, strictly
-        increasing); directions are not sent - they alternate `IN`, `OUT`, `IN`, ... in time order,
-        the same positional rule every report pairs by. An empty list clears the day.
+        `times` is the complete list of the work day's punches in the hotel's own zone (`HH:mm`, in the
+        order they happened; a time earlier on the clock than the one before it is the next
+        morning - `22:00`, `06:00` - once, before noon and before the first time); directions are not sent - they alternate `IN`, `OUT`, `IN`, ... in time order,
+        the same positional rule every report pairs by. The punches keep the given day whatever the
+        roster says. An empty list clears the day.
 
         Nothing is deleted or edited in place, so the correction can't be used to hide anything:
-        every live punch of that day is *voided* (it stays in the table, flagged with who voided
+        every live punch of that work day is *voided* (it stays in the table, flagged with who voided
         it, when, and the `reason`) and the new times are recorded as `MANUAL` punches carrying the
         same `reason` and a shared `correctionId`. A scanner punch voided this way is never
         re-ingested by the next poll. Voided punches count in no report, summary or today board.
@@ -11521,7 +11587,9 @@ paths:
                 items:
                   $ref: "#/components/schemas/AttendancePunch"
         "400":
-          description: Missing reason, malformed or non-increasing times, a time in the future, or nothing changed.
+          description: >
+            Missing reason, times that are malformed or out of order, a time in the future, times that
+            run into the punches of the day before or after, or nothing changed.
           content:
             application/json:
               schema:
@@ -12191,7 +12259,9 @@ paths:
         (`/roster/import/**` is that path) - by way of a hidden metadata sheet that export writes
         alongside the visible grid, carrying the export's own timestamp plus, for every cell it
         wrote, exactly which `User` and which `ShiftCode` (by id, not by text) it meant. A cell
-        resolves positionally against that metadata whenever it's unchanged since export; a cell
+        that still reads as it was exported was not edited in the file and is never written, whatever the
+        roster says now (a shift deleted since the export is not brought back); only edited cells are
+        compared with the roster. A cell
         whose row or code text doesn't match the metadata (added or retyped by hand after export)
         falls back to ordinary name/code-text resolution instead - see each `RosterGridImportDiffRow.resolution`
         for which happened. Nothing is written by this call. Reports only rows that would actually
@@ -20458,6 +20528,8 @@ components:
         - STAFF_EVE_REMINDER_CHANGED
         - STAFF_THERAPIST_MORNING_CHANGED
         - SHIFT_CODE_CERTIFICATE_CHANGED
+        - SHIFT_CODE_RETIRED
+        - SHIFT_CODE_RESTORED
         - ROSTER_MEDICAL_LEAVE_RECORDED
         - MEDICAL_CERTIFICATE_CREATED
         - MEDICAL_CERTIFICATE_FILES_ADDED
@@ -20787,7 +20859,8 @@ components:
         One version of one shift code, optionally scoped to one `StaffArea` - never edited once
         any `RosterEntry` references it. `startTime1`/`endTime1` is the first (or only) interval;
         `startTime2`/`endTime2` is present only for a split shift (both null together, never one
-        without the other). Zero intervals (all four null) means `OP` - worked, with no fixed
+        without the other). An end that is not after its start is on the next day (`22:00`-`06:00`);
+        only the last interval may do that, and equal times are refused. Zero intervals (all four null) means `OP` - worked, with no fixed
         hours. `countsAsWorked` and `isPaid` are independent: an ordinary shift is both true; `OP`
         is `countsAsWorked` true with no intervals; `PH` is `isPaid` true, `countsAsWorked` false -
         this is what removes the ambiguity of "holiday, annual leave, or a kept day off" being
@@ -20901,6 +20974,14 @@ components:
             A day with this code is sick leave that a medical certificate is expected for (`MC`).
             Only an `ABSENCE` code can have it. A classification like `kind`, changed in place by
             `PATCH /shift-codes/{id}/requires-certificate`. A missing certificate is never a block.
+
+    ShiftCodeActiveInput:
+      type: object
+      description: Body of `PATCH /shift-codes/{id}/active`.
+      required: [active]
+      properties:
+        active:
+          type: boolean
 
     ShiftCodeRequiresCertificateInput:
       type: object
@@ -21994,7 +22075,7 @@ components:
         not even a remembered mapping; it only reports what parsing the file, as it stands right
         now, would do. `canCommit` is true only once every name is mapped, every ambiguous "9" is
         resolved, and `issues` is empty.
-      required: [importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept]
+      required: [importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept, missingDays]
       properties:
         importId:
           type: string
@@ -22031,7 +22112,7 @@ components:
           type: boolean
           description: >
             True when the upload was made with "Replace this month with the file". Then, for every
-            person the file names and every day of the month, the roster is made to match the file
+            person the file names and every day the sheet has a column for (see `missingDays`), the roster is made to match the file
             as a difference, not a wipe: the same code as in the database stays untouched (id, note
             and a waiting shift request are kept); another code removes the old entry and creates
             the new; a day off in the file removes the entry (so does a row empty all month: a person
@@ -22053,6 +22134,13 @@ components:
           description: Existing entries that stay although the file differs - see `RosterImportKeptEntry`. Empty unless `replaceMonth`.
           items:
             $ref: "#/components/schemas/RosterImportKeptEntry"
+        missingDays:
+          type: array
+          description: >
+            Days of the month the sheet has no column for (its day row ends early). Nothing is known
+            about them, so no entry on them is added or removed, `replaceMonth` included. Empty for a full sheet.
+          items:
+            type: integer
 
     RosterImportNameMappingInput:
       type: object
@@ -22191,11 +22279,10 @@ components:
         staleSinceExport:
           type: boolean
           description: >
-            True when the existing `RosterEntry` (for REMOVE/CHANGE) was created or modified after
-            this file's own `RosterGridImportPreview.exportedAt` - the file may not know about a
-            change made through the ordinary roster grid after it was exported. Never blocks
+            True when this day changed on the roster after the file was exported: the existing entry was
+            created or modified since (`RosterGridImportPreview.exportedAt`), or - for an ADD - the day
+            had a shift in the export and has none now. Never blocks
             commit on its own; list it in `RosterGridImportCommitInput.excludeCells` to skip it.
-            Never true for ADD.
         pendingRetiredCodeId:
           type: string
           nullable: true
@@ -22384,7 +22471,7 @@ components:
         identical. `canCommit` is true only once `unmatchedEmployees`, `retiredCodes`, and
         `unknownCodes` are all empty - a `lockedConflict` or `staleSinceExport` diff row never
         blocks it (see `RosterGridImportDiffRow`'s own description of each).
-      required: [importId, year, month, exportedAt, diffRows, addCount, removeCount, changeCount, unchangedCount, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit]
+      required: [importId, year, month, exportedAt, diffRows, addCount, removeCount, changeCount, unchangedCount, notEditedCount, missingEmployees, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit]
       properties:
         importId:
           type: string
@@ -22409,6 +22496,16 @@ components:
           type: integer
         unchangedCount:
           type: integer
+        notEditedCount:
+          type: integer
+          description: >
+            Cells that were not edited in the file but differ from the roster as it is now - changed there
+            since the export. They stay as the roster has them; included in `unchangedCount`.
+        missingEmployees:
+          type: array
+          description: People of this month's roster whose row is not in the file (deleted from it). Their shifts are left as they are.
+          items:
+            type: string
         staleCount:
           type: integer
           description: 'How many rows in `diffRows` have `staleSinceExport: true`.'
@@ -22485,7 +22582,7 @@ components:
         null for a no-login account (see `UserCreateInput`) - attendance exists specifically for
         staff who punch in and out without ever signing into this system, so `employeeName` is
         the field to display, never absent.
-      required: [id, employeeUserId, employeeName, punchAt, direction, source, createdAt]
+      required: [id, employeeUserId, employeeName, punchAt, workDate, direction, source, createdAt]
       properties:
         id:
           type: string
@@ -22498,6 +22595,13 @@ components:
         punchAt:
           type: string
           format: date-time
+        workDate:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: >
+            The hotel day this punch is counted on - the day the shift began, so a clock-out after
+            midnight belongs to the evening before. Worked out on reading from the roster and the
+            punches around it (`AttendanceWorkDays`), or the day an administrator's correction put it on.
         direction:
           $ref: "#/components/schemas/PunchDirection"
         source:
@@ -22542,14 +22646,14 @@ components:
         date:
           type: string
           pattern: '^\d{4}-\d{2}-\d{2}$'
-          description: The hotel-local calendar day being corrected.
+          description: The work day being corrected - the day the shift began.
         times:
           type: array
           maxItems: 12
           items:
             type: string
             pattern: '^([01]\d|2[0-3]):[0-5]\d$'
-          description: Every punch of that day, `HH:mm` hotel time, strictly increasing. Empty clears the day.
+          description: Every punch of that work day in order, `HH:mm` hotel time; earlier on the clock than the one before = the next morning. Empty clears the day.
         reason:
           type: string
           minLength: 1
@@ -22676,7 +22780,7 @@ components:
         was deliberately left open. `incomplete` is true when this day's punches don't pair off
         evenly (an odd count) - closed only by recording another punch with a note through
         `POST /attendance`, never inferred.
-      required: [date, plannedIntervals, punches, incomplete]
+      required: [date, plannedIntervals, punches, incomplete, over]
       properties:
         date:
           type: string
@@ -22698,6 +22802,12 @@ components:
           description: Null when there are no punches yet for this day, not zero.
         incomplete:
           type: boolean
+        over:
+          type: boolean
+          description: >
+            The work day is behind us: nobody is still expected to clock in or out on it. False for
+            today and later, and for yesterday while its night shift can still be running. Only a day
+            that is over is missed or lacks a clock-out.
 
     TodayShiftState:
       type: string
@@ -22745,6 +22855,10 @@ components:
         or a punch today. Their roster entries and punches are not touched, so reactivating them
         brings the shift back.
 
+        **Yesterday's night shift** (a code whose end is on the next day) is listed instead of the
+        employee's row for today while it is running, and after its end for as long as they have not
+        clocked out (`AttendanceWorkDays` says until when). `date` is the day the row's shift began.
+
         `referenceTime` is deliberately one raw timestamp whose meaning switches with `state`, not
         a pre-formatted "in 23 minutes" string - the frontend derives (and re-derives, every poll
         tick) the relative time itself, so it never goes stale between polls on its own:
@@ -22752,12 +22866,16 @@ components:
         own expected start time, today; `ON_SHIFT` carries the actual punch time of the trailing
         unmatched `IN`; `FINISHED` carries the punch time of the last completed pair's `OUT`;
         `NOT_YET_ARRIVED` carries nothing - there is genuinely nothing to report yet.
-      required: [employeeUserId, employeeName, shiftCode, state]
+      required: [employeeUserId, employeeName, date, shiftCode, state]
       properties:
         employeeUserId:
           type: string
         employeeName:
           type: string
+        date:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: The day this row's shift began - today, or yesterday for a night shift still going on.
         staffArea:
           allOf: [{ $ref: "#/components/schemas/StaffArea" }]
           nullable: true

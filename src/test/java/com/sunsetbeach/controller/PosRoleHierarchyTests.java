@@ -2123,10 +2123,23 @@ class PosRoleHierarchyTests {
     // --- Roster ---------------------------------------------------------------------------
 
     @Test
+    void retireShiftCode_isForManagersAndAbove() throws Exception {
+        for (Role role : new Role[] {Role.WAITER, Role.CASHIER}) {
+            mockMvc.perform(patch("/shift-codes/code-1/active").contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}")
+                            .header("Authorization", token(role)))
+                    .andExpect(status().isForbidden());
+        }
+        when(shiftCodeService.updateActive("code-1", false, false)).thenReturn(sampleShiftCode());
+        mockMvc.perform(patch("/shift-codes/code-1/active").contentType(MediaType.APPLICATION_JSON).content("{\"active\":false}")
+                        .header("Authorization", token(Role.MANAGER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void listShiftCodes_withWaiterToken_isOk() throws Exception {
         // Any authenticated staff member - an employee reading their own schedule needs to know
         // what a code means as much as a manager does, see the Roster tag description.
-        when(shiftCodeService.list(any())).thenReturn(java.util.List.of());
+        when(shiftCodeService.list(any(), eq(false))).thenReturn(java.util.List.of());
         mockMvc.perform(get("/shift-codes").header("Authorization", token(Role.WAITER))).andExpect(status().isOk());
     }
 
@@ -2333,7 +2346,7 @@ class PosRoleHierarchyTests {
         when(rosterImportService.preview(any(), eq(2026), eq(9), eq(false))).thenReturn(
                 new com.sunsetbeach.model.RosterImportPreview(
                         "import-1", 2026, 9, java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), 0, false,
-                        false, 0, 0, java.util.List.of()));
+                        false, 0, 0, java.util.List.of(), java.util.List.of()));
         MockMultipartFile file = new MockMultipartFile("file", "schedule.xlsx", "application/vnd.openxmlformats", new byte[] {1, 2, 3});
         mockMvc.perform(multipart("/roster/import/preview").file(file).param("year", "2026").param("month", "9")
                         .header("Authorization", token(Role.ADMIN)))
@@ -2399,7 +2412,7 @@ class PosRoleHierarchyTests {
 
     private static com.sunsetbeach.model.AttendancePunch sampleAttendancePunch() {
         return new com.sunsetbeach.model.AttendancePunch(
-                "punch-1", "user-1", "Waiter One", OffsetDateTime.now(), com.sunsetbeach.model.PunchDirection.IN,
+                "punch-1", "user-1", "Waiter One", OffsetDateTime.now(), "2026-09-01", com.sunsetbeach.model.PunchDirection.IN,
                 com.sunsetbeach.model.PunchSource.MANUAL, OffsetDateTime.now());
     }
 

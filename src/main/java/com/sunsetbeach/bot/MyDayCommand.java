@@ -10,6 +10,7 @@ import com.sunsetbeach.notification.BotText;
 import com.sunsetbeach.notification.NotificationMessages.Key;
 import com.sunsetbeach.service.AttendanceService;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,11 +62,13 @@ public class MyDayCommand implements BotCommandHandler {
     public List<BotReply> handle(BotContext ctx, String arguments) {
         TodayShiftStatus board = attendanceService.getTodayShiftBoard().stream()
                 .filter(row -> row.getEmployeeUserId().equals(ctx.user().getId())).findFirst().orElse(null);
-        AttendanceDaySummary day = attendanceService.summary(ctx.user().getId(), ctx.today().getYear(), ctx.today().getMonthValue()).stream()
-                .filter(d -> d.getDate().equals(ctx.today().toString())).findFirst().orElse(null);
+        // After midnight a night shift is still the day it began on; the board says which day its row is.
+        LocalDate date = board != null ? LocalDate.parse(board.getDate()) : ctx.today();
+        AttendanceDaySummary day = attendanceService.summary(ctx.user().getId(), date.getYear(), date.getMonthValue()).stream()
+                .filter(d -> d.getDate().equals(date.toString())).findFirst().orElse(null);
 
         List<String> lines = new ArrayList<>();
-        lines.add(ctx.t(Key.DAY_TITLE, Map.of("date", BotText.date(ctx.today(), ctx.language()))));
+        lines.add(ctx.t(Key.DAY_TITLE, Map.of("date", BotText.date(date, ctx.language()))));
         String code = board != null ? board.getShiftCode().getCode() : day != null && day.getShiftCode().isPresent() ? day.getShiftCode().get().getCode() : null;
         if (code == null) {
             lines.add(ctx.t(Key.DAY_NO_SHIFT));

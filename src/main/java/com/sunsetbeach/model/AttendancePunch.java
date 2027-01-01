@@ -39,6 +39,8 @@ public class AttendancePunch {
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime punchAt;
 
+  private String workDate;
+
   private PunchDirection direction;
 
   private PunchSource source;
@@ -68,11 +70,12 @@ public class AttendancePunch {
   /**
    * Constructor with only required parameters
    */
-  public AttendancePunch(String id, String employeeUserId, String employeeName, OffsetDateTime punchAt, PunchDirection direction, PunchSource source, OffsetDateTime createdAt) {
+  public AttendancePunch(String id, String employeeUserId, String employeeName, OffsetDateTime punchAt, String workDate, PunchDirection direction, PunchSource source, OffsetDateTime createdAt) {
     this.id = id;
     this.employeeUserId = employeeUserId;
     this.employeeName = employeeName;
     this.punchAt = punchAt;
+    this.workDate = workDate;
     this.direction = direction;
     this.source = source;
     this.createdAt = createdAt;
@@ -171,6 +174,25 @@ public class AttendancePunch {
 
   public void setPunchAt(OffsetDateTime punchAt) {
     this.punchAt = punchAt;
+  }
+
+  public AttendancePunch workDate(String workDate) {
+    this.workDate = workDate;
+    return this;
+  }
+
+  /**
+   * The hotel day this punch is counted on - the day the shift began, so a clock-out after midnight belongs to the evening before. Worked out on reading from the roster and the punches around it (`AttendanceWorkDays`), or the day an administrator's correction put it on. 
+   * @return workDate
+   */
+  @NotNull @Pattern(regexp = "^\\d{4}-\\d{2}-\\d{2}$") 
+  @JsonProperty("workDate")
+  public String getWorkDate() {
+    return workDate;
+  }
+
+  public void setWorkDate(String workDate) {
+    this.workDate = workDate;
   }
 
   public AttendancePunch direction(PunchDirection direction) {
@@ -377,6 +399,7 @@ public class AttendancePunch {
         Objects.equals(this.employeeName, attendancePunch.employeeName) &&
         Objects.equals(this.employeeEmail, attendancePunch.employeeEmail) &&
         Objects.equals(this.punchAt, attendancePunch.punchAt) &&
+        Objects.equals(this.workDate, attendancePunch.workDate) &&
         Objects.equals(this.direction, attendancePunch.direction) &&
         Objects.equals(this.source, attendancePunch.source) &&
         equalsNullable(this.recordedByEmail, attendancePunch.recordedByEmail) &&
@@ -395,7 +418,7 @@ public class AttendancePunch {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, employeeUserId, employeeName, employeeEmail, punchAt, direction, source, hashCodeNullable(recordedByEmail), hashCodeNullable(note), createdAt, correctionId, voidedAt, voidedByEmail, voidReason, voidedByCorrectionId);
+    return Objects.hash(id, employeeUserId, employeeName, employeeEmail, punchAt, workDate, direction, source, hashCodeNullable(recordedByEmail), hashCodeNullable(note), createdAt, correctionId, voidedAt, voidedByEmail, voidReason, voidedByCorrectionId);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -414,6 +437,7 @@ public class AttendancePunch {
     sb.append("    employeeName: ").append(toIndentedString(employeeName)).append("\n");
     sb.append("    employeeEmail: ").append(toIndentedString(employeeEmail)).append("\n");
     sb.append("    punchAt: ").append(toIndentedString(punchAt)).append("\n");
+    sb.append("    workDate: ").append(toIndentedString(workDate)).append("\n");
     sb.append("    direction: ").append(toIndentedString(direction)).append("\n");
     sb.append("    source: ").append(toIndentedString(source)).append("\n");
     sb.append("    recordedByEmail: ").append(toIndentedString(recordedByEmail)).append("\n");

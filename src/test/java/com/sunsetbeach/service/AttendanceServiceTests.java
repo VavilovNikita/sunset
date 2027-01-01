@@ -482,14 +482,10 @@ class AttendanceServiceTests extends AbstractIntegrationTest {
     }
 
     /**
-     * A realistic month's worth of device-shaped data fed straight into the existing pairing
-     * logic ({@link AttendanceService#summary}), unchanged by this round - split shifts really do
-     * produce four punches a day, a missed clock-out really does happen, the device really does
-     * resend, and a shift really does cross midnight. Each of those is checked against the
-     * behaviour V64's own migration comment already commits to: pairing is same-day-only and
-     * positional, an odd count is left honestly "incomplete" rather than guessed at, and nothing
-     * here reconciles a pair across the midnight boundary - that boundary is two independently
-     * incomplete days, by design, not a gap this test is discovering.
+     * logic ({@link AttendanceService#summary}) - split shifts really do produce four punches a day, a
+     * missed clock-out really does happen, the device really does resend, and a shift really does cross
+     * midnight. Pairing is positional within a work day; an odd count is left honestly "incomplete"
+     * rather than guessed at.
      */
     @Test
     void summary_aMonthOfRealisticDevicePunches_incompleteStateBehavesAsDesigned() {
@@ -541,18 +537,13 @@ class AttendanceServiceTests extends AbstractIntegrationTest {
         assertThat(missed.getIncomplete()).isTrue();
         assertThat(missed.getWorkedMinutes().isPresent()).isFalse();
 
-        // The midnight crossing: two independently incomplete days, not one reconciled interval -
-        // this is the existing, documented design (see V64's own comment), not a bug this test
-        // exists to catch.
+        // The midnight crossing: the clock-out closes the evening it began on (AttendanceWorkDays), with no
+        // roster to say so - 00:45 is before 06:00 and the evening was open.
         AttendanceDaySummary midnightIn = dayOf(augustSummaries, midnightInDay);
-        assertThat(midnightIn.getPunches()).hasSize(1);
-        assertThat(midnightIn.getIncomplete()).isTrue();
-        assertThat(midnightIn.getWorkedMinutes().isPresent()).isFalse();
-
-        AttendanceDaySummary midnightOut = dayOf(augustSummaries, midnightOutDay);
-        assertThat(midnightOut.getPunches()).hasSize(1);
-        assertThat(midnightOut.getIncomplete()).isTrue();
-        assertThat(midnightOut.getWorkedMinutes().isPresent()).isFalse();
+        assertThat(midnightIn.getPunches()).hasSize(2);
+        assertThat(midnightIn.getIncomplete()).isFalse();
+        assertThat(midnightIn.getWorkedMinutes().get()).isEqualTo(75);
+        assertThat(dayOf(augustSummaries, midnightOutDay).getPunches()).isEmpty();
     }
 
     private static AttendanceDaySummary dayOf(List<AttendanceDaySummary> summaries, LocalDate date) {

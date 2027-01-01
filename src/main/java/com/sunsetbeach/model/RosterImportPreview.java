@@ -59,6 +59,9 @@ public class RosterImportPreview {
   @Valid
   private List<@Valid RosterImportKeptEntry> kept = new ArrayList<>();
 
+  @Valid
+  private List<Integer> missingDays = new ArrayList<>();
+
   public RosterImportPreview() {
     super();
   }
@@ -66,7 +69,7 @@ public class RosterImportPreview {
   /**
    * Constructor with only required parameters
    */
-  public RosterImportPreview(String importId, Integer year, Integer month, List<@Valid RosterImportNameEntry> names, List<@Valid RosterImportCodeEntry> codes, List<@Valid RosterImportIssue> issues, List<@Valid RosterImportCollision> collisions, Integer entriesToCreate, Boolean canCommit, Boolean replaceMonth, Integer entriesToRemove, Integer entriesUnchanged, List<@Valid RosterImportKeptEntry> kept) {
+  public RosterImportPreview(String importId, Integer year, Integer month, List<@Valid RosterImportNameEntry> names, List<@Valid RosterImportCodeEntry> codes, List<@Valid RosterImportIssue> issues, List<@Valid RosterImportCollision> collisions, Integer entriesToCreate, Boolean canCommit, Boolean replaceMonth, Integer entriesToRemove, Integer entriesUnchanged, List<@Valid RosterImportKeptEntry> kept, List<Integer> missingDays) {
     this.importId = importId;
     this.year = year;
     this.month = month;
@@ -80,6 +83,7 @@ public class RosterImportPreview {
     this.entriesToRemove = entriesToRemove;
     this.entriesUnchanged = entriesUnchanged;
     this.kept = kept;
+    this.missingDays = missingDays;
   }
 
   public RosterImportPreview importId(String importId) {
@@ -291,7 +295,7 @@ public class RosterImportPreview {
   }
 
   /**
-   * True when the upload was made with \"Replace this month with the file\". Then, for every person the file names and every day of the month, the roster is made to match the file as a difference, not a wipe: the same code as in the database stays untouched (id, note and a waiting shift request are kept); another code removes the old entry and creates the new; a day off in the file removes the entry (so does a row empty all month: a person the file names with no shifts loses all the month's shifts - they are in `names` with `occurrences: 0` and must be mapped); a free day with a code in the file gets an entry. Never touched: a locked entry, and an entry whose code needs a medical certificate (sick leave) - they are listed in `kept`. People the file does not name are not touched. Past days are included; attendance punches are a separate table and do not change. `collisions` is empty in this mode. Staff get no message about the change, as with every import. False: nothing of this applies and the three fields below are 0 / empty. 
+   * True when the upload was made with \"Replace this month with the file\". Then, for every person the file names and every day the sheet has a column for (see `missingDays`), the roster is made to match the file as a difference, not a wipe: the same code as in the database stays untouched (id, note and a waiting shift request are kept); another code removes the old entry and creates the new; a day off in the file removes the entry (so does a row empty all month: a person the file names with no shifts loses all the month's shifts - they are in `names` with `occurrences: 0` and must be mapped); a free day with a code in the file gets an entry. Never touched: a locked entry, and an entry whose code needs a medical certificate (sick leave) - they are listed in `kept`. People the file does not name are not touched. Past days are included; attendance punches are a separate table and do not change. `collisions` is empty in this mode. Staff get no message about the change, as with every import. False: nothing of this applies and the three fields below are 0 / empty. 
    * @return replaceMonth
    */
   @NotNull 
@@ -369,6 +373,33 @@ public class RosterImportPreview {
     this.kept = kept;
   }
 
+  public RosterImportPreview missingDays(List<Integer> missingDays) {
+    this.missingDays = missingDays;
+    return this;
+  }
+
+  public RosterImportPreview addMissingDaysItem(Integer missingDaysItem) {
+    if (this.missingDays == null) {
+      this.missingDays = new ArrayList<>();
+    }
+    this.missingDays.add(missingDaysItem);
+    return this;
+  }
+
+  /**
+   * Days of the month the sheet has no column for (its day row ends early). Nothing is known about them, so no entry on them is added or removed, `replaceMonth` included. Empty for a full sheet. 
+   * @return missingDays
+   */
+  @NotNull 
+  @JsonProperty("missingDays")
+  public List<Integer> getMissingDays() {
+    return missingDays;
+  }
+
+  public void setMissingDays(List<Integer> missingDays) {
+    this.missingDays = missingDays;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -390,12 +421,13 @@ public class RosterImportPreview {
         Objects.equals(this.replaceMonth, rosterImportPreview.replaceMonth) &&
         Objects.equals(this.entriesToRemove, rosterImportPreview.entriesToRemove) &&
         Objects.equals(this.entriesUnchanged, rosterImportPreview.entriesUnchanged) &&
-        Objects.equals(this.kept, rosterImportPreview.kept);
+        Objects.equals(this.kept, rosterImportPreview.kept) &&
+        Objects.equals(this.missingDays, rosterImportPreview.missingDays);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept);
+    return Objects.hash(importId, year, month, names, codes, issues, collisions, entriesToCreate, canCommit, replaceMonth, entriesToRemove, entriesUnchanged, kept, missingDays);
   }
 
   @Override
@@ -415,6 +447,7 @@ public class RosterImportPreview {
     sb.append("    entriesToRemove: ").append(toIndentedString(entriesToRemove)).append("\n");
     sb.append("    entriesUnchanged: ").append(toIndentedString(entriesUnchanged)).append("\n");
     sb.append("    kept: ").append(toIndentedString(kept)).append("\n");
+    sb.append("    missingDays: ").append(toIndentedString(missingDays)).append("\n");
     sb.append("}");
     return sb.toString();
   }

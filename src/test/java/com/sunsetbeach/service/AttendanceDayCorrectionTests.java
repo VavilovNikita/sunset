@@ -221,7 +221,7 @@ class AttendanceDayCorrectionTests extends AbstractIntegrationTest {
         UserEntity manager = createUser(Role.MANAGER);
         UserEntity employee = createUser(Role.WAITER);
 
-        assertThatThrownBy(() -> attendanceService.correctDay(correction(employee, "x", "17:00", "09:00"), manager.getId())).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> attendanceService.correctDay(correction(employee, "x", "17:00", "13:00"), manager.getId())).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> attendanceService.correctDay(correction(employee, "x", "09:00", "09:00"), manager.getId())).isInstanceOf(ValidationException.class);
         AttendanceDayCorrectionInput future = new AttendanceDayCorrectionInput(employee.getId(), "2028-01-01", List.of("10:00"), "x");
         assertThatThrownBy(() -> attendanceService.correctDay(future, manager.getId())).isInstanceOf(ValidationException.class);

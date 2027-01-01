@@ -448,13 +448,48 @@ class RosterImportServiceTests extends AbstractIntegrationTest {
     }
 
     private MockMultipartFile fileWithAnEmptyRow() throws IOException {
-        InputStream in = new ScheduleWorkbookBuilder("Jan26", 1, 2, 3)
+        InputStream in = new ScheduleWorkbookBuilder("Jan26", 1, 2, 3, 4, 5)
                 .department("Front Office")
                 .person("Alice", "E", "E", "E")
                 .person("Away", null, null, null)
                 .stopMarker()
                 .build();
         return new MockMultipartFile("file", "schedule.xlsx", "application/vnd.openxmlformats", in.readAllBytes());
+    }
+
+    /** A sheet of days 1-5 says nothing about the 6th: in replace mode that day used to be emptied. */
+    @Test
+    void replaceMonth_daysTheSheetHasNoColumnFor_keepTheirShifts_andAreNamed() throws IOException {
+        ShiftCode early = createCode(StaffArea.FRONT_OFFICE, "E", true, "07:00", "15:00", null, null);
+        UserEntity alice = createUser(Role.WAITER);
+        UserEntity away = createUser(Role.WAITER);
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Alice").employeeUserId(alice.getId()), admin.getId());
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Away").employeeUserId(away.getId()), admin.getId());
+        entry(away, 1, early, false, null);
+        entry(away, 6, early, false, null);
+
+        RosterImportPreview preview = rosterImportService.preview(fileWithAnEmptyRow(), 2026, 1, true);
+        assertThat(preview.getMissingDays()).hasSize(26).startsWith(6);
+        assertThat(preview.getEntriesToRemove()).isEqualTo(1);
+        rosterImportService.commit(preview.getImportId(), admin.getId());
+
+        assertThat(januaryOf(away)).extracting(e -> e.getDate().getDayOfMonth()).containsExactly(6);
+    }
+
+    @Test
+    void aCodeInSmallLetters_isTheCode_andAnUnknownOneIsOneLine() throws IOException {
+        createCode(StaffArea.FRONT_OFFICE, "E", true, "07:00", "15:00", null, null);
+        UserEntity alice = createUser(Role.WAITER);
+        rosterImportService.createNameMapping(new RosterImportNameMappingInput("Alice").employeeUserId(alice.getId()), admin.getId());
+        InputStream in = new ScheduleWorkbookBuilder("Jan26", 1, 2, 3, 4, 5)
+                .department("Front Office").person("Alice", "e", "Q7", "Q7", "Q7", "Q7").stopMarker().build();
+
+        RosterImportPreview preview = rosterImportService.preview(
+                new MockMultipartFile("file", "schedule.xlsx", "application/vnd.openxmlformats", in.readAllBytes()), 2026, 1);
+
+        assertThat(preview.getEntriesToCreate()).isEqualTo(1);
+        assertThat(preview.getIssues()).singleElement().satisfies(i -> assertThat(i.getMessage())
+                .contains("Unknown code \"Q7\" for Front office").contains("4 cells"));
     }
 
     @Test

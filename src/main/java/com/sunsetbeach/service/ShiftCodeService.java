@@ -43,8 +43,9 @@ import org.springframework.transaction.annotation.Transactional;
  * shifts, told apart on paper by cell fill colour rather than by department; see
  * {@code ShiftCode}'s own openapi.yaml description). See V57__staff_area_and_shift_code.sql for
  * why a row here is never updated once any {@code RosterEntry} references it - "editing" hours is
- * always {@link #create} again, which retires the previous version for new use without touching
- * what already happened under it.
+ * {@link #createVersion}, which retires the previous version for new use without touching what
+ * already happened under it. {@link #create} only ever defines a code that isn't there yet, and
+ * {@link #updateActive} takes a code out of use (or back into it) without touching its history.
  */
 @Service
 public class ShiftCodeService {
@@ -92,7 +93,24 @@ public class ShiftCodeService {
      */
     @Transactional(readOnly = true)
     public List<ShiftCode> list(StaffArea staffArea) {
-        List<ShiftCodeEntity> entities = staffArea != null ? resolveForArea(staffArea) : shiftCodeRepository.findByActiveTrue();
+        return list(staffArea, false);
+    }
+
+    /** {@code includeRetired} adds the codes that can be brought back: the latest version of each one with no active version. */
+    @Transactional(readOnly = true)
+    public List<ShiftCode> list(StaffArea staffArea, boolean includeRetired) {
+        List<ShiftCodeEntity> entities =
+                new java.util.ArrayList<>(staffArea != null ? resolveForArea(staffArea) : shiftCodeRepository.findByActiveTrue());
+        if (includeRetired) {
+            shiftCodeRepository.findAll().stream()
+                    .filter(c -> staffArea == null || c.getStaffArea() == staffArea)
+                    .collect(Collectors.groupingBy(c -> c.getStaffArea() + "|" + c.getCode()))
+                    .values().stream()
+                    .filter(versions -> versions.stream().noneMatch(ShiftCodeEntity::isActive))
+                    .map(versions -> versions.stream().max(Comparator.comparing(ShiftCodeEntity::getEffectiveFrom)).orElseThrow())
+                    .sorted(Comparator.comparing(ShiftCodeEntity::getCode))
+                    .forEach(entities::add);
+        }
         Map<String, String> emailsById = resolveCreatorEmails(entities);
         return entities.stream().map(e -> toDtoForApi(e, emailsById.get(e.getCreatedByUserId()))).toList();
     }
@@ -107,11 +125,21 @@ public class ShiftCodeService {
     /**
      * The single-code version of {@link #resolveForArea}'s own precedence (area-scoped wins over
      * shared) - what {@code RosterImportService} resolves every code (including a "9" already
-     * substituted via its own colour mapping) against, the same way any other write path would.
+     * substituted via its own colour mapping) against, the same way any other write path would. The exact text first; only when nothing has
+     * it, the text ignoring letter case ("mc" typed for MC) - and only if exactly one code fits.
      */
     java.util.Optional<ShiftCodeEntity> resolveActive(StaffArea staffArea, String code) {
         return shiftCodeRepository.findByStaffAreaAndCodeAndActiveTrue(staffArea, code)
-                .or(() -> shiftCodeRepository.findByStaffAreaAndCodeAndActiveTrue(null, code));
+                .or(() -> shiftCodeRepository.findByStaffAreaAndCodeAndActiveTrue(null, code))
+                .or(() -> {
+                    List<ShiftCodeEntity> inArea = staffArea == null ? List.of() : ignoringCase(shiftCodeRepository.findByStaffAreaAndActiveTrue(staffArea), code);
+                    List<ShiftCodeEntity> found = !inArea.isEmpty() ? inArea : ignoringCase(shiftCodeRepository.findByStaffAreaIsNullAndActiveTrue(), code);
+                    return found.size() == 1 ? java.util.Optional.of(found.get(0)) : java.util.Optional.empty();
+                });
+    }
+
+    private static List<ShiftCodeEntity> ignoringCase(List<ShiftCodeEntity> codes, String code) {
+        return codes.stream().filter(c -> c.getCode().equalsIgnoreCase(code)).toList();
     }
 
     @Transactional
@@ -119,8 +147,33 @@ public class ShiftCodeService {
         return create(input, actorUserId, true);
     }
 
+    /**
+     * {@code POST /shift-codes} - a code this area doesn't have yet, whatever its letter case. One that exists is
+     * changed with Edit ({@link #createVersion}) or brought back ({@link #updateActive}): "New" used to replace its
+     * hours without a word.
+     */
     @Transactional
     public ShiftCode create(ShiftCodeCreateInput input, String actorUserId, boolean mayChangeCertificate) {
+        List<ShiftCodeEntity> same = shiftCodeRepository.findAll().stream()
+                .filter(c -> c.getStaffArea() == input.getStaffArea() && c.getCode().equalsIgnoreCase(input.getCode()))
+                .toList();
+        same.stream().filter(ShiftCodeEntity::isActive).findFirst().ifPresent(c -> {
+            throw new ConflictException(c.getCode() + " already exists (" + ShiftLabels.hours(c) + "). Change it with Edit.");
+        });
+        same.stream().max(Comparator.comparing(ShiftCodeEntity::getEffectiveFrom)).ifPresent(c -> {
+            throw new ConflictException(c.getCode() + " already exists (" + ShiftLabels.hours(c)
+                    + ") but is retired. Bring it back from the Retired list, then change it with Edit.");
+        });
+        return createOrReplace(input, actorUserId, mayChangeCertificate);
+    }
+
+    /**
+     * {@link #create} for a caller that has already decided to redefine a code it knows exists ({@code
+     * RosterGridImportService}, an administrator's answer about a code in the file): the current version, if any,
+     * is retired and this one takes over.
+     */
+    @Transactional
+    ShiftCode createOrReplace(ShiftCodeCreateInput input, String actorUserId, boolean mayChangeCertificate) {
         LocalTime start1 = parseTime(input.getStartTime1().orElse(null));
         LocalTime end1 = parseTime(input.getEndTime1().orElse(null));
         LocalTime start2 = parseTime(input.getStartTime2().orElse(null));
@@ -418,25 +471,85 @@ public class ShiftCodeService {
         return toDtoForApi(saved, creatorEmail);
     }
 
+    /**
+     * {@code PATCH /shift-codes/{id}/active} - out of use, or back into it, in place like {@link #updateKind}: whether
+     * a code is offered is not a term anyone worked under. Days that already have it keep it.
+     */
+    @Transactional
+    public ShiftCode updateActive(String id, boolean active, boolean mayChangeCertificate) {
+        ShiftCodeEntity entity = shiftCodeRepository.findById(id).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        String creatorEmail = userRepository.findById(entity.getCreatedByUserId()).map(UserEntity::getEmail).orElse(null);
+        if (entity.isActive() == active) {
+            return toDtoForApi(entity, creatorEmail);
+        }
+        if (entity.isRequiresCertificate() && !mayChangeCertificate) {
+            throw new ForbiddenException("Only administrators can retire or bring back a code that needs a medical certificate");
+        }
+        List<ShiftCodeEntity> versions = shiftCodeRepository.findByStaffAreaAndCode(entity.getStaffArea(), entity.getCode());
+        if (active) {
+            if (versions.stream().anyMatch(ShiftCodeEntity::isActive)) {
+                throw new ConflictException(entity.getCode() + " is already in use with other hours. Change it with Edit.");
+            }
+            if (versions.stream().anyMatch(v -> v.getEffectiveFrom().isAfter(entity.getEffectiveFrom()))) {
+                throw new ConflictException("This is an old version of " + entity.getCode() + ". Bring back the latest one.");
+            }
+        } else {
+            requireMayRetire(entity, versions);
+        }
+        entity.setActive(active);
+        shiftCodeRepository.saveAndFlush(entity);
+        auditLogService.record(
+                active ? AuditAction.SHIFT_CODE_RESTORED : AuditAction.SHIFT_CODE_RETIRED,
+                AuditEntityType.SHIFT_CODE,
+                entity.getId(),
+                (active ? "Brought back" : "Retired") + " code \"" + entity.getCode() + "\" (" + ShiftLabels.hours(entity) + ")");
+        return toDtoForApi(entity, creatorEmail);
+    }
+
+    private void requireMayRetire(ShiftCodeEntity entity, List<ShiftCodeEntity> versions) {
+        List<String> owners = employeePatternRepository.findByDefaultShiftCodeIdIn(versions.stream().map(ShiftCodeEntity::getId).toList()).stream()
+                .map(EmployeePatternEntity::getEmployeeUserId)
+                .toList();
+        long patterns = userRepository.findAllById(owners).stream().filter(UserEntity::isActive).count();
+        if (patterns > 0) {
+            throw new ConflictException(entity.getCode() + " is the default code of " + patterns + " weekly pattern" + (patterns == 1 ? "" : "s")
+                    + ". An administrator has to choose another one on the Patterns tab first.");
+        }
+        // The Today board shows whoever clocks in without a shift under OP; with none left they would not be shown at all.
+        if (AttendanceService.OPEN_SCHEDULE_CODE.equals(entity.getCode()) && entity.getStaffArea() == null) {
+            throw new ConflictException("OP can't be retired: Today shows people who clock in without a planned shift under it.");
+        }
+    }
+
     private static LocalTime parseTime(String value) {
         return value != null ? LocalTime.parse(value) : null;
     }
 
+    /** An end before its start is on the next day ({@link ShiftTimes}) - only the last interval's, and never a whole day on. */
     private static void validateIntervals(LocalTime start1, LocalTime end1, LocalTime start2, LocalTime end2) {
         if ((start1 == null) != (end1 == null)) {
-            throw new BadRequestException("startTime1 and endTime1 must both be set or both be null");
+            throw new BadRequestException("Fill in both Start 1 and End 1, or leave both empty.");
         }
         if ((start2 == null) != (end2 == null)) {
-            throw new BadRequestException("startTime2 and endTime2 must both be set or both be null");
+            throw new BadRequestException("Fill in both Start 2 and End 2, or leave both empty.");
         }
         if (start2 != null && start1 == null) {
-            throw new BadRequestException("A second interval needs a first one");
+            throw new BadRequestException("Fill in Start 1 and End 1 before Start 2 and End 2.");
         }
-        if (start1 != null && !end1.isAfter(start1)) {
-            throw new BadRequestException("endTime1 must be after startTime1");
+        if (start1 != null && end1.equals(start1)) {
+            throw new BadRequestException("Start 1 and End 1 can't be the same time.");
         }
-        if (start2 != null && !end2.isAfter(start2)) {
-            throw new BadRequestException("endTime2 must be after startTime2");
+        if (start2 != null && end2.equals(start2)) {
+            throw new BadRequestException("Start 2 and End 2 can't be the same time.");
+        }
+        if (start2 != null && end1.isBefore(start1)) {
+            throw new BadRequestException("End 1 must be after Start 1: only the second part of a split shift can end the next day.");
+        }
+        if (start2 != null && start2.isBefore(end1)) {
+            throw new BadRequestException("Start 2 can't be before End 1: the parts of a split shift follow each other.");
+        }
+        if (start2 != null && end2.isBefore(start2) && end2.isAfter(start1)) {
+            throw new BadRequestException("End 2 on the next day must be before Start 1: a shift can't be longer than 24 hours.");
         }
     }
 
@@ -452,18 +565,18 @@ public class ShiftCodeService {
         boolean isZeroInterval = start1 == null;
         switch (kind) {
             case SPLIT -> {
-                if (!isSplit) throw new BadRequestException("A split shift needs two intervals - this code doesn't have two");
+                if (!isSplit) throw new BadRequestException("A split shift needs both parts: Start 1 to End 1 and Start 2 to End 2.");
             }
             case MORNING, EVENING -> {
-                if (!isSingleInterval) throw new BadRequestException("A " + kind.getValue().toLowerCase() + " shift needs exactly one interval");
+                if (!isSingleInterval) throw new BadRequestException((kind == ShiftCodeKind.MORNING ? "A morning" : "An evening") + " shift needs Start 1 and End 1 only.");
             }
             case OPEN_SCHEDULE -> {
-                if (!isZeroInterval) throw new BadRequestException("An open-schedule code needs no fixed interval");
-                if (!countsAsWorked) throw new BadRequestException("An open-schedule code must count as worked");
+                if (!isZeroInterval) throw new BadRequestException("An open schedule has no fixed hours: leave every time empty.");
+                if (!countsAsWorked) throw new BadRequestException("An open schedule counts as worked: tick Counts as worked.");
             }
             case ABSENCE -> {
-                if (!isZeroInterval) throw new BadRequestException("ABSENCE needs no fixed interval");
-                if (countsAsWorked) throw new BadRequestException("ABSENCE must not count as worked");
+                if (!isZeroInterval) throw new BadRequestException("An absence has no hours: leave every time empty.");
+                if (countsAsWorked) throw new BadRequestException("An absence can't count as worked: untick Counts as worked, or choose another kind.");
             }
         }
     }

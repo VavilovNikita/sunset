@@ -62,12 +62,18 @@ import org.springframework.web.multipart.MultipartFile;
  * {@code RosterGridImportFormat} for the hidden metadata this reads and why it's shaped the way it
  * is.
  *
- * <p><b>Sync, not replace.</b> {@link #preview} diffs every {@code (employeeUserId, date)} cell the
+ * <p><b>Only what was edited in the file is written.</b> The hidden columns say what each cell held when it was
+ * exported; a cell that still reads the same says nothing about the roster now, and is left alone even where the
+ * roster has changed since ({@code notEditedCount}) - an older file used to bring deleted shifts back. An edited cell
+ * whose day has changed on the roster too is flagged stale, a shift deleted since included. A row without a usable
+ * hidden employee id (typed in by hand) has nothing to compare with, so all of it counts as edited.
+ *
+ * <p><b>Sync, not replace.</b> {@link #preview} diffs every edited {@code (employeeUserId, date)} cell the
  * file covers against the current {@code RosterEntry} state - {@code ADD} (blank in the DB, coded
  * in the file), {@code REMOVE} (coded in the DB, blank in the file), or {@code CHANGE} (coded
  * differently in each). An employee whose entire row was deleted from the file, rather than left
  * with blank cells, is out of scope for this sync - their existing entries are untouched, since
- * there is no per-day cell left to diff against.
+ * there is no per-day cell left to diff against; the preview names them ({@code missingEmployees}).
  *
  * <p><b>Positional resolution, never a code-text dictionary.</b> {@code ShiftCode.code} is unique
  * only per {@code (staffArea, code, effectiveFrom)}, not globally, so two departments can show the
@@ -159,8 +165,7 @@ public class RosterGridImportService {
 
         if (!resolution.unmatchedEmployees.isEmpty()) {
             throw new BadRequestException(
-                    "Cannot commit: " + resolution.unmatchedEmployees.size() + " unmatched employee name(s) remain - resolve via "
-                            + "POST /roster/import/name-mappings, then call preview again");
+                    "This file can't be imported yet: " + resolution.unmatchedEmployees.size() + " name(s) are not matched to an employee.");
         }
 
         Map<String, RosterGridImportRetiredCodeResolution> retiredResolutionsByOldId = new HashMap<>();
@@ -177,8 +182,8 @@ public class RosterGridImportService {
 
         if (!missingRetired.isEmpty() || !missingUnknown.isEmpty()) {
             throw new BadRequestException(
-                    "Cannot commit: " + missingRetired.size() + " retired code(s) and " + missingUnknown.size() + " unknown code(s) still need a "
-                            + "resolution - call preview again to see what's left");
+                    "This file can't be imported yet: " + missingRetired.size() + " retired and " + missingUnknown.size()
+                            + " unknown shift code(s) still need their details.");
         }
 
         Map<String, ShiftCodeEntity> recreatedByOldId = new HashMap<>();
@@ -287,7 +292,7 @@ public class RosterGridImportService {
         createInput.endTime1(endTime1);
         createInput.startTime2(startTime2);
         createInput.endTime2(endTime2);
-        ShiftCode created = shiftCodeService.create(createInput, actorUserId);
+        ShiftCode created = shiftCodeService.createOrReplace(createInput, actorUserId, true);
         if (displayColor != null) {
             shiftCodeService.updateDisplayColor(created.getId(), displayColor, actorUserId);
         }
@@ -347,12 +352,16 @@ public class RosterGridImportService {
         String employeeName;
         StaffArea staffArea;
         boolean viaFallback;
+        /** Day of the month to the ShiftCode id exported there; null when the row can't be trusted to be this person's exported one. */
+        Map<Integer, String> exportedShiftCodeIds;
     }
 
     private static final class GridResolution {
         Instant exportedAt;
         List<GridDiffRowInternal> diffRows = new ArrayList<>();
         int unchangedCount;
+        int notEditedCount;
+        List<String> missingEmployees = List.of();
         Map<String, EmployeeIssue> unmatchedEmployees = new LinkedHashMap<>();
         Map<String, RetiredCodeIssue> retiredCodes = new LinkedHashMap<>();
         Map<String, UnknownCodeIssue> unknownCodes = new LinkedHashMap<>();
@@ -398,6 +407,7 @@ public class RosterGridImportService {
             rr.employeeName = employee.getName();
             rr.staffArea = employee.getStaffArea();
             rr.viaFallback = viaFallback;
+            rr.exportedShiftCodeIds = viaFallback ? null : row.exportedShiftCodeIds();
             rowResolutions.put(row.rowIndex(), rr);
             employeeIdsInFile.add(employee.getId());
         }
@@ -406,11 +416,15 @@ public class RosterGridImportService {
         int days = ym.lengthOfMonth();
 
         Map<String, RosterEntryEntity> existingByKey = new HashMap<>();
+        Set<String> missingEmployeeIds = new LinkedHashSet<>();
         for (RosterEntryEntity e : rosterEntryRepository.findByDateBetween(ym.atDay(1), ym.atEndOfMonth())) {
             if (employeeIdsInFile.contains(e.getEmployeeUserId())) {
                 existingByKey.put(e.getEmployeeUserId() + "|" + e.getDate(), e);
+            } else {
+                missingEmployeeIds.add(e.getEmployeeUserId());
             }
         }
+        resolution.missingEmployees = userRepository.findAllById(missingEmployeeIds).stream().map(UserEntity::getName).sorted().toList();
         Map<String, ShiftCodeEntity> existingShiftCodesById = shiftCodeRepository
                 .findAllById(existingByKey.values().stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList()).stream()
                 .collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
@@ -425,17 +439,31 @@ public class RosterGridImportService {
                 ParsedGridImportCell fileCell = dayCells.get(day);
                 RosterEntryEntity existing = existingByKey.get(rr.employeeUserId + "|" + date);
 
+                String exportedId = rr.exportedShiftCodeIds == null ? null : rr.exportedShiftCodeIds.get(day);
+                ShiftCodeSnapshot exported = exportedId == null ? null : parsed.shiftCodeSnapshots().get(exportedId);
+                boolean exportKnown = rr.exportedShiftCodeIds != null && (exportedId == null || exported != null);
+                ShiftCodeEntity existingCode = existing == null ? null : existingShiftCodesById.get(existing.getShiftCodeId());
+                // By the code's text: a new version of the same code since the export is not a different shift.
+                boolean changedOnRoster = exportKnown
+                        && !java.util.Objects.equals(exported == null ? null : exported.code(), existingCode == null ? null : existingCode.getCode());
+                if (exportKnown && java.util.Objects.equals(exported == null ? null : exported.code().trim(), fileCell == null ? null : fileCell.rawCode().trim())) {
+                    resolution.unchangedCount++;
+                    if (changedOnRoster) resolution.notEditedCount++;
+                    continue;
+                }
+
                 if (fileCell == null) {
                     if (existing == null) {
                         resolution.unchangedCount++;
                     } else {
-                        resolution.diffRows.add(buildRemoveRow(rr, date, existing, existingShiftCodesById, resolution.exportedAt));
+                        resolution.diffRows.add(buildRemoveRow(rr, date, existing, existingShiftCodesById, resolution.exportedAt, changedOnRoster));
                     }
                     continue;
                 }
 
                 CellResolution cr = resolveCell(fileCell, rr.staffArea, parsed.shiftCodeSnapshots());
-                if (existing != null && cr.resolvedShiftCode != null && cr.resolvedShiftCode.getId().equals(existing.getShiftCodeId())) {
+                if (existingCode != null && cr.resolvedShiftCode != null && cr.resolvedShiftCode.getStaffArea() == existingCode.getStaffArea()
+                        && cr.resolvedShiftCode.getCode().equals(existingCode.getCode())) {
                     resolution.unchangedCount++;
                     continue;
                 }
@@ -452,14 +480,13 @@ public class RosterGridImportService {
                 diff.date = date;
                 diff.changeType = existing == null ? "ADD" : "CHANGE";
                 if (existing != null) {
-                    ShiftCodeEntity existingCode = existingShiftCodesById.get(existing.getShiftCodeId());
                     diff.previousCode = existingCode != null ? existingCode.getCode() : null;
                 }
                 diff.newCode = fileCell.rawCode();
                 diff.employeeFallback = rr.viaFallback;
                 diff.codeFallback = cr.viaFallback;
                 diff.lockedConflict = existing != null && existing.isLocked();
-                diff.staleSinceExport = existing != null && existing.getUpdatedAt().toInstant(ZoneOffset.UTC).isAfter(resolution.exportedAt);
+                diff.staleSinceExport = changedOnRoster || existing != null && existing.getUpdatedAt().toInstant(ZoneOffset.UTC).isAfter(resolution.exportedAt);
                 diff.resolvedShiftCode = cr.resolvedShiftCode;
 
                 if (!diff.lockedConflict) {
@@ -494,7 +521,7 @@ public class RosterGridImportService {
 
     private GridDiffRowInternal buildRemoveRow(
             EmployeeRowResolution rr, LocalDate date, RosterEntryEntity existing, Map<String, ShiftCodeEntity> existingShiftCodesById,
-            Instant exportedAt) {
+            Instant exportedAt, boolean changedOnRoster) {
         GridDiffRowInternal diff = new GridDiffRowInternal();
         diff.employeeUserId = rr.employeeUserId;
         diff.employeeName = rr.employeeName;
@@ -504,7 +531,7 @@ public class RosterGridImportService {
         diff.previousCode = existingCode != null ? existingCode.getCode() : null;
         diff.employeeFallback = rr.viaFallback;
         diff.lockedConflict = existing.isLocked();
-        diff.staleSinceExport = existing.getUpdatedAt().toInstant(ZoneOffset.UTC).isAfter(exportedAt);
+        diff.staleSinceExport = changedOnRoster || existing.getUpdatedAt().toInstant(ZoneOffset.UTC).isAfter(exportedAt);
         return diff;
     }
 
@@ -571,7 +598,7 @@ public class RosterGridImportService {
 
         return new RosterGridImportPreview(
                 importId, year, month, OffsetDateTime.ofInstant(resolution.exportedAt, ZoneOffset.UTC), diffRows, addCount, removeCount,
-                changeCount, resolution.unchangedCount, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit);
+                changeCount, resolution.unchangedCount, resolution.notEditedCount, resolution.missingEmployees, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit);
     }
 
     private RosterGridImportDiffRow toDiffRowDto(GridDiffRowInternal d) {

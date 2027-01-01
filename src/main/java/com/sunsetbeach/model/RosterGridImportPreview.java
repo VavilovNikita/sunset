@@ -49,6 +49,11 @@ public class RosterGridImportPreview {
 
   private Integer unchangedCount;
 
+  private Integer notEditedCount;
+
+  @Valid
+  private List<String> missingEmployees = new ArrayList<>();
+
   private Integer staleCount;
 
   private Integer lockedConflictCount;
@@ -71,7 +76,7 @@ public class RosterGridImportPreview {
   /**
    * Constructor with only required parameters
    */
-  public RosterGridImportPreview(String importId, Integer year, Integer month, OffsetDateTime exportedAt, List<@Valid RosterGridImportDiffRow> diffRows, Integer addCount, Integer removeCount, Integer changeCount, Integer unchangedCount, Integer staleCount, Integer lockedConflictCount, List<@Valid RosterImportNameEntry> unmatchedEmployees, List<@Valid RosterGridImportRetiredCode> retiredCodes, List<@Valid RosterGridImportUnknownCode> unknownCodes, Boolean canCommit) {
+  public RosterGridImportPreview(String importId, Integer year, Integer month, OffsetDateTime exportedAt, List<@Valid RosterGridImportDiffRow> diffRows, Integer addCount, Integer removeCount, Integer changeCount, Integer unchangedCount, Integer notEditedCount, List<String> missingEmployees, Integer staleCount, Integer lockedConflictCount, List<@Valid RosterImportNameEntry> unmatchedEmployees, List<@Valid RosterGridImportRetiredCode> retiredCodes, List<@Valid RosterGridImportUnknownCode> unknownCodes, Boolean canCommit) {
     this.importId = importId;
     this.year = year;
     this.month = month;
@@ -81,6 +86,8 @@ public class RosterGridImportPreview {
     this.removeCount = removeCount;
     this.changeCount = changeCount;
     this.unchangedCount = unchangedCount;
+    this.notEditedCount = notEditedCount;
+    this.missingEmployees = missingEmployees;
     this.staleCount = staleCount;
     this.lockedConflictCount = lockedConflictCount;
     this.unmatchedEmployees = unmatchedEmployees;
@@ -268,6 +275,52 @@ public class RosterGridImportPreview {
     this.unchangedCount = unchangedCount;
   }
 
+  public RosterGridImportPreview notEditedCount(Integer notEditedCount) {
+    this.notEditedCount = notEditedCount;
+    return this;
+  }
+
+  /**
+   * Cells that were not edited in the file but differ from the roster as it is now - changed there since the export. They stay as the roster has them; included in `unchangedCount`. 
+   * @return notEditedCount
+   */
+  @NotNull 
+  @JsonProperty("notEditedCount")
+  public Integer getNotEditedCount() {
+    return notEditedCount;
+  }
+
+  public void setNotEditedCount(Integer notEditedCount) {
+    this.notEditedCount = notEditedCount;
+  }
+
+  public RosterGridImportPreview missingEmployees(List<String> missingEmployees) {
+    this.missingEmployees = missingEmployees;
+    return this;
+  }
+
+  public RosterGridImportPreview addMissingEmployeesItem(String missingEmployeesItem) {
+    if (this.missingEmployees == null) {
+      this.missingEmployees = new ArrayList<>();
+    }
+    this.missingEmployees.add(missingEmployeesItem);
+    return this;
+  }
+
+  /**
+   * People of this month's roster whose row is not in the file (deleted from it). Their shifts are left as they are.
+   * @return missingEmployees
+   */
+  @NotNull 
+  @JsonProperty("missingEmployees")
+  public List<String> getMissingEmployees() {
+    return missingEmployees;
+  }
+
+  public void setMissingEmployees(List<String> missingEmployees) {
+    this.missingEmployees = missingEmployees;
+  }
+
   public RosterGridImportPreview staleCount(Integer staleCount) {
     this.staleCount = staleCount;
     return this;
@@ -424,6 +477,8 @@ public class RosterGridImportPreview {
         Objects.equals(this.removeCount, rosterGridImportPreview.removeCount) &&
         Objects.equals(this.changeCount, rosterGridImportPreview.changeCount) &&
         Objects.equals(this.unchangedCount, rosterGridImportPreview.unchangedCount) &&
+        Objects.equals(this.notEditedCount, rosterGridImportPreview.notEditedCount) &&
+        Objects.equals(this.missingEmployees, rosterGridImportPreview.missingEmployees) &&
         Objects.equals(this.staleCount, rosterGridImportPreview.staleCount) &&
         Objects.equals(this.lockedConflictCount, rosterGridImportPreview.lockedConflictCount) &&
         Objects.equals(this.unmatchedEmployees, rosterGridImportPreview.unmatchedEmployees) &&
@@ -434,7 +489,7 @@ public class RosterGridImportPreview {
 
   @Override
   public int hashCode() {
-    return Objects.hash(importId, year, month, exportedAt, diffRows, addCount, removeCount, changeCount, unchangedCount, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit);
+    return Objects.hash(importId, year, month, exportedAt, diffRows, addCount, removeCount, changeCount, unchangedCount, notEditedCount, missingEmployees, staleCount, lockedConflictCount, unmatchedEmployees, retiredCodes, unknownCodes, canCommit);
   }
 
   @Override
@@ -450,6 +505,8 @@ public class RosterGridImportPreview {
     sb.append("    removeCount: ").append(toIndentedString(removeCount)).append("\n");
     sb.append("    changeCount: ").append(toIndentedString(changeCount)).append("\n");
     sb.append("    unchangedCount: ").append(toIndentedString(unchangedCount)).append("\n");
+    sb.append("    notEditedCount: ").append(toIndentedString(notEditedCount)).append("\n");
+    sb.append("    missingEmployees: ").append(toIndentedString(missingEmployees)).append("\n");
     sb.append("    staleCount: ").append(toIndentedString(staleCount)).append("\n");
     sb.append("    lockedConflictCount: ").append(toIndentedString(lockedConflictCount)).append("\n");
     sb.append("    unmatchedEmployees: ").append(toIndentedString(unmatchedEmployees)).append("\n");
