@@ -13,6 +13,8 @@ import com.sunsetbeach.entity.AttendancePunchEntity;
 import com.sunsetbeach.entity.NotificationEntity;
 import com.sunsetbeach.repository.AttendanceDeviceRepository;
 import com.sunsetbeach.repository.NotificationRepository;
+import com.sunsetbeach.repository.RosterEntryRepository;
+import com.sunsetbeach.repository.ShiftCodeRepository;
 import com.sunsetbeach.repository.TerminalSilenceEpisodeRepository;
 import com.sunsetbeach.repository.UserRepository;
 import java.time.Clock;
@@ -24,8 +26,10 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -58,7 +62,10 @@ public class NotificationScanService {
     private static final Logger log = LoggerFactory.getLogger(NotificationScanService.class);
 
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
-    private static final String ATTENDANCE_PATH = "/admin/today";
+    private static final String ATTENDANCE_PATH = "/admin/roster?tab=today";
+    private static final String MY_SCHEDULE_PATH = "/admin/schedule";
+    /** How long after a late or absence message its correction is still looked for: a terminal that was down overnight included. */
+    private static final int CORRECTION_DAYS = 2;
     private static final String DEVICES_PATH = "/admin/attendance-devices";
 
     private final NotificationSettingsService settingsService;
@@ -70,6 +77,8 @@ public class NotificationScanService {
     private final TerminalSilenceEpisodeRepository episodeRepository;
     private final UserRepository userRepository;
     private final AttendanceWorkDays workDays;
+    private final RosterEntryRepository rosterEntryRepository;
+    private final ShiftCodeRepository shiftCodeRepository;
     private final NotificationRepository notificationRepository;
     private final Clock clock;
     private final TransactionTemplate tx;
@@ -84,6 +93,8 @@ public class NotificationScanService {
             TerminalSilenceEpisodeRepository episodeRepository,
             UserRepository userRepository,
             AttendanceWorkDays workDays,
+            RosterEntryRepository rosterEntryRepository,
+            ShiftCodeRepository shiftCodeRepository,
             NotificationRepository notificationRepository,
             Clock clock,
             PlatformTransactionManager transactionManager) {
@@ -96,6 +107,8 @@ public class NotificationScanService {
         this.episodeRepository = episodeRepository;
         this.userRepository = userRepository;
         this.workDays = workDays;
+        this.rosterEntryRepository = rosterEntryRepository;
+        this.shiftCodeRepository = shiftCodeRepository;
         this.notificationRepository = notificationRepository;
         this.clock = clock;
         this.tx = new TransactionTemplate(transactionManager);
@@ -224,7 +237,7 @@ public class NotificationScanService {
         LocalDateTime now = LocalDateTime.now(clock);
         List<TodayShiftStatus> board = attendanceService.getTodayShiftBoard();
         try {
-            scanArrivals(board);
+            scanArrivals(settings);
         } catch (RuntimeException e) {
             log.error("Arrival-after-absence scan failed", e);
         }
@@ -234,6 +247,10 @@ public class NotificationScanService {
                 continue;
             }
             if (status.getState() != TodayShiftState.LATE && status.getState() != TodayShiftState.MISSED) {
+                continue;
+            }
+            // Without a PIN on the terminal no scan of theirs can be recognised, so "late" says nothing about them.
+            if (Boolean.TRUE.equals(status.getNoTerminalPin())) {
                 continue;
             }
             LocalDateTime intervalStart = status.getReferenceTime().get().atZoneSameInstant(clock.getZone()).toLocalDateTime();
@@ -262,70 +279,90 @@ public class NotificationScanService {
     }
 
     /**
-     * Someone the directors were told is absent has now clocked in: the same recipients get one
-     * "arrived at HH:mm (N min late)" - or, when the scan was in time and only reached us late, that the
-     * absence message was wrong. Nothing is sent if no absence message was ever raised for that
-     * interval - the directors never heard they were missing. The arrival is the earliest live IN at or
-     * after the interval's planned start (an absence means no punch covered it until now), and its own
-     * dedupKey makes a repeated pass silent. Quiet hours apply as for any notification.
+     * Someone reported late or absent whose clock-in is known by now: the people who were told get one correction.
+     * It starts from the messages that were sent, not from the Today board - a night or an evening shift has left the
+     * board before its late punches arrive.
+     *
+     * <p>After an absence message: "arrived at HH:mm (N min late)", or that the message was a mistake when the scan
+     * was within the grace time. An absence in the first half of a split shift followed by a clock-in for the second
+     * says so. After a "late" message only a mistake is corrected (the person included): somebody who really was late
+     * needs no second message. The arrival is the shared presence rule, and the dedup key keeps a repeated pass silent.
      */
-    private void scanArrivals(List<TodayShiftStatus> board) {
-        for (TodayShiftStatus status : board) {
-            if (Boolean.TRUE.equals(status.getUnscheduled())
-                    || (status.getState() != TodayShiftState.ON_SHIFT && status.getState() != TodayShiftState.FINISHED)) {
-                continue;
-            }
-            String employeeId = status.getEmployeeUserId();
-            LocalDate day = LocalDate.parse(status.getDate());
-            String prefix = "ABSENT:" + employeeId + ":" + day + ":";
-            List<NotificationEntity> absences = notificationRepository.findByDedupKeyStartingWith(prefix);
-            if (absences.isEmpty()) {
-                continue;
-            }
-            var code = status.getShiftCode();
-            List<AttendancePunchEntity> punches = workDays.forEmployee(employeeId, day, day).getOrDefault(day, List.of());
-            for (String interval : absences.stream().map(a -> a.getDedupKey().substring(prefix.length())).distinct().toList()) {
-                LocalTime plannedStart = null;
-                if (code != null) {
-                    var field = "2".equals(interval) ? code.getStartTime2() : code.getStartTime1();
-                    plannedStart = field.isPresent() ? LocalTime.parse(field.get()) : null;
-                }
-                if (plannedStart == null) {
-                    continue;
-                }
-                LocalDateTime start = day.atTime(plannedStart);
-                var plannedEnd = "2".equals(interval) ? code.getEndTime2() : code.getEndTime1();
-                if (!plannedEnd.isPresent()) {
-                    continue;
-                }
-                // "Arrived" is the shared presence rule, not a second reading of the punches.
-                LocalTime end = LocalTime.parse(plannedEnd.get());
-                LocalDateTime endAt = (ShiftTimes.endsNextDay(plannedStart, end) ? day.plusDays(1) : day).atTime(end);
-                var arrival = AttendancePunchPairing.presenceIn(punches, start, endAt, LocalDateTime.now(clock));
-                if (arrival.isEmpty()) {
-                    continue;
-                }
-                LocalDateTime at = arrival.get().arrivedAt();
-                List<String> recipients = absences.stream()
-                        .filter(a -> a.getDedupKey().endsWith(":" + interval))
-                        .map(NotificationEntity::getRecipientUserId)
-                        .toList();
-                long minutesLate = Math.max(0, Duration.between(start, at).toMinutes());
-                var message = minutesLate == 0 ? NotificationMessages.Key.ARRIVED_ON_TIME : NotificationMessages.Key.ARRIVED_AFTER_ABSENT;
-                Map<String, String> params = Map.of(
-                        "name", status.getEmployeeName(),
-                        "time", at.format(HHMM),
-                        "minutes", String.valueOf(minutesLate),
-                        NotificationService.PATH, ATTENDANCE_PATH);
-                try {
-                    String key = "ARRIVED:" + employeeId + ":" + day + ":" + interval;
-                    tx.executeWithoutResult(s -> notificationService.raise(
-                            NotificationType.ABSENT, message, recipients, params, key));
-                } catch (RuntimeException e) {
-                    log.error("Arrival message for {} failed", employeeId, e);
-                }
+    private void scanArrivals(NotificationSettingsEntity settings) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        Map<String, List<NotificationEntity>> byInterval = notificationRepository
+                .findByTypeInAndCreatedAtGreaterThanEqual(
+                        List.of(NotificationType.ABSENT.getValue(), NotificationType.LATE.getValue()), TimestampFormat.nowUtc(clock).minusDays(CORRECTION_DAYS))
+                .stream()
+                .filter(n -> n.getDedupKey().startsWith("ABSENT:") || n.getDedupKey().startsWith("LATE:"))
+                .collect(Collectors.groupingBy(n -> n.getDedupKey().substring(n.getDedupKey().indexOf(':') + 1)));
+        for (var told : byInterval.entrySet()) {
+            try {
+                correct(told.getKey(), told.getValue(), byInterval, settings, now);
+            } catch (RuntimeException e) {
+                log.error("Arrival message for {} failed", told.getKey(), e);
             }
         }
+    }
+
+    /** @param key {@code employee:day:interval}, as in the dedup keys */
+    private void correct(
+            String key, List<NotificationEntity> told, Map<String, List<NotificationEntity>> all, NotificationSettingsEntity settings, LocalDateTime now) {
+        String[] parts = key.split(":");
+        String employeeId = parts[0];
+        LocalDate day = LocalDate.parse(parts[1]);
+        int interval = Integer.parseInt(parts[2]);
+        UserEntity employee = userRepository.findById(employeeId).filter(UserEntity::isActive).orElse(null);
+        var entry = rosterEntryRepository.findByEmployeeUserIdAndDate(employeeId, day).orElse(null);
+        if (employee == null || entry == null) {
+            return;
+        }
+        List<ShiftTimes.Interval> planned = ShiftTimes.on(day, shiftCodeRepository.findById(entry.getShiftCodeId()).orElse(null));
+        if (planned.size() < interval) {
+            return;
+        }
+        List<AttendancePunchEntity> punches = workDays.forEmployee(employeeId, day, day).getOrDefault(day, List.of());
+        ShiftTimes.Interval shift = planned.get(interval - 1);
+        var arrival = AttendancePunchPairing.presenceIn(punches, shift.start(), shift.end(), now);
+        List<String> toldAbsent = recipients(told, "ABSENT:");
+        if (arrival.isEmpty()) {
+            if (interval == 1 && planned.size() == 2 && !all.containsKey(employeeId + ":" + day + ":2")) {
+                AttendancePunchPairing.presenceIn(punches, planned.get(1).start(), planned.get(1).end(), now).ifPresent(second -> raiseArrival(
+                        NotificationType.ABSENT, NotificationMessages.Key.ARRIVED_SECOND_HALF, toldAbsent, employee, second.arrivedAt(), 0, ATTENDANCE_PATH, key));
+            }
+            return;
+        }
+        LocalDateTime at = arrival.get().arrivedAt();
+        long minutesLate = Math.max(0, Duration.between(shift.start(), at).toMinutes());
+        boolean mistake = minutesLate < Math.max(1, settings.getLateGraceMinutes());
+        raiseArrival(
+                NotificationType.ABSENT, mistake ? NotificationMessages.Key.ARRIVED_ON_TIME : NotificationMessages.Key.ARRIVED_AFTER_ABSENT,
+                toldAbsent, employee, at, minutesLate, ATTENDANCE_PATH, key);
+        if (mistake) {
+            List<String> toldLate = recipients(told, "LATE:");
+            if (toldLate.remove(employeeId)) {
+                raiseArrival(
+                        NotificationType.LATE, NotificationMessages.Key.ARRIVED_ON_TIME_SELF, List.of(employeeId), employee, at, minutesLate, MY_SCHEDULE_PATH, key);
+            }
+            raiseArrival(NotificationType.LATE, NotificationMessages.Key.ARRIVED_ON_TIME, toldLate, employee, at, minutesLate, ATTENDANCE_PATH, key);
+        }
+    }
+
+    /** One key for everybody told about this interval: whoever got both messages hears the correction once. */
+    private void raiseArrival(
+            NotificationType type, NotificationMessages.Key message, List<String> recipients, UserEntity employee, LocalDateTime at, long minutesLate,
+            String path, String key) {
+        Map<String, String> params = Map.of(
+                "name", employee.getName(), "time", at.format(HHMM), "minutes", String.valueOf(minutesLate), NotificationService.PATH, path);
+        tx.executeWithoutResult(s -> notificationService.raise(type, message, recipients, params, "ARRIVED:" + key));
+    }
+
+    private static List<String> recipients(List<NotificationEntity> told, String kind) {
+        return told.stream()
+                .filter(n -> n.getDedupKey().startsWith(kind))
+                .map(NotificationEntity::getRecipientUserId)
+                .distinct()
+                .collect(Collectors.toCollection(ArrayList::new));
     }
 
     private void raiseLate(NotificationSettingsEntity settings, String employeeId, Map<String, String> params, String key) {
@@ -335,9 +372,11 @@ public class NotificationScanService {
         }
         List<String> others = new ArrayList<>(Arrays.asList(settings.getLateRecipientUserIds()));
         others.remove(employeeId);
+        Map<String, String> own = new HashMap<>(params);
+        own.put(NotificationService.PATH, MY_SCHEDULE_PATH);
         tx.executeWithoutResult(s -> {
             // One dedup key, two wordings: the person is told "you are late", the others "X is late".
-            notificationService.raise(NotificationType.LATE, NotificationMessages.Key.LATE_SELF, List.of(employeeId), params, "LATE:" + key);
+            notificationService.raise(NotificationType.LATE, NotificationMessages.Key.LATE_SELF, List.of(employeeId), own, "LATE:" + key);
             notificationService.raise(NotificationType.LATE, NotificationMessages.Key.LATE_STAFF, others, params, "LATE:" + key);
         });
     }

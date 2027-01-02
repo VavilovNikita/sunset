@@ -1,5 +1,6 @@
 package com.sunsetbeach.security;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -36,14 +37,13 @@ class GuestAccountAuthRateLimiterTests {
     }
 
     @Test
-    void sixthAttemptForSameEmailFromDifferentIps_isRejected() {
+    void sixthAttemptForSameEmailFromDifferentIps_isNotSent_butIsNoError() {
         GuestAccountAuthRateLimiter limiter = new GuestAccountAuthRateLimiter();
         for (int i = 0; i < 5; i++) {
             limiter.checkAllowedAndRecordForEmail("203.0.113." + i, "victim@example.com");
         }
 
-        assertThatThrownBy(() -> limiter.checkAllowedAndRecordForEmail("203.0.113.99", "victim@example.com"))
-                .isInstanceOf(TooManyRequestsException.class);
+        assertThat(limiter.checkAllowedAndRecordForEmail("203.0.113.99", "victim@example.com")).isFalse();
     }
 
     @Test

@@ -79,7 +79,7 @@ public class FutureBookingsService {
         LocalDate fromDate = parse("from", from, today);
         LocalDate toDate = to != null ? parse("to", to, null) : fromDate.plusDays(DEFAULT_DAYS);
         if (fromDate.isAfter(toDate)) {
-            throw new BadRequestException("from must be on or before to");
+            throw new BadRequestException("The To date can't be before the From date.");
         }
         if (ChronoUnit.DAYS.between(fromDate, toDate) + 1 > MAX_DAYS) {
             throw new BadRequestException("Range too large (max " + MAX_DAYS + " days)");

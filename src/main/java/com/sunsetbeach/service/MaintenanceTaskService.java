@@ -107,8 +107,14 @@ public class MaintenanceTaskService {
         }
 
         List<ImageUploadValidator.ValidatedImage> validated = new ArrayList<>();
-        for (MultipartFile file : photos == null ? List.<MultipartFile>of() : photos) {
-            validated.add(imageUploadValidator.validate(file));
+        List<MultipartFile> files = photos == null ? List.of() : photos;
+        for (int i = 0; i < files.size(); i++) {
+            try {
+                validated.add(imageUploadValidator.validate(files.get(i)));
+            } catch (BadRequestException e) {
+                // Nothing was saved, so say which of the pictures to take out.
+                throw files.size() == 1 ? e : new BadRequestException("Photo " + (i + 1) + " of " + files.size() + ": " + e.getMessage());
+            }
         }
 
         MaintenanceTaskEntity entity = new MaintenanceTaskEntity();
@@ -330,8 +336,7 @@ public class MaintenanceTaskService {
                 : roomRepository.findAllById(roomIds).stream().collect(Collectors.toMap(RoomEntity::getId, RoomEntity::getName));
 
         List<String> userIds = entities.stream().map(MaintenanceTaskEntity::getReportedByUserId).distinct().toList();
-        Map<String, String> emailsByUserId =
-                userRepository.findAllById(userIds).stream().collect(Collectors.toMap(UserEntity::getId, UserEntity::getEmail));
+        Map<String, UserEntity> reporters = userRepository.findAllById(userIds).stream().collect(Collectors.toMap(UserEntity::getId, u -> u));
 
         List<String> blockIds = entities.stream().map(MaintenanceTaskEntity::getBlockId).filter(Objects::nonNull).distinct().toList();
         Map<String, RoomUnitBlockEntity> blocksById =
@@ -340,20 +345,20 @@ public class MaintenanceTaskService {
         return entities.stream()
                 .map(e -> {
                     RoomUnitBlockEntity block = e.getBlockId() != null ? blocksById.get(e.getBlockId()) : null;
-                    MaintenanceTask dto = toDto(e, unitsById, roomNamesById, emailsByUserId);
+                    MaintenanceTask dto = toDto(e, unitsById, roomNamesById, reporters.get(e.getReportedByUserId()));
                     return block == null ? dto : dto.blockFromDate(block.getFromDate().toString()).blockToDate(block.getToDate().toString());
                 })
                 .toList();
     }
 
     private MaintenanceTask toDto(
-            MaintenanceTaskEntity e, Map<String, RoomUnitEntity> unitsById, Map<String, String> roomNamesById, Map<String, String> emailsByUserId) {
+            MaintenanceTaskEntity e, Map<String, RoomUnitEntity> unitsById, Map<String, String> roomNamesById, UserEntity reporter) {
         RoomUnitEntity unit = unitsById.get(e.getRoomUnitId());
         String roomId = unit != null ? unit.getRoomId() : "";
         String roomName = unit != null ? roomNamesById.getOrDefault(unit.getRoomId(), "") : "";
         String unitLabel = unit != null ? unit.getLabel() : "";
 
-        return new MaintenanceTask(
+        MaintenanceTask dto = new MaintenanceTask(
                 e.getId(),
                 e.getRoomUnitId(),
                 roomId,
@@ -363,9 +368,10 @@ public class MaintenanceTaskService {
                 e.getStatus(),
                 e.getBlockId(),
                 e.getReportedByUserId(),
-                emailsByUserId.getOrDefault(e.getReportedByUserId(), ""),
+                reporter != null && reporter.getEmail() != null ? reporter.getEmail() : "",
                 List.of(e.getPhotos()),
                 TimestampFormat.toUtc(e.getCreatedAt()),
                 e.getClosedAt() != null ? TimestampFormat.toUtc(e.getClosedAt()) : null);
+        return reporter == null ? dto : dto.reportedByName(reporter.getName());
     }
 }

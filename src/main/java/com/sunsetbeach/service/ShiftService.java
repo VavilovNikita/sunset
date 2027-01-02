@@ -211,6 +211,15 @@ public class ShiftService {
                     + describeOrders(blocking));
         }
 
+        if (input.getExpectedCash() != null) {
+            BigDecimal expectedNow = expectedCash(
+                    shift, PaymentAggregation.aggregate(paymentRepository.findByShiftId(shift.getId())).cash(), folioTotals(shift.getId()));
+            if (expectedNow.compareTo(new BigDecimal(input.getExpectedCash())) != 0) {
+                throw new ConflictException("Cash was taken or returned in this shift while you were counting: the expected cash is now "
+                        + PriceFormat.baht(expectedNow) + ". Check the count and close again.");
+            }
+        }
+
         // A drawer that doesn't match the books is explained, not just recorded: counted cash that
         // differs from the expected figure (float + cash payments + folio cash) needs a note saying why.
         String notes = input.getNotes().orElse(null);

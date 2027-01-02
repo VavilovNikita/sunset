@@ -309,6 +309,7 @@ abstract class NotificationTestBase extends AbstractIntegrationTest {
         u.setRole(role);
         u.setActive(true);
         u.setJobFunctions(functions);
+        u.setEnrollmentNumber(java.util.concurrent.ThreadLocalRandom.current().nextInt(100_000, 2_000_000_000)); // no PIN = no late alerts
         UserEntity saved = userRepository.saveAndFlush(u);
         userIds.add(saved.getId());
         return saved;

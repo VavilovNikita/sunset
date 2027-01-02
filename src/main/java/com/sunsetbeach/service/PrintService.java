@@ -151,18 +151,23 @@ public class PrintService {
 
     /**
      * {@code POST /print-jobs/{id}/retry} - a human asking for a retry overrides the automatic
-     * attempt ceiling, so unlike {@link #attemptAutomatic}, the outcome is always terminal
-     * ({@code SENT} or {@code FAILED}), never left {@code PENDING} for another automatic pass.
+     * attempt ceiling. A job that was still waiting keeps its remaining automatic attempts when the printer does
+     * not answer: pressing Retry must not take it out of the queue that would have printed it.
      */
     @Transactional
     public PrintJobEntity retryManually(PrintJobEntity job, PrinterEntity printer) {
+        boolean wasWaiting = job.getStatus() == PrintJobStatus.PENDING;
         job.setAttempts(job.getAttempts() + 1);
         job.setLastAttemptAt(TimestampFormat.nowUtc(clock));
         try {
             printerClient.send(printer.getHost(), printer.getPort(), job.getPayload());
             markSent(job);
         } catch (Exception e) {
-            markFailed(job, e);
+            if (wasWaiting && job.getAttempts() < maxAttempts) {
+                job.setLastError(describe(e));
+            } else {
+                markFailed(job, e);
+            }
         }
         return printJobRepository.saveAndFlush(job);
     }

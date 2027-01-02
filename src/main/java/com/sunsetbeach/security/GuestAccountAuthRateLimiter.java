@@ -36,9 +36,14 @@ public class GuestAccountAuthRateLimiter {
     private final ConcurrentHashMap<String, Deque<Instant>> attemptsByIp = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Deque<Instant>> attemptsByEmail = new ConcurrentHashMap<>();
 
-    public void checkAllowedAndRecordForEmail(String ip, String email) {
+    /**
+     * 429 when this address asks too often. False when this <em>email</em> has been asked about too often: the caller
+     * then sends nothing and answers as usual - a 429 would let a stranger tell the owner of a mailbox "slow down"
+     * by using the five an hour up for them, and the owner has had the letters anyway.
+     */
+    public boolean checkAllowedAndRecordForEmail(String ip, String email) {
         checkAndRecord(attemptsByIp, ip, MAX_PER_IP, IP_WINDOW);
-        checkAndRecord(attemptsByEmail, email.trim().toLowerCase(Locale.ROOT), MAX_PER_EMAIL, EMAIL_WINDOW);
+        return tryRecord(attemptsByEmail, email.trim().toLowerCase(Locale.ROOT), MAX_PER_EMAIL, EMAIL_WINDOW);
     }
 
     public void checkAllowedAndRecordForToken(String ip) {
@@ -53,11 +58,18 @@ public class GuestAccountAuthRateLimiter {
     }
 
     private void checkAndRecord(ConcurrentHashMap<String, Deque<Instant>> buckets, String key, int max, Duration window) {
-        Deque<Instant> attempts = buckets.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
-        if (countRecent(attempts, window) >= max) {
+        if (!tryRecord(buckets, key, max, window)) {
             throw new TooManyRequestsException("Too many requests. Please slow down and try again.");
         }
+    }
+
+    private boolean tryRecord(ConcurrentHashMap<String, Deque<Instant>> buckets, String key, int max, Duration window) {
+        Deque<Instant> attempts = buckets.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
+        if (countRecent(attempts, window) >= max) {
+            return false;
+        }
         attempts.addLast(Instant.now());
+        return true;
     }
 
     private int countRecent(Deque<Instant> attempts, Duration window) {

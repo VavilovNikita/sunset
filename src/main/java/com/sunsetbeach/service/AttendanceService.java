@@ -62,6 +62,7 @@ public class AttendanceService {
 
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
+    private final TransactionLock transactionLock;
     private final AttendancePunchRepository attendancePunchRepository;
     private final RosterEntryRepository rosterEntryRepository;
     private final ShiftCodeRepository shiftCodeRepository;
@@ -83,7 +84,9 @@ public class AttendanceService {
             AuditLogService auditLogService,
             Clock clock,
             @Value("${app.attendance.upcoming-window-minutes:60}") long upcomingWindowMinutes,
-            @Value("${app.attendance.punch-debounce-minutes:2}") long punchDebounceMinutes) {
+            @Value("${app.attendance.punch-debounce-minutes:2}") long punchDebounceMinutes,
+            TransactionLock transactionLock) {
+        this.transactionLock = transactionLock;
         this.attendancePunchRepository = attendancePunchRepository;
         this.rosterEntryRepository = rosterEntryRepository;
         this.shiftCodeRepository = shiftCodeRepository;
@@ -168,11 +171,13 @@ public class AttendanceService {
         if (reason.isEmpty()) {
             throw ValidationException.field("reason", "Say why the day is being corrected");
         }
+        // Two corrections of one person run one after the other, or both would record their own set of punches.
+        transactionLock.hold("attendance-day:" + employee.getId());
         LocalDate day;
         try {
             day = LocalDate.parse(input.getDate());
         } catch (java.time.format.DateTimeParseException e) {
-            throw ValidationException.field("date", "date must look like 2026-10-05");
+            throw ValidationException.field("date", "Write the date like 2026-10-05.");
         }
 
         LocalDateTime now = LocalDateTime.now(clock);
@@ -249,6 +254,9 @@ public class AttendanceService {
         LocalTime first = null;
         LocalTime previous = null;
         for (String text : times) {
+            if (text == null) {
+                throw ValidationException.field("times", "Fill in every time, or remove the empty one.");
+            }
             LocalTime time = LocalTime.parse(text);
             if (previous != null && time.isBefore(previous) && date.equals(day)) {
                 date = day.plusDays(1);
@@ -442,7 +450,7 @@ public class AttendanceService {
     @Transactional(readOnly = true)
     public List<AttendanceDaySummary> summary(String employeeUserId, int year, int month) {
         UserEntity employee = userRepository.findById(employeeUserId).orElseThrow(() -> new NotFoundException("Employee not found"));
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         LocalDate from = ym.atDay(1);
         LocalDate to = ym.atEndOfMonth();
 
@@ -666,6 +674,7 @@ public class AttendanceService {
 
         TodayShiftStatus dto = new TodayShiftStatus(employee.getId(), employee.getName(), date.toString(), ShiftCodeService.toDto(shiftCode, null), state);
         if (employee.getStaffArea() != null) dto.staffArea(employee.getStaffArea());
+        dto.noTerminalPin(employee.getEnrollmentNumber() == null);
         // Every branch above leaves referenceTime as clock-zone (Bangkok) wall-clock - punchAt and
         // the interval starts alike - so it's zoned here once, never TimestampFormat.toUtc(), which
         // would only label those digits as UTC (see that utility's own javadoc).

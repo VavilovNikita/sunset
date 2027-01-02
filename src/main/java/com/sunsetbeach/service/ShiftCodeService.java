@@ -58,6 +58,7 @@ public class ShiftCodeService {
     // the admin can freely override (see computeSuggestedColorHex) - not a claim of exactness.
     private static final Map<FillColor, String> FILL_COLOR_HEX = Map.of(FillColor.YELLOW, "#FFFF00", FillColor.BLUE, "#ADD8E6");
 
+    private final TransactionLock transactionLock;
     private final ShiftCodeRepository shiftCodeRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
@@ -73,7 +74,9 @@ public class ShiftCodeService {
             RosterImportShiftColorMappingRepository colorMappingRepository,
             RosterEntryRepository rosterEntryRepository,
             EmployeePatternRepository employeePatternRepository,
-            Clock clock) {
+            Clock clock,
+            TransactionLock transactionLock) {
+        this.transactionLock = transactionLock;
         this.shiftCodeRepository = shiftCodeRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
@@ -154,6 +157,7 @@ public class ShiftCodeService {
      */
     @Transactional
     public ShiftCode create(ShiftCodeCreateInput input, String actorUserId, boolean mayChangeCertificate) {
+        transactionLock.hold("shift-code");
         List<ShiftCodeEntity> same = shiftCodeRepository.findAll().stream()
                 .filter(c -> c.getStaffArea() == input.getStaffArea() && c.getCode().equalsIgnoreCase(input.getCode()))
                 .toList();

@@ -219,12 +219,12 @@ public class RevenueExportService {
     private static final String[] SUMMARY_COLUMNS = {
         "Date",
         "POS cash", "POS card", "POS other", "POS received",
-        "Room charges settled - cash", "Room charges settled - card", "Room charges settled - other", "Room charges settled",
+        "Payments for bookings - cash", "Payments for bookings - card", "Payments for bookings - other", "Payments for bookings",
         "Total collected",
         "POS charged to rooms (not collected)"
     };
 
-    /** Returns the period's grand total (POS received + room charges settled), for the audit entry. */
+    /** Returns the period's grand total (POS received + payments for bookings), for the audit entry. */
     private BigDecimal writeSummarySheet(XSSFWorkbook workbook, Styles styles, Map<LocalDate, DayTotals> days) {
         XSSFSheet sheet = workbook.createSheet("Summary");
         writeHeader(sheet, 0, SUMMARY_COLUMNS, styles.header);
@@ -248,7 +248,7 @@ public class RevenueExportService {
         String[] notes = {
             "Days are Asia/Bangkok calendar days.",
             "POS received = POS payments by cash, card or other. POS charged to rooms is money moved onto a guest's room folio when an order was closed to the room - nothing was collected, so it is in no total.",
-            "Room charges settled = money collected at the desk against a booking (folio payments): room-charged POS orders and, when the guest paid the room at the desk, the room itself. This is where that money is counted, once, when it is collected.",
+            "Payments for bookings = money collected at the desk against a booking (folio payments): room-charged POS orders and, when the guest paid the room at the desk, the room itself. This is where that money is counted, once, when it is collected.",
             "An older booking marked paid without a recorded payment is NOT in any total: there is no date or amount for that money. Today a booking becomes paid only with a payment, and an OTA prepayment or a bank transfer is recorded as \"other\".",
             "No tax breakdown - all amounts are gross, as received.",
         };
@@ -317,10 +317,10 @@ public class RevenueExportService {
         sheet.createFreezePane(0, 1);
     }
 
-    // --- Sheet 3: Room charge settlements -----------------------------------------------------
+    // --- Sheet 3: Booking payments -----------------------------------------------------
 
     private void writeFolioPaymentsSheet(XSSFWorkbook workbook, Styles styles, List<FolioPaymentEntity> folioPayments, Map<String, BookingEntity> bookings, Rooms rooms) {
-        XSSFSheet sheet = workbook.createSheet("Room charge settlements");
+        XSSFSheet sheet = workbook.createSheet("Booking payments");
         String[] columns = {"Date", "Time", "Method", "Amount", "Booking", "Guest", "Room", "Type", "Reason"};
         writeHeader(sheet, 0, columns, styles.header);
 
@@ -358,7 +358,7 @@ public class RevenueExportService {
         XSSFSheet sheet = workbook.createSheet("Paid bookings (info)");
         Cell note = sheet.createRow(0).createCell(0);
         note.setCellValue("For reference only, not in any total. Bookings that are paid now and whose check-out falls in this period, with the price of the stay. "
-                + "The money itself is on the \"Room charge settlements\" sheet, on the day it was taken, which can be in another period. "
+                + "The money itself is on the \"Booking payments\" sheet, on the day it was taken, which can be in another period. "
                 + "Only older bookings marked paid without a recorded payment have no row there.");
         note.setCellStyle(styles.note);
 

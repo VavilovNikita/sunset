@@ -124,7 +124,7 @@ public class MedicalCertificateService {
         LocalDate from = fromText == null ? null : LocalDate.parse(fromText);
         LocalDate to = toText == null ? null : LocalDate.parse(toText);
         if (from != null && to != null && from.isAfter(to)) {
-            throw new BadRequestException("from must be on or before to");
+            throw new BadRequestException("The To date can't be before the From date.");
         }
         Specification<MedicalCertificateEntity> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();

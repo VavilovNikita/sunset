@@ -46,6 +46,8 @@ public class TodayShiftStatus {
 
   private Boolean unscheduled;
 
+  private Boolean noTerminalPin;
+
   public TodayShiftStatus() {
     super();
   }
@@ -213,6 +215,25 @@ public class TodayShiftStatus {
     this.unscheduled = unscheduled;
   }
 
+  public TodayShiftStatus noTerminalPin(Boolean noTerminalPin) {
+    this.noTerminalPin = noTerminalPin;
+    return this;
+  }
+
+  /**
+   * True when the employee has no fingerprint-terminal PIN, so a scan of theirs cannot be recognised: `LATE` or `MISSED` then says nothing about them, and no late or absence message is sent. 
+   * @return noTerminalPin
+   */
+  
+  @JsonProperty("noTerminalPin")
+  public Boolean getNoTerminalPin() {
+    return noTerminalPin;
+  }
+
+  public void setNoTerminalPin(Boolean noTerminalPin) {
+    this.noTerminalPin = noTerminalPin;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -229,7 +250,8 @@ public class TodayShiftStatus {
         Objects.equals(this.shiftCode, todayShiftStatus.shiftCode) &&
         Objects.equals(this.state, todayShiftStatus.state) &&
         equalsNullable(this.referenceTime, todayShiftStatus.referenceTime) &&
-        Objects.equals(this.unscheduled, todayShiftStatus.unscheduled);
+        Objects.equals(this.unscheduled, todayShiftStatus.unscheduled) &&
+        Objects.equals(this.noTerminalPin, todayShiftStatus.noTerminalPin);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -238,7 +260,7 @@ public class TodayShiftStatus {
 
   @Override
   public int hashCode() {
-    return Objects.hash(employeeUserId, employeeName, date, hashCodeNullable(staffArea), shiftCode, state, hashCodeNullable(referenceTime), unscheduled);
+    return Objects.hash(employeeUserId, employeeName, date, hashCodeNullable(staffArea), shiftCode, state, hashCodeNullable(referenceTime), unscheduled, noTerminalPin);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -260,6 +282,7 @@ public class TodayShiftStatus {
     sb.append("    state: ").append(toIndentedString(state)).append("\n");
     sb.append("    referenceTime: ").append(toIndentedString(referenceTime)).append("\n");
     sb.append("    unscheduled: ").append(toIndentedString(unscheduled)).append("\n");
+    sb.append("    noTerminalPin: ").append(toIndentedString(noTerminalPin)).append("\n");
     sb.append("}");
     return sb.toString();
   }

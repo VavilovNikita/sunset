@@ -314,7 +314,7 @@ public class AuditLogService {
         LocalDate fromDate = from != null ? HotelDay.requireSensible("from", LocalDate.parse(from)) : null;
         LocalDate toDate = to != null ? HotelDay.requireSensible("to", LocalDate.parse(to)) : null;
         if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
-            throw new BadRequestException("from must be on or before to");
+            throw new BadRequestException("The To date can't be before the From date.");
         }
 
         int pageNumber = page != null ? page : 0;

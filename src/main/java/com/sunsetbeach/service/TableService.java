@@ -38,6 +38,7 @@ public class TableService {
 
     private static final List<OrderStatus> OPEN_STATUSES = List.of(OrderStatus.OPEN, OrderStatus.SENT);
 
+    private final TransactionLock transactionLock;
     private final TableRepository tableRepository;
     private final OrderRepository orderRepository;
     private final TableMapper tableMapper;
@@ -51,7 +52,9 @@ public class TableService {
             TableMapper tableMapper,
             AuditLogService auditLogService,
             SpaAppointmentRepository spaAppointmentRepository,
-            Clock clock) {
+            Clock clock,
+            TransactionLock transactionLock) {
+        this.transactionLock = transactionLock;
         this.spaAppointmentRepository = spaAppointmentRepository;
         this.clock = clock;
         this.tableRepository = tableRepository;
@@ -107,6 +110,7 @@ public class TableService {
     /** Two "T5" in one zone are one table to everybody: the order goes to the wrong one. Case and spacing don't tell them apart. */
     private void requireLabelFree(TableInput input, String exceptId) {
         String wanted = nameKey(input.getLabel());
+        transactionLock.hold("table-label");
         tableRepository.findByZone(input.getZone()).stream()
                 .filter(t -> !t.getId().equals(exceptId) && nameKey(t.getLabel()).equals(wanted))
                 .findFirst()

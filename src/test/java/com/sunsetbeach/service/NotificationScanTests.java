@@ -378,8 +378,48 @@ class NotificationScanTests extends NotificationTestBase {
 
         var onTime = notificationsOf(director, "ABSENT").stream().filter(n -> n.getMessageKey().equals("ARRIVED_ON_TIME")).toList();
         assertThat(onTime).hasSize(1);
-        assertThat(onTime.get(0).getText()).startsWith("Somchai clocked in at 08:55, on time. The absence message was a mistake.");
+        assertThat(onTime.get(0).getText()).startsWith("Somchai clocked in at 08:55, on time. The earlier message was a mistake.");
         assertThat(notificationsOf(director, "ABSENT")).hasSize(2);
+    }
+
+    /** A late message that was wrong is taken back for everybody who got it; one that was right is not. */
+    @Test
+    void aWrongLateMessage_isTakenBack_forThePersonToo() {
+        roster(employee, nineToFive(), manager);
+        at("09:15");
+        scanService.runOnce();
+        punchIn(employee, "08:58", manager);
+        scanService.runOnce();
+        scanService.runOnce();
+
+        assertThat(notificationsOf(employee, "LATE")).hasSize(2);
+        assertThat(notificationsOf(employee, "LATE")).anyMatch(n -> n.getText().startsWith("You clocked in at 08:58, on time."));
+        assertThat(notificationsOf(supervisor, "LATE")).anyMatch(n -> n.getText().startsWith("Somchai clocked in at 08:58, on time."));
+        assertThat(notificationsOf(director)).isEmpty();
+    }
+
+    @Test
+    void aRealLateness_getsNoSecondMessage() {
+        roster(employee, nineToFive(), manager);
+        at("09:30");
+        scanService.runOnce();
+        punchIn(employee, "09:28", manager);
+        scanService.runOnce();
+
+        assertThat(notificationsOf(employee)).hasSize(1);
+        assertThat(notificationsOf(supervisor)).hasSize(1);
+    }
+
+    @Test
+    void someoneWithoutATerminalPin_isNeverReportedLateOrAbsent() {
+        employee.setEnrollmentNumber(null);
+        userRepository.saveAndFlush(employee);
+        roster(employee, nineToFive(), manager);
+        at("12:00");
+        scanService.runOnce();
+
+        assertThat(notificationsOf(employee)).isEmpty();
+        assertThat(notificationsOf(director)).isEmpty();
     }
 
     @Test
@@ -421,7 +461,7 @@ class NotificationScanTests extends NotificationTestBase {
         assertThat(notificationsOf(supervisor, "LATE")).isEmpty();
         assertThat(notificationsOf(director, "ABSENT")).isEmpty();
         assertThat(notificationsOf(director, "TERMINAL_OFFLINE")).hasSize(1);
-        assertThat(notificationsOf(director, "TERMINAL_OFFLINE").get(0).getText()).contains("Front desk terminal").contains("has not responded since 09:00");
+        assertThat(notificationsOf(director, "TERMINAL_OFFLINE").get(0).getText()).contains("Front desk terminal").contains("has sent no punches since 09:00");
     }
 
     @Test

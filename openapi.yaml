@@ -7107,7 +7107,7 @@ paths:
           Closing an order to a room collects no money, it moves the amount onto the booking's
           folio (see `GET /payments/summary`).
 
-        - **Room charges settled** (the column keeps its old name): `FolioPayment` rows, i.e. money
+        - **Payments for bookings**: `FolioPayment` rows, i.e. money
           collected at the desk against a booking - room-charged POS orders and, since folio
           payments can cover it, the room itself. This is where a room-charged order's money is
           counted, once, when it is actually collected.
@@ -7118,12 +7118,12 @@ paths:
         every `Payment` in the range, `ROOM_CHARGE` included and marked as not counted, with the
         order's receipt number ("#1234"), its table and, for an order charged to a room, the guest
         and the room they were in that day (otherwise the guest name typed on the order, if any).
-        "Room charge settlements": every `FolioPayment` in the range, with the booking's number as the
+        "Booking payments": every `FolioPayment` in the range, with the booking's number as the
         guest sees it ("#" and the last 8 characters of its id), its `guestName` (the name
         stored on the booking, not a live guest-card lookup) and the room. "Paid bookings (info)":
         bookings whose status is `PAID` now and whose check-out falls in the range, with their rooms
         and `totalPrice`. That sheet is for reference only and none of it is added to any total: the
-        money for those rooms is on "Room charge settlements", on the day it was taken. No row shows an
+        money for those rooms is on "Booking payments", on the day it was taken. No row shows an
         internal id.
 
 
@@ -7146,7 +7146,7 @@ paths:
           description: Inclusive end date (Asia/Bangkok).
       responses:
         "200":
-          description: The .xlsx workbook (Summary, POS payments, Room charge settlements, Paid bookings (info)).
+          description: The .xlsx workbook (Summary, POS payments, Booking payments, Paid bookings (info)).
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema:
@@ -16447,6 +16447,8 @@ components:
           type: string
         reportedByEmail:
           type: string
+        reportedByName:
+          type: string
         photos:
           type: array
           items:
@@ -19904,8 +19906,10 @@ components:
 
     PriceRangeInput:
       type: object
-      description: Body of `priceRangeSchema`. Upserts one `RatePlan` row per day in `[from, to]`.
-      required: [from, to, price]
+      description: >
+        Body of `priceRangeSchema`. Upserts one `RatePlan` row per day in `[from, to]`, or removes those rows
+        (`useBasePrice`). Exactly one of `price` and `useBasePrice: true` is needed (400 on `price`).
+      required: [from, to]
       properties:
         from:
           type: string
@@ -19918,6 +19922,9 @@ components:
           minimum: 0
           exclusiveMinimum: true
           description: Coerced to a number server-side (`z.coerce.number()`); a numeric string is also accepted.
+        useBasePrice:
+          type: boolean
+          description: True takes the special prices of these nights off, so they follow the room's base price again. `updated` counts the nights that had one.
         weekdays:
           type: array
           items:
@@ -20883,6 +20890,12 @@ components:
             (opening float + cash payments + cash folio payments of the shift) - the note says why
             the drawer is over or short. Also required when `closingCashCounted` is omitted: it says why
             the cash was not counted. Optional only when the drawer matches.
+        expectedCash:
+          type: string
+          pattern: '^-?\d+(\.\d+)?$'
+          description: >
+            The expected cash that was on the screen when the cashier confirmed. If money was taken into or out of
+            the shift since, the close is a 409 naming the new figure and nothing is closed. Omitted = not compared.
 
     ShiftTotals:
       type: object
@@ -22163,6 +22176,12 @@ components:
         locked:
           type: boolean
           description: '"Do not move" - see `PATCH /roster/entries/{id}/lock`.'
+        warning:
+          x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: >
+            Only on the answer to a create, move or reassign: this shift overlaps the employee's shift of the day
+            before or after (a night shift runs into the next day). The change is saved; absent when nothing overlaps.
         pendingShiftRequestId:
           x-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
@@ -23897,6 +23916,11 @@ components:
             True when this row has no `RosterEntry` behind it - the employee punched today without
             being rostered, and `shiftCode` is the `OP` fallback described above, not a plan.
             Always present; false for every rostered row.
+        noTerminalPin:
+          type: boolean
+          description: >
+            True when the employee has no fingerprint-terminal PIN, so a scan of theirs cannot be recognised: `LATE`
+            or `MISSED` then says nothing about them, and no late or absence message is sent.
 
     ServerTime:
       type: object

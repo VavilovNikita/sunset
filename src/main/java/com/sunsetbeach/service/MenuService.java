@@ -46,6 +46,7 @@ public class MenuService {
 
     private static final List<MenuDepartment> FOOD_FIRST = List.of(MenuDepartment.KITCHEN, MenuDepartment.BAR, MenuDepartment.SPA);
 
+    private final TransactionLock transactionLock;
     private final MenuItemRepository menuItemRepository;
     private final MenuCategoryPositionRepository categoryPositionRepository;
     private final MenuItemMapper menuItemMapper;
@@ -62,7 +63,9 @@ public class MenuService {
             AuditLogService auditLogService,
             ImageUploadValidator imageUploadValidator,
             RemoteImageDownloader remoteImageDownloader,
-            @Value("${app.uploads.root}") String uploadsRoot) {
+            @Value("${app.uploads.root}") String uploadsRoot,
+            TransactionLock transactionLock) {
+        this.transactionLock = transactionLock;
         this.menuItemRepository = menuItemRepository;
         this.categoryPositionRepository = categoryPositionRepository;
         this.menuItemMapper = menuItemMapper;
@@ -312,6 +315,7 @@ public class MenuService {
 
     /** One name twice in a menu tab, usually at two prices: nobody can tell which one they are pressing. Case and spacing don't tell them apart. */
     private void requireNameFree(MenuItemInput input, String exceptId) {
+        transactionLock.hold("menu-item-name");
         menuItemRepository.findAll().stream()
                 .filter(i -> !i.getId().equals(exceptId))
                 .filter(i -> key(i.getName()).equals(key(input.getName())) && key(i.getCategory()).equals(key(input.getCategory())))

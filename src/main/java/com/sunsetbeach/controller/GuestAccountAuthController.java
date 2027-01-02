@@ -57,8 +57,9 @@ public class GuestAccountAuthController {
     @PostMapping("/guest-auth/register")
     public GuestAccountMessage register(@Valid @RequestBody GuestAccountRegisterInput input, HttpServletRequest httpRequest) {
         String ip = ClientIpResolver.resolve(httpRequest);
-        authRateLimiter.checkAllowedAndRecordForEmail(ip, input.getEmail());
-        guestAccountService.register(input);
+        if (authRateLimiter.checkAllowedAndRecordForEmail(ip, input.getEmail())) {
+            guestAccountService.register(input);
+        }
         return new GuestAccountMessage("If this email isn't already registered, we've sent a verification link.");
     }
 
@@ -73,8 +74,9 @@ public class GuestAccountAuthController {
     @PostMapping("/guest-auth/resend-verification")
     public GuestAccountMessage resendVerification(@Valid @RequestBody GuestAccountResendVerificationInput input, HttpServletRequest httpRequest) {
         String ip = ClientIpResolver.resolve(httpRequest);
-        authRateLimiter.checkAllowedAndRecordForEmail(ip, input.getEmail());
-        guestAccountService.resendVerification(input.getEmail());
+        if (authRateLimiter.checkAllowedAndRecordForEmail(ip, input.getEmail())) {
+            guestAccountService.resendVerification(input.getEmail());
+        }
         return new GuestAccountMessage("If this email has a pending verification, we've sent a new link.");
     }
 
@@ -109,8 +111,9 @@ public class GuestAccountAuthController {
     @PostMapping("/guest-auth/forgot-password")
     public GuestAccountMessage forgotPassword(@Valid @RequestBody GuestAccountForgotPasswordInput input, HttpServletRequest httpRequest) {
         String ip = ClientIpResolver.resolve(httpRequest);
-        authRateLimiter.checkAllowedAndRecordForEmail(ip, input.getEmail());
-        guestAccountService.requestPasswordReset(input.getEmail());
+        if (authRateLimiter.checkAllowedAndRecordForEmail(ip, input.getEmail())) {
+            guestAccountService.requestPasswordReset(input.getEmail());
+        }
         return new GuestAccountMessage("If this email has an account, we've sent a link to reset the password.");
     }
 

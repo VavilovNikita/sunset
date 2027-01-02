@@ -150,6 +150,12 @@ class GuestServiceTests extends AbstractIntegrationTest {
     // --- search -------------------------------------------------------------------------------
 
     @Test
+    void anEmailThatIsNone_isRefused() {
+        assertThatThrownBy(() -> guestService.create(new GuestCreateInput("Bad Email " + UUID.randomUUID()).email("not an email")))
+                .isInstanceOf(com.sunsetbeach.error.ValidationException.class);
+    }
+
+    @Test
     void search_matchesByNameEmailOrPhone_caseInsensitively() {
         String unique = UUID.randomUUID().toString();
         Guest byName = createGuest("Jane Doe " + unique, null, null);

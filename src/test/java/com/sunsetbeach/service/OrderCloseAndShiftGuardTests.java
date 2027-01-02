@@ -127,6 +127,19 @@ class OrderCloseAndShiftGuardTests extends AbstractIntegrationTest {
         assertThat(orderService.getById(empty.getId()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
     }
 
+    /** The cashier confirmed against one figure and a payment came in meanwhile: nothing is closed until they have seen the new one. */
+    @Test
+    void closeShift_refusesAnExpectedCashThatIsNoLongerTrue() {
+        Shift shift = shiftService.open(cashier.getId(), new ShiftOpenInput().openingCashFloat(new BigDecimal("500")));
+        ShiftCloseInput stale = new ShiftCloseInput().closingCashCounted(new BigDecimal("400")).expectedCash("400.00").notes("test");
+
+        assertThatThrownBy(() -> shiftService.close(shift.getId(), stale, cashier.getId(), Role.CASHIER))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("฿500");
+
+        Shift closed = shiftService.close(shift.getId(), new ShiftCloseInput().closingCashCounted(new BigDecimal("500")).expectedCash("500"), cashier.getId(), Role.CASHIER);
+        assertThat(closed.getStatus()).isEqualTo(com.sunsetbeach.model.ShiftStatus.CLOSED);
+    }
+
     // --- Issue 2: Payment.amount is always Order.total, never client-supplied ---
 
     @Test

@@ -51,6 +51,8 @@ public class MaintenanceTask {
 
   private String reportedByEmail;
 
+  private String reportedByName;
+
   @Valid
   private List<String> photos = new ArrayList<>();
 
@@ -311,6 +313,25 @@ public class MaintenanceTask {
     this.reportedByEmail = reportedByEmail;
   }
 
+  public MaintenanceTask reportedByName(String reportedByName) {
+    this.reportedByName = reportedByName;
+    return this;
+  }
+
+  /**
+   * Get reportedByName
+   * @return reportedByName
+   */
+  
+  @JsonProperty("reportedByName")
+  public String getReportedByName() {
+    return reportedByName;
+  }
+
+  public void setReportedByName(String reportedByName) {
+    this.reportedByName = reportedByName;
+  }
+
   public MaintenanceTask photos(List<String> photos) {
     this.photos = photos;
     return this;
@@ -397,6 +418,7 @@ public class MaintenanceTask {
         Objects.equals(this.blockToDate, maintenanceTask.blockToDate) &&
         Objects.equals(this.reportedByUserId, maintenanceTask.reportedByUserId) &&
         Objects.equals(this.reportedByEmail, maintenanceTask.reportedByEmail) &&
+        Objects.equals(this.reportedByName, maintenanceTask.reportedByName) &&
         Objects.equals(this.photos, maintenanceTask.photos) &&
         Objects.equals(this.createdAt, maintenanceTask.createdAt) &&
         Objects.equals(this.closedAt, maintenanceTask.closedAt);
@@ -404,7 +426,7 @@ public class MaintenanceTask {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomUnitId, roomId, roomName, unitLabel, description, status, blockId, blockFromDate, blockToDate, reportedByUserId, reportedByEmail, photos, createdAt, closedAt);
+    return Objects.hash(id, roomUnitId, roomId, roomName, unitLabel, description, status, blockId, blockFromDate, blockToDate, reportedByUserId, reportedByEmail, reportedByName, photos, createdAt, closedAt);
   }
 
   @Override
@@ -423,6 +445,7 @@ public class MaintenanceTask {
     sb.append("    blockToDate: ").append(toIndentedString(blockToDate)).append("\n");
     sb.append("    reportedByUserId: ").append(toIndentedString(reportedByUserId)).append("\n");
     sb.append("    reportedByEmail: ").append(toIndentedString(reportedByEmail)).append("\n");
+    sb.append("    reportedByName: ").append(toIndentedString(reportedByName)).append("\n");
     sb.append("    photos: ").append(toIndentedString(photos)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("    closedAt: ").append(toIndentedString(closedAt)).append("\n");

@@ -38,12 +38,20 @@ public class GlobalExceptionHandler {
             if (error instanceof FieldError fieldError) {
                 fieldErrors
                         .computeIfAbsent(fieldError.getField(), key -> new ArrayList<>())
-                        .add(fieldError.getDefaultMessage());
+                        .add(inWords(fieldError));
             } else {
                 formErrors.add(error.getDefaultMessage());
             }
         });
         return ResponseEntity.badRequest().body(toValidationError(formErrors, fieldErrors));
+    }
+
+    /** ValidationMessages.properties counts characters; for a list the constraint counts its items. */
+    private static String inWords(FieldError error) {
+        if ("Size".equals(error.getCode()) && error.getRejectedValue() instanceof java.util.Collection<?> list) {
+            return list.isEmpty() ? "Choose at least one." : "There are too many or too few of them.";
+        }
+        return error.getDefaultMessage();
     }
 
     @ExceptionHandler(ValidationException.class)

@@ -662,7 +662,7 @@ public class ShiftChangeRequestService {
     public List<ShiftChangeRequest> list(
             ShiftChangeRequestStatus status, LocalDate from, LocalDate to, String employeeUserId, UserEntity caller) {
         if (from != null && to != null && from.isAfter(to)) {
-            throw new BadRequestException("from must be on or before to");
+            throw new BadRequestException("The To date can't be before the From date.");
         }
         Specification<ShiftChangeRequestEntity> spec = (root, query, cb) -> {
             List<Predicate> p = new ArrayList<>();

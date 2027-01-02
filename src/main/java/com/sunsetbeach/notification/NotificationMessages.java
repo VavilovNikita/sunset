@@ -20,6 +20,10 @@ public final class NotificationMessages {
         ABSENT,
         ARRIVED_AFTER_ABSENT,
         ARRIVED_ON_TIME,
+        /** To the employee who was told "you are late" although they were not. */
+        ARRIVED_ON_TIME_SELF,
+        /** Absent for the first half of a split shift, here for the second. */
+        ARRIVED_SECOND_HALF,
         BLOCK_CREATED,
         BLOCK_LAST_DAY,
         BLOCK_EXPIRED_OPEN,
@@ -54,7 +58,7 @@ public final class NotificationMessages {
         REJ_NOT_A_SHIFT, REJ_REASON_REQUIRED,
         DAY_TITLE, DAY_NO_SHIFT, DAY_SHIFT, DAY_STATE, DAY_TERMINAL_DOWN, DAY_PUNCHES, DAY_NO_PUNCHES, DAY_IN, DAY_OUT,
         STATE_NOT_YET_ARRIVED, STATE_ON_SHIFT, STATE_FINISHED, STATE_SCHEDULED, STATE_ARRIVING_SOON, STATE_LATE, STATE_BETWEEN_SHIFTS, STATE_MISSED,
-        MONTH_SUMMARY,
+        MONTH_SUMMARY, MONTH_INCOMPLETE,
         REQUESTS_TITLE, REQUESTS_NONE, REQUEST_LINE, STATUS_PENDING, STATUS_APPROVED, STATUS_REJECTED, STATUS_CANCELLED, STATUS_EXPIRED,
         SETTINGS_TEXT, WORD_ON, WORD_OFF, LANG_CHANGED, EVE_CHANGED,
         PENDING_TITLE, PENDING_NONE, PENDING_ITEM, REJECT_ASK, REJECT_ASK_TEXT, BTN_ADD_REASON, TOAST_APPROVED, TOAST_REJECTED, TOAST_ALREADY,
@@ -101,9 +105,17 @@ public final class NotificationMessages {
                 "{name} มาถึงเวลา {time} (สาย {minutes} นาที)\n{link}",
                 "{name} пришёл в {time} (опоздание {minutes} мин).\n{link}");
         add(Key.ARRIVED_ON_TIME,
-                "{name} clocked in at {time}, on time. The absence message was a mistake.\n{link}",
-                "{name} สแกนเข้างานเวลา {time} ตรงเวลา ข้อความแจ้งว่ายังไม่มาทำงานก่อนหน้านี้ไม่ถูกต้อง\n{link}",
-                "{name}: отметка в {time}, вовремя. Сообщение о неявке было ошибочным.\n{link}");
+                "{name} clocked in at {time}, on time. The earlier message was a mistake.\n{link}",
+                "{name} สแกนเข้างานเวลา {time} ตรงเวลา ข้อความแจ้งเตือนก่อนหน้านี้ไม่ถูกต้อง\n{link}",
+                "{name}: отметка в {time}, вовремя. Прежнее сообщение было ошибочным.\n{link}");
+        add(Key.ARRIVED_ON_TIME_SELF,
+                "You clocked in at {time}, on time. The message that you are late was a mistake.\n{link}",
+                "คุณสแกนเข้างานเวลา {time} ตรงเวลา ข้อความแจ้งว่าคุณมาสายก่อนหน้านี้ไม่ถูกต้อง\n{link}",
+                "Ваша отметка в {time}, вовремя. Сообщение об опоздании было ошибочным.\n{link}");
+        add(Key.ARRIVED_SECOND_HALF,
+                "{name} clocked in at {time} for the second part of the shift.\n{link}",
+                "{name} สแกนเข้างานเวลา {time} สำหรับช่วงที่สองของกะ\n{link}",
+                "{name}: отметка в {time}, вторая часть смены.\n{link}");
         add(Key.BLOCK_CREATED,
                 "Room {room} is blocked from {from} to {to}. Responsible: {function}.\n{link}",
                 "ห้อง {room} ถูกปิดตั้งแต่ {from} ถึง {to} ผู้รับผิดชอบ: {function}\n{link}",
@@ -117,9 +129,9 @@ public final class NotificationMessages {
                 "ห้อง {room}: การปิดห้องสิ้นสุดเมื่อ {to} แต่งานซ่อมบำรุงยังไม่เสร็จ กรุณาปิดงานหรือขยายเวลา\n{link}",
                 "Комната {room}: блок закончился {to}, но задача обслуживания всё ещё не закрыта. Закройте задачу или продлите блок.\n{link}");
         add(Key.TERMINAL_OFFLINE,
-                "Attendance terminal \"{device}\" has not responded since {time}. Late and absence alerts are paused until it is back.\n{link}",
-                "เครื่องสแกนนิ้ว \"{device}\" ไม่ตอบสนองตั้งแต่ {time} การแจ้งเตือนการมาสายและการขาดงานหยุดชั่วคราวจนกว่าจะกลับมาทำงาน\n{link}",
-                "Терминал посещаемости «{device}» не отвечает с {time}. Уведомления об опозданиях и отсутствии приостановлены, пока он не вернётся.\n{link}");
+                "Attendance terminal \"{device}\" has sent no punches since {time}: it does not respond, or its log is empty. Late and absence alerts are paused until it is back.\n{link}",
+                "เครื่องสแกนนิ้ว \"{device}\" ไม่ส่งข้อมูลตั้งแต่ {time} (ไม่ตอบสนอง หรือไม่มีข้อมูลในเครื่อง) การแจ้งเตือนการมาสายและการขาดงานหยุดชั่วคราวจนกว่าจะกลับมาทำงาน\n{link}",
+                "Терминал посещаемости «{device}» не передаёт отметки с {time}: не отвечает или его журнал пуст. Уведомления об опозданиях и отсутствии приостановлены, пока он не вернётся.\n{link}");
         add(Key.TERMINAL_ONLINE,
                 "Attendance terminal \"{device}\" is back online. Late and absence alerts are active again.\n{link}",
                 "เครื่องสแกนนิ้ว \"{device}\" กลับมาออนไลน์แล้ว การแจ้งเตือนการมาสายและการขาดงานกลับมาทำงานตามปกติ\n{link}",

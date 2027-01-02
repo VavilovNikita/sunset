@@ -92,6 +92,7 @@ public class GuestService {
         GuestEntity entity = new GuestEntity();
         guestMapper.applyCreate(entity, input);
         requireDateOfBirthNotInFuture(entity);
+        requireEmail(entity.getEmail());
         GuestEntity saved = guestRepository.saveAndFlush(entity);
         auditLogService.record(AuditAction.GUEST_CREATED, AuditEntityType.GUEST, saved.getId(), "Guest " + saved.getName() + " created");
         return guestMapper.toDto(saved);
@@ -101,9 +102,14 @@ public class GuestService {
     public Guest update(String id, GuestUpdateInput input) {
         GuestEntity entity = findEntity(id);
         String oldName = entity.getName();
+        String oldEmail = entity.getEmail();
         boolean wasVip = entity.isVip();
         guestMapper.applyUpdate(entity, input);
         requireDateOfBirthNotInFuture(entity);
+        // Only a changed one: a card with an old, broken address can still have its phone corrected.
+        if (!java.util.Objects.equals(oldEmail, entity.getEmail())) {
+            requireEmail(entity.getEmail());
+        }
         GuestEntity saved = guestRepository.saveAndFlush(entity);
         boolean renamed = !oldName.equals(saved.getName());
         // A VIP change is called out on its own, same reasoning as UserService#updateName's
@@ -117,6 +123,14 @@ public class GuestService {
         }
         auditLogService.record(AuditAction.GUEST_UPDATED, AuditEntityType.GUEST, saved.getId(), summary);
         return guestMapper.toDto(saved);
+    }
+
+    private static final java.util.regex.Pattern EMAIL = java.util.regex.Pattern.compile("[^@\\s]+@[^@\\s.]+(\\.[^@\\s.]+)+");
+
+    private static void requireEmail(String email) {
+        if (email != null && !email.isBlank() && !EMAIL.matcher(email.trim()).matches()) {
+            throw ValidationException.field("email", "Invalid email");
+        }
     }
 
     /** Today (hotel-local, via the shared {@link Clock}) is allowed; tomorrow is not. */
