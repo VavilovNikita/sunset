@@ -1080,7 +1080,9 @@ public class BookingService {
         String roomUnitId = BookingInputRules.requireRoomUnitIdPresent(input.getRoomUnitId());
 
         BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
-        requireStayNotEnded(before);
+        if (!earlyDeparture) { // the check-out's own change, and the release of nights a departed guest still holds
+            requireStayNotEnded(before);
+        }
         requireMayMoveArrival(before, checkIn, mayBackdate);
         LocalDate oldCheckIn = before.getCheckIn();
         LocalDate oldCheckOut = before.getCheckOut();

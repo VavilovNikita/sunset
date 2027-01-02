@@ -53,4 +53,17 @@ class NotificationRetentionTests extends NotificationTestBase {
         retention.purge();
         assertThat(notificationsOf(person)).isEmpty();
     }
+
+    /** The nightly run calls purge on itself: with the transaction on the proxy only, it failed every night. */
+    @Test
+    void theNightlySweepItself_removesTheOldOnes() {
+        settings(s -> s.setQuietHoursEnabled(false));
+        UserEntity person = user("Nok", Role.WAITER);
+        raiseAt("2033-01-01T10:00", "R:sweep", person);
+        clock.set("2033-04-02T10:00");
+
+        retention.sweep();
+
+        assertThat(notificationsOf(person)).isEmpty();
+    }
 }

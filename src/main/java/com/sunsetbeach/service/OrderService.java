@@ -8,6 +8,7 @@ import com.sunsetbeach.entity.OrderItemVoidEntity;
 import com.sunsetbeach.entity.PaymentEntity;
 import com.sunsetbeach.entity.ShiftEntity;
 import com.sunsetbeach.entity.SpaAppointmentEntity;
+import com.sunsetbeach.entity.SpaAppointmentOrderEntity;
 import com.sunsetbeach.entity.TableEntity;
 import com.sunsetbeach.entity.UserEntity;
 import com.sunsetbeach.error.ConflictException;
@@ -265,13 +266,24 @@ public class OrderService {
     /**
      * The unconditional override for {@code SpaAppointment.orderId} - see that field's own
      * openapi.yaml description. An id that doesn't resolve to a real appointment is silently
-     * ignored, same "don't let a side link fail the write it rides on" spirit as printing/audit;
-     * order creation is never blocked by this. Deliberately has none of
+     * ignored. An appointment that already has an order of its own is refused (409): a second bill for one
+     * appointment took the link from the first and charged the guest twice. A cancelled order bills nothing, so it
+     * may be replaced. The appointment is locked, so of two desks billing at once one is told. Deliberately has none of
      * {@link #autoLinkSpaAppointment}'s gates (zone, item content, time/count matching) - staff
      * naming a specific appointment is the case those gates exist to be overridden by.
      */
     private void linkExplicitSpaAppointment(String spaAppointmentId, String orderId) {
-        spaAppointmentRepository.findById(spaAppointmentId).ifPresent(appointment -> {
+        spaAppointmentRepository.findByIdForUpdate(spaAppointmentId).ifPresent(appointment -> {
+            Stream.concat(
+                            Stream.ofNullable(appointment.getOrderId()),
+                            spaAppointmentOrderRepository.findBySpaAppointmentId(spaAppointmentId).stream().map(SpaAppointmentOrderEntity::getOrderId))
+                    .map(id -> orderRepository.findById(id).orElse(null))
+                    .filter(o -> o != null && o.getStatus() != OrderStatus.CANCELLED)
+                    .findFirst()
+                    .ifPresent(o -> {
+                        throw new ConflictException("This appointment already has order #" + o.getNumber()
+                                + (o.getStatus() == OrderStatus.PAID ? ", which is paid." : ".") + " Open that order instead of a new one.");
+                    });
             appointment.setOrderId(orderId);
             spaAppointmentRepository.save(appointment);
         });
@@ -484,6 +496,10 @@ public class OrderService {
             MenuItemEntity menuItem = menuItemRepository
                     .findById(input.getMenuItemId())
                     .orElseThrow(() -> new NotFoundException("Menu item not found: " + input.getMenuItemId()));
+            // Food and drinks only: a treatment taken off the menu today may still have to be billed for yesterday.
+            if (!menuItem.isAvailable() && menuItem.getDepartment() != MenuDepartment.SPA) {
+                throw new ConflictException(menuItem.getName() + " is sold out. Nothing was added.");
+            }
             String note = OrderInputRules.normalizeNote(input.getNote().orElse(null));
             OrderInputRules.requireLineQuantity(input.getQuantity());
 
@@ -615,6 +631,11 @@ public class OrderService {
 
         List<OrderItemEntity> items = orderItemRepository.findByOrderId(id);
         order.setTotal(OrderInputRules.sumTotal(items));
+        // Nothing left on it: an order without lines can't be paid and only held the table and the shift.
+        boolean nothingLeft = items.isEmpty();
+        if (nothingLeft) {
+            order.setStatus(OrderStatus.CANCELLED);
+        }
         OrderEntity saved = orderRepository.saveAndFlush(order);
 
         String itemName = menuItemName(voided.getMenuItemId());
@@ -626,6 +647,10 @@ public class OrderService {
                 "Voided " + quantity + "x " + itemName + " ("
                         + voided.getUnitPrice().multiply(BigDecimal.valueOf(quantity)) + ") from order #" + saved.getNumber()
                         + " after it was sent. Reason: " + reason);
+        if (nothingLeft) {
+            auditLogService.record(AuditAction.ORDER_CANCELLED, AuditEntityType.ORDER, saved.getId(),
+                    "Order cancelled: its last item was voided. Reason: " + reason);
+        }
         return toDto(saved, items).printWarning(printWarning);
     }
 

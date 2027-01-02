@@ -189,9 +189,11 @@ public class RosterService {
                 continue;
             }
             // Retiring refuses a code an active employee's pattern uses; this is one of somebody who came back since.
-            if (isRetired(shiftCodeRepository.findById(pattern.getDefaultShiftCodeId()).orElseThrow())) {
+            ShiftCodeEntity patternCode = shiftCodeRepository.findById(pattern.getDefaultShiftCodeId()).orElseThrow();
+            if (isRetired(patternCode)) {
                 continue;
             }
+            List<ShiftCodeEntity> versions = shiftCodeRepository.findByStaffAreaAndCode(patternCode.getStaffArea(), patternCode.getCode());
             boolean sickCode = isSickLeaveCode(pattern.getDefaultShiftCodeId());
             for (LocalDate date = ym.atDay(1); !date.isAfter(ym.atEndOfMonth()); date = date.plusDays(1)) {
                 if (date.getDayOfWeek().name().equals(pattern.getWeeklyDayOff().name())) {
@@ -201,14 +203,15 @@ public class RosterService {
                 if (occupied.contains(key)) {
                     continue;
                 }
-                if (sickCode) {
+                ShiftCodeEntity onDay = versionInForce(versions, date);
+                if (sickCode || onDay != null && onDay.isRequiresCertificate()) {
                     skippedSickLeave++;
                     continue;
                 }
                 RosterEntryEntity entry = new RosterEntryEntity();
                 entry.setEmployeeUserId(pattern.getEmployeeUserId());
                 entry.setDate(date);
-                entry.setShiftCodeId(pattern.getDefaultShiftCodeId());
+                entry.setShiftCodeId((onDay == null ? patternCode : onDay).getId());
                 entry.setCreatedByUserId(actorUserId);
                 rosterEntryRepository.save(entry);
                 occupied.add(key);
@@ -277,10 +280,11 @@ public class RosterService {
     public RosterEntry createEntry(RosterEntryCreateInput input, String actorUserId, boolean sickLeaveAllowed) {
         UserEntity employee = userRepository.findById(input.getEmployeeUserId()).orElseThrow(() -> new NotFoundException("Employee not found"));
         requireActiveEmployee(employee);
-        ShiftCodeEntity shiftCode = shiftCodeRepository.findById(input.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
-        requireMayHandleSickLeave(sickLeaveAllowed, shiftCode);
-        requireNotRetired(shiftCode);
+        ShiftCodeEntity chosen = shiftCodeRepository.findById(input.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
+        requireNotRetired(chosen);
         LocalDate date = LocalDate.parse(input.getDate());
+        ShiftCodeEntity shiftCode = shiftCodeRepository.versionOn(chosen, date);
+        requireMayHandleSickLeave(sickLeaveAllowed, chosen, shiftCode);
         rosterEntryRepository.findByEmployeeUserIdAndDate(employee.getId(), date).ifPresent(e -> {
             throw new BadRequestException("This employee already has an entry on this date");
         });
@@ -380,7 +384,8 @@ public class RosterService {
                 // One entry per employee and day: the old one has to be gone before the new one is written.
                 rosterEntryRepository.flush();
             }
-            insert(employeeUserId, date, code.getId(), null, actorUserId);
+            ShiftCodeEntity onDay = shiftCodeRepository.versionOn(code, date);
+            insert(employeeUserId, date, (onDay.isRequiresCertificate() ? onDay : code).getId(), null, actorUserId);
         }
         return days;
     }
@@ -390,6 +395,13 @@ public class RosterService {
         return existing != null
                 && (existing.getId().equals(wanted.getId())
                         || (existing.isRequiresCertificate() && existing.getCode().equals(wanted.getCode())));
+    }
+
+    /** After a change of date: the same code, in the version whose hours apply on the new day. */
+    private void putOnItsDay(RosterEntryEntity entry, boolean sickLeaveAllowed) {
+        ShiftCodeEntity onDay = shiftCodeRepository.versionOn(codeOf(entry), entry.getDate());
+        requireMayHandleSickLeave(sickLeaveAllowed, onDay);
+        entry.setShiftCodeId(onDay.getId());
     }
 
     /** The drag-to-another-date gesture - same employee, new date. */
@@ -418,6 +430,7 @@ public class RosterService {
             changeTracker.record(entity.getEmployeeUserId(), targetDate, null);
         }
         entity.setDate(targetDate);
+        putOnItsDay(entity, sickLeaveAllowed);
         RosterEntryEntity saved = rosterEntryRepository.saveAndFlush(entity);
 
         UserEntity employee = userRepository.findById(saved.getEmployeeUserId()).orElseThrow(() -> new NotFoundException("Employee not found"));
@@ -528,11 +541,13 @@ public class RosterService {
         entity.setDate(otherOriginalDate);
         entity.setShiftCodeId(otherOriginalShiftCodeId);
         entity.setNote(otherOriginalNote);
+        putOnItsDay(entity, sickLeaveAllowed);
         rosterEntryRepository.saveAndFlush(entity);
 
         other.setDate(entityOriginalDate);
         other.setShiftCodeId(entityOriginalShiftCodeId);
         other.setNote(entityOriginalNote);
+        putOnItsDay(other, sickLeaveAllowed);
         rosterEntryRepository.saveAndFlush(other);
 
         UserEntity entityEmployee = userRepository.findById(entity.getEmployeeUserId()).orElseThrow(() -> new NotFoundException("Employee not found"));

@@ -259,4 +259,27 @@ class OrderItemVoidTests extends AbstractIntegrationTest {
         assertThat(second.getNumber()).isGreaterThan(first.getNumber());
         assertThat(orderService.getById(first.getId()).getNumber()).isEqualTo(first.getNumber());
     }
+
+    @Test
+    void voidingTheLastLine_cancelsTheOrder_soItHoldsNeitherTheTableNorTheShift() {
+        Order order = sentOrder();
+        orderService.voidItem(order.getId(), lineId(order, burger), new OrderItemVoidInput("Dropped"), manager.getId());
+        Order after = orderService.voidItem(order.getId(), lineId(order, beer), new OrderItemVoidInput("Left"), manager.getId());
+
+        assertThat(after.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(new BigDecimal(after.getTotal())).isEqualByComparingTo("0");
+        assertThat(after.getVoids()).hasSize(2);
+    }
+
+    @Test
+    void aSoldOutDish_isNotAdded_toANewOrderOrAnOpenOne() {
+        Order order = sentOrder();
+        burger.setAvailable(false);
+        menuItemRepository.saveAndFlush(burger);
+
+        assertThatThrownBy(() -> orderService.addItems(order.getId(), List.of(new OrderItemInput(burger.getId(), 1))))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class).hasMessage("Burger is sold out. Nothing was added.");
+        assertThatThrownBy(() -> orderService.create(new OrderCreateInput().items(List.of(new OrderItemInput(burger.getId(), 1))), waiter.getId()))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class);
+    }
 }

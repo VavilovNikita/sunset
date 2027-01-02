@@ -8,7 +8,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Housekeeping, not business history: notifications older than {@code app.notifications.retention-days}
@@ -24,11 +25,13 @@ public class NotificationRetentionService {
     private final NotificationRepository notificationRepository;
     private final Clock clock;
     private final int retentionDays;
+    private final TransactionTemplate tx;
 
     public NotificationRetentionService(
-            NotificationRepository notificationRepository, Clock clock, @Value("${app.notifications.retention-days:90}") int retentionDays) {
+            NotificationRepository notificationRepository, PlatformTransactionManager transactionManager, Clock clock, @Value("${app.notifications.retention-days:90}") int retentionDays) {
         this.notificationRepository = notificationRepository;
         this.clock = clock;
+        this.tx = new TransactionTemplate(transactionManager);
         this.retentionDays = retentionDays;
     }
 
@@ -45,8 +48,8 @@ public class NotificationRetentionService {
     }
 
     /** Deletes what is older than the retention window; returns how many notifications went. */
-    @Transactional
     public int purge() {
-        return notificationRepository.deleteOlderThan(TimestampFormat.nowUtc(clock).minusDays(retentionDays));
+        // A template, not @Transactional: the sweep calls this on itself, past the proxy.
+        return tx.execute(status -> notificationRepository.deleteOlderThan(TimestampFormat.nowUtc(clock).minusDays(retentionDays)));
     }
 }

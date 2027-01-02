@@ -28,6 +28,7 @@ import com.sunsetbeach.model.RepriceInput;
 import com.sunsetbeach.model.RepriceQuote;
 import com.sunsetbeach.model.RoomUnitAssignmentInput;
 import com.sunsetbeach.model.SortDirection;
+import com.sunsetbeach.model.ReleaseNightsInput;
 import com.sunsetbeach.model.StaffBookingCreateInput;
 import com.sunsetbeach.model.StaffBookingQuoteInput;
 import com.sunsetbeach.model.SwapSegmentRoomUnitInput;
@@ -76,7 +77,9 @@ public class BookingController implements BookingsApi {
 
     @Override
     public ResponseEntity<Booking> getBooking(String id) {
-        return ResponseEntity.ok(bookingService.getById(id));
+        Booking booking = bookingService.getById(id);
+        bookingOccupancyService.heldNights(id).ifPresent(booking::setHeldNights);
+        return ResponseEntity.ok(booking);
     }
 
     @Override
@@ -191,6 +194,16 @@ public class BookingController implements BookingsApi {
     @Override
     public ResponseEntity<Booking> undoBookingCheckOut(String id) {
         return ResponseEntity.ok(bookingOccupancyService.undoCheckOut(id));
+    }
+
+    @Override
+    public ResponseEntity<Booking> releaseBookingNights(String id, ReleaseNightsInput releaseNightsInput) {
+        return ResponseEntity.ok(bookingOccupancyService.releaseNights(id, releaseNightsInput.getChargeUnusedNights()));
+    }
+
+    @Override
+    public ResponseEntity<Booking> recordBookingStay(String id) {
+        return ResponseEntity.ok(bookingOccupancyService.recordStay(id));
     }
 
     @Override

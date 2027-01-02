@@ -252,11 +252,21 @@ public class MenuService {
         }
         List<String> before = categoryPositionRepository.findAll(Sort.by("position")).stream().map(MenuCategoryPositionEntity::getCategory).toList();
         if (!before.equals(categories)) {
-            categoryPositionRepository.deleteAllInBatch();
+            // The rows are changed in place: they are in the session already, and replacing them behind its back failed on
+            // every change after the first.
+            Map<String, MenuCategoryPositionEntity> rows = categoryPositionRepository.findAll().stream()
+                    .collect(Collectors.toMap(MenuCategoryPositionEntity::getCategory, r -> r));
             List<MenuCategoryPositionEntity> places = new ArrayList<>();
             for (String category : categories) {
-                places.add(new MenuCategoryPositionEntity(category, places.size()));
+                MenuCategoryPositionEntity row = rows.remove(category);
+                if (row == null) {
+                    row = new MenuCategoryPositionEntity(category, places.size());
+                } else {
+                    row.setPosition(places.size());
+                }
+                places.add(row);
             }
+            categoryPositionRepository.deleteAll(rows.values());
             categoryPositionRepository.saveAllAndFlush(places);
             auditLogService.record(AuditAction.MENU_CATEGORY_ORDER_CHANGED, AuditEntityType.MENU_ITEM, null,
                     "Menu categories put in order: " + String.join(", ", categories));

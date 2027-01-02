@@ -255,7 +255,7 @@ public class RosterGridImportService {
                     RosterEntryEntity entity = new RosterEntryEntity();
                     entity.setEmployeeUserId(diff.employeeUserId);
                     entity.setDate(diff.date);
-                    entity.setShiftCodeId(finalCode.getId());
+                    entity.setShiftCodeId(shiftCodeRepository.versionOn(finalCode, diff.date).getId());
                     entity.setCreatedByUserId(actorUserId);
                     rosterEntryRepository.save(entity);
                     created++;
@@ -263,7 +263,7 @@ public class RosterGridImportService {
                 case "CHANGE" -> {
                     ShiftCodeEntity toApply = finalCode;
                     rosterEntryRepository.findByEmployeeUserIdAndDate(diff.employeeUserId, diff.date).ifPresent(existing -> {
-                        existing.setShiftCodeId(toApply.getId());
+                        existing.setShiftCodeId(shiftCodeRepository.versionOn(toApply, diff.date).getId());
                         rosterEntryRepository.save(existing);
                     });
                     changed++;

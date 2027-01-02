@@ -11,6 +11,11 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface SpaAppointmentRepository extends JpaRepository<SpaAppointmentEntity, String> {
 
+    /** Held until the transaction ends: two desks opening a bill for one appointment run one after the other. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select a from SpaAppointmentEntity a where a.id = :id")
+    java.util.Optional<SpaAppointmentEntity> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") String id);
+
     /** Every appointment of one booking, whatever its status - see {@code SpaBookingCancellationService}. */
     List<SpaAppointmentEntity> findByBookingId(String bookingId);
 

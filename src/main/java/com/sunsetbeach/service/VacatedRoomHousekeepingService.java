@@ -21,7 +21,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Marks dirty the rooms that a planned room move releases on the day it takes effect. A move made
@@ -50,6 +51,7 @@ public class VacatedRoomHousekeepingService {
     private final JdbcTemplate jdbc;
     private final OverstayRule overstayRule;
     private final Clock clock;
+    private final TransactionTemplate tx;
 
     public VacatedRoomHousekeepingService(
             BookingSegmentRepository segmentRepository,
@@ -58,7 +60,9 @@ public class VacatedRoomHousekeepingService {
             AuditLogService auditLogService,
             JdbcTemplate jdbc,
             OverstayRule overstayRule,
-            Clock clock) {
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
+        this.tx = new TransactionTemplate(transactionManager);
         this.overstayRule = overstayRule;
         this.segmentRepository = segmentRepository;
         this.roomUnitRepository = roomUnitRepository;
@@ -83,8 +87,12 @@ public class VacatedRoomHousekeepingService {
     }
 
     /** Runs once per hotel day; returns how many rooms were marked now (0 on a repeat run). */
-    @Transactional
     public int runForToday() {
+        // A template, not @Transactional: the sweep calls this on itself, and the day must not stay claimed if it fails.
+        return tx.execute(status -> markVacatedToday());
+    }
+
+    private int markVacatedToday() {
         LocalDate today = LocalDate.now(clock);
         int claimed = jdbc.update("insert into \"HousekeepingSweep\" (\"day\") values (?) on conflict do nothing", today);
         if (claimed == 0) {

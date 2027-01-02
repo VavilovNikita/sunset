@@ -273,4 +273,20 @@ class NightShiftTests extends NotificationTestBase {
                         new AttendanceDayCorrectionInput(employee.getId(), MON.toString(), List.of("22:00", "06:00"), "x"), admin.getId()))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.getFieldErrors().get("times").toString()).contains("run into 10 May 2033"));
     }
+
+    /** Passing the terminal again on the way out used to become the next day's clock-in, and every night after it read backwards. */
+    @Test
+    void anExtraScanAfterAClosedNight_staysWithThatNight_andTheNextNightsAreRight() {
+        ShiftCode night = shiftCode("22:00", "06:00", manager);
+        on(MON, night);
+        on(MON.plusDays(1), night);
+        scan(MON, "22:00");
+        scan(MON.plusDays(1), "06:00");
+        scan(MON.plusDays(1), "06:20");
+
+        assertThat(scan(MON.plusDays(1), "22:00")).isEqualTo(PunchDirection.IN);
+        assertThat(scan(MON.plusDays(2), "06:00")).isEqualTo(PunchDirection.OUT);
+        assertThat(minutes(MON.plusDays(1))).isEqualTo(480);
+        assertThat(day(MON.plusDays(2)).map(d -> d.getPunches().size()).orElse(0)).isZero();
+    }
 }
