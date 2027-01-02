@@ -305,7 +305,9 @@ public class UserService {
         }
         entity.setPasswordHash(passwordEncoder.encode(newPassword));
         entity.setTokenVersion(entity.getTokenVersion() + 1);
-        return userRepository.saveAndFlush(entity);
+        UserEntity saved = userRepository.saveAndFlush(entity);
+        auditLogService.record(AuditAction.USER_PASSWORD_RESET, AuditEntityType.USER, saved.getId(), saved.getName() + " changed their own password");
+        return saved;
     }
 
     /**

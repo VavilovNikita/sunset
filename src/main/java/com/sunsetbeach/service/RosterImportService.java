@@ -159,7 +159,7 @@ public class RosterImportService {
         String importId = UUID.randomUUID().toString();
         stagedImports.put(importId, new StagedImport(bytes, year, month, replaceMonth, Instant.now()));
 
-        Resolution resolution = resolve(schedule, YearMonth.of(year, month), replaceMonth);
+        Resolution resolution = resolve(schedule, HotelDay.requireSensibleMonth(year, month), replaceMonth);
         return toPreview(importId, year, month, resolution);
     }
 

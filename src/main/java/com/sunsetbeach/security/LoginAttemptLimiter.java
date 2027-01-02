@@ -1,11 +1,13 @@
 package com.sunsetbeach.security;
 
 import com.sunsetbeach.error.TooManyRequestsException;
+import com.sunsetbeach.error.UnauthorizedException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Deque;
 import java.util.Locale;
+import java.util.function.Supplier;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,8 +42,16 @@ abstract class LoginAttemptLimiter {
     private final ConcurrentHashMap<String, Deque<Instant>> byAccount = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Instant> lastSuccess = new ConcurrentHashMap<>();
 
-    LoginAttemptLimiter(Clock clock) {
+    private final KnownLoginAddresses remembered;
+
+    /** @param remembered where known addresses outlive a restart; null keeps them in memory only */
+    LoginAttemptLimiter(Clock clock, KnownLoginAddresses remembered) {
         this.clock = clock;
+        this.remembered = remembered;
+    }
+
+    private String scope() {
+        return getClass().getSimpleName();
     }
 
     /** One counted attempt. Left alone it stays counted as a failure. */
@@ -58,10 +68,14 @@ abstract class LoginAttemptLimiter {
 
         /** The password was right: the attempt is given back and this pair starts afresh. */
         public void succeeded() {
+            Instant now = clock.instant();
             synchronized (LoginAttemptLimiter.this) {
                 giveBack();
                 byPair.remove(address + "|" + account);
-                lastSuccess.put(address + "|" + account, clock.instant());
+                lastSuccess.put(address + "|" + account, now);
+            }
+            if (remembered != null) {
+                remembered.remember(scope(), address + "|" + account, now);
             }
         }
 
@@ -83,9 +97,20 @@ abstract class LoginAttemptLimiter {
     }
 
     /** Counts the attempt or refuses it (429); a refused one is not counted, so a lock-out is never prolonged by trying. */
-    public synchronized Attempt begin(String ip, String email) {
+    public Attempt begin(String ip, String email) {
         String account = email.trim().toLowerCase(Locale.ROOT);
         String pair = ip + "|" + account;
+        // Outside the lock: a database that answers slowly must not queue every sign-in behind one.
+        if (remembered != null && !lastSuccess.containsKey(pair)) {
+            Instant before = remembered.lastSuccess(scope(), pair);
+            if (before != null) {
+                lastSuccess.putIfAbsent(pair, before);
+            }
+        }
+        return count(ip, account, pair);
+    }
+
+    private synchronized Attempt count(String ip, String account, String pair) {
         Instant now = clock.instant();
         Instant success = lastSuccess.get(pair);
         boolean known = success != null && success.isAfter(now.minus(KNOWN_ADDRESS_FOR));
@@ -99,9 +124,32 @@ abstract class LoginAttemptLimiter {
         return new Attempt(ip, account, now);
     }
 
+    /** Runs something that first checks this account's password: a wrong one ({@link UnauthorizedException}) is counted, any other failure is not. */
+    public <T> T guard(String ip, String email, Supplier<T> action) {
+        Attempt attempt = begin(ip, email);
+        T result;
+        try {
+            result = action.get();
+        } catch (UnauthorizedException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            attempt.giveBack();
+            throw e;
+        }
+        attempt.succeeded();
+        return result;
+    }
+
     /** Drops buckets with nothing left in the window (see {@link SlidingWindowBuckets}). */
     @Scheduled(fixedDelay = SlidingWindowBuckets.SWEEP_INTERVAL_MS)
-    synchronized void evictIdle() {
+    void evictIdle() {
+        evictFromMemory();
+        if (remembered != null) {
+            remembered.forgetBefore(clock.instant().minus(KNOWN_ADDRESS_FOR));
+        }
+    }
+
+    private synchronized void evictFromMemory() {
         SlidingWindowBuckets.evictIdle(byPair, WINDOW, clock.instant());
         SlidingWindowBuckets.evictIdle(byAddress, WINDOW, clock.instant());
         SlidingWindowBuckets.evictIdle(byAccount, WINDOW, clock.instant());

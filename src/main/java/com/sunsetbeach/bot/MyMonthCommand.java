@@ -54,6 +54,7 @@ public class MyMonthCommand implements BotCommandHandler {
         long plannedMinutes = 0;
         int workedDays = 0;
         long workedMinutes = 0;
+        int incompleteDays = 0;
         for (AttendanceDaySummary day : attendanceService.summary(ctx.user().getId(), month.getYear(), month.getMonthValue())) {
             long planned = day.getPlannedIntervals().stream().mapToLong(MyMonthCommand::minutes).sum();
             if (!day.getPlannedIntervals().isEmpty()) {
@@ -64,13 +65,18 @@ public class MyMonthCommand implements BotCommandHandler {
                 workedDays++;
                 workedMinutes += day.getWorkedMinutes().get();
             }
+            // Today's shift may simply not be over yet.
+            if (Boolean.TRUE.equals(day.getIncomplete()) && !day.getDate().equals(ctx.today().toString())) {
+                incompleteDays++;
+            }
         }
+        String incomplete = incompleteDays == 0 ? "" : "\n" + ctx.t(Key.MONTH_INCOMPLETE, Map.of("days", String.valueOf(incompleteDays)));
         return List.of(BotReply.text(ctx.t(Key.MONTH_SUMMARY, Map.of(
                 "month", BotText.month(month, ctx.language()),
                 "plannedDays", String.valueOf(plannedDays),
                 "plannedHours", hours(plannedMinutes),
                 "workedDays", String.valueOf(workedDays),
-                "workedHours", hours(workedMinutes)))));
+                "workedHours", hours(workedMinutes))) + incomplete));
     }
 
     private static long minutes(ShiftInterval interval) {

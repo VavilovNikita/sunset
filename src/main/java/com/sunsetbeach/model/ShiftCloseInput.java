@@ -28,6 +28,8 @@ public class ShiftCloseInput {
 
   private JsonNullable<@Size(max = 1000) String> notes = JsonNullable.<String>undefined();
 
+  private String expectedCash;
+
   public ShiftCloseInput closingCashCounted(BigDecimal closingCashCounted) {
     this.closingCashCounted = closingCashCounted;
     return this;
@@ -67,6 +69,25 @@ public class ShiftCloseInput {
     this.notes = notes;
   }
 
+  public ShiftCloseInput expectedCash(String expectedCash) {
+    this.expectedCash = expectedCash;
+    return this;
+  }
+
+  /**
+   * The expected cash that was on the screen when the cashier confirmed. If money was taken into or out of the shift since, the close is a 409 naming the new figure and nothing is closed. Omitted = not compared. 
+   * @return expectedCash
+   */
+  @Pattern(regexp = "^-?\\d+(\\.\\d+)?$") 
+  @JsonProperty("expectedCash")
+  public String getExpectedCash() {
+    return expectedCash;
+  }
+
+  public void setExpectedCash(String expectedCash) {
+    this.expectedCash = expectedCash;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -77,7 +98,8 @@ public class ShiftCloseInput {
     }
     ShiftCloseInput shiftCloseInput = (ShiftCloseInput) o;
     return Objects.equals(this.closingCashCounted, shiftCloseInput.closingCashCounted) &&
-        equalsNullable(this.notes, shiftCloseInput.notes);
+        equalsNullable(this.notes, shiftCloseInput.notes) &&
+        Objects.equals(this.expectedCash, shiftCloseInput.expectedCash);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -86,7 +108,7 @@ public class ShiftCloseInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(closingCashCounted, hashCodeNullable(notes));
+    return Objects.hash(closingCashCounted, hashCodeNullable(notes), expectedCash);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -102,6 +124,7 @@ public class ShiftCloseInput {
     sb.append("class ShiftCloseInput {\n");
     sb.append("    closingCashCounted: ").append(toIndentedString(closingCashCounted)).append("\n");
     sb.append("    notes: ").append(toIndentedString(notes)).append("\n");
+    sb.append("    expectedCash: ").append(toIndentedString(expectedCash)).append("\n");
     sb.append("}");
     return sb.toString();
   }

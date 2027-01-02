@@ -90,6 +90,55 @@ class NightShiftTests extends NotificationTestBase {
     }
 
     @Test
+    void aShiftThatBeginsBeforeTheNightIsOver_isSaved_withAWarning() {
+        on(MON, shiftCode("22:00", "06:00", manager));
+        var early = rosterService.createEntry(
+                new RosterEntryCreateInput(employee.getId(), MON.plusDays(1).toString(), shiftCode("05:00", "13:00", manager).getId()), manager.getId());
+        assertThat(early.getWarning()).contains("overlaps").contains("9 May 2033");
+
+        var afterwards = rosterService.createEntry(
+                new RosterEntryCreateInput(employee.getId(), MON.minusDays(1).toString(), shiftCode("14:00", "22:00", manager).getId()), manager.getId());
+        assertThat(afterwards.getWarning()).isNull();
+    }
+
+    /** Two people correcting the same day at once: one set of punches stays, not both. */
+    @Test
+    void parallelCorrectionsOfOneDay_leaveOneSetOfPunches() throws Exception {
+        on(MON, shiftCode("09:00", "18:00", manager));
+        var barrier = new java.util.concurrent.CyclicBarrier(4);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            List<java.util.concurrent.Future<?>> done = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                done.add(pool.submit(() -> {
+                    barrier.await();
+                    return attendanceService.correctDay(
+                            new AttendanceDayCorrectionInput(employee.getId(), MON.toString(), List.of("09:00", "18:00"), "race"), manager.getId());
+                }));
+            }
+            for (var f : done) {
+                try {
+                    f.get();
+                } catch (java.util.concurrent.ExecutionException e) { // the day already is what this one asks for
+                    assertThat(e.getCause()).isInstanceOf(com.sunsetbeach.error.ValidationException.class).hasMessageContaining("already the day's punches");
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(day(MON).orElseThrow().getPunches()).hasSize(2);
+        assertThat(minutes(MON)).isEqualTo(540);
+    }
+
+    @Test
+    void anEmptyTime_andAnImpossibleYear_areRefusedInWords() {
+        assertThatThrownBy(() -> attendanceService.correctDay(
+                        new AttendanceDayCorrectionInput(employee.getId(), MON.toString(), java.util.Arrays.asList("09:00", null), "x"), manager.getId()))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> attendanceService.summary(employee.getId(), 999_999, 1)).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
     void fiveNights_areFortyHours_onTheScreenAndInTheReport() throws Exception {
         ShiftCode night = shiftCode("22:00", "06:00", manager);
         for (int i = 0; i < 5; i++) {

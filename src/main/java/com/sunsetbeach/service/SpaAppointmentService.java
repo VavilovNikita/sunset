@@ -311,7 +311,7 @@ public class SpaAppointmentService {
      */
     @Transactional
     public SpaAppointment addTreatment(String appointmentId, SpaAppointmentTreatmentCreateInput input, String actorUserId) {
-        SpaAppointmentEntity entity = spaAppointmentRepository.findById(appointmentId).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        SpaAppointmentEntity entity = spaAppointmentRepository.findByIdForUpdate(appointmentId).orElseThrow(() -> new NotFoundException("Appointment not found"));
         if (entity.getStatus() != SpaAppointmentStatus.BOOKED) {
             throw new BadRequestException(
                     "A treatment can only be added to a booked appointment - this one is " + inWords(entity.getStatus()));
@@ -349,7 +349,7 @@ public class SpaAppointmentService {
      */
     @Transactional
     public SpaAppointment removeTreatment(String appointmentId, String treatmentId, String actorUserId) {
-        SpaAppointmentEntity entity = spaAppointmentRepository.findById(appointmentId).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        SpaAppointmentEntity entity = spaAppointmentRepository.findByIdForUpdate(appointmentId).orElseThrow(() -> new NotFoundException("Appointment not found"));
         if (entity.getStatus() != SpaAppointmentStatus.BOOKED && entity.getStatus() != SpaAppointmentStatus.COMPLETED) {
             throw new BadRequestException("The treatments of this appointment can't be changed - it is " + inWords(entity.getStatus()));
         }
@@ -387,7 +387,7 @@ public class SpaAppointmentService {
      */
     @Transactional
     public SpaAppointment updateStatus(String id, SpaAppointmentStatusUpdateInput input, String actorUserId) {
-        SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        SpaAppointmentEntity entity = spaAppointmentRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
         SpaAppointmentStatus newStatus = input.getStatus();
         if (newStatus == SpaAppointmentStatus.BOOKED) {
             throw new BadRequestException("An appointment can be marked completed, cancelled or no-show");
@@ -424,7 +424,7 @@ public class SpaAppointmentService {
      */
     @Transactional
     public SpaAppointment returnToBooked(String id) {
-        SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        SpaAppointmentEntity entity = spaAppointmentRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
         if (entity.getStatus() == SpaAppointmentStatus.BOOKED) {
             throw new BadRequestException("This appointment is already booked");
         }
@@ -511,7 +511,7 @@ public class SpaAppointmentService {
      */
     @Transactional
     public SpaAppointment updateSchedule(String id, SpaAppointmentScheduleInput input, String actorUserId) {
-        SpaAppointmentEntity entity = spaAppointmentRepository.findById(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        SpaAppointmentEntity entity = spaAppointmentRepository.findByIdForUpdate(id).orElseThrow(() -> new NotFoundException("Appointment not found"));
         if (entity.getStatus() != SpaAppointmentStatus.BOOKED) {
             throw new BadRequestException("This appointment is already " + inWords(entity.getStatus()) + " - only a booked appointment can be rescheduled");
         }
@@ -758,7 +758,7 @@ public class SpaAppointmentService {
      */
     @Transactional
     public SpaAppointment billMissingTreatments(String appointmentId, String actorUserId) {
-        SpaAppointmentEntity entity = spaAppointmentRepository.findById(appointmentId).orElseThrow(() -> new NotFoundException("Appointment not found"));
+        SpaAppointmentEntity entity = spaAppointmentRepository.findByIdForUpdate(appointmentId).orElseThrow(() -> new NotFoundException("Appointment not found"));
         if (entity.getStatus() != SpaAppointmentStatus.COMPLETED) {
             throw new ConflictException("Only a completed appointment's treatments can be added to its bill - this one is " + inWords(entity.getStatus()) + ".");
         }

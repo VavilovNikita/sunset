@@ -152,14 +152,14 @@ public class RosterService {
 
     @Transactional(readOnly = true)
     public RosterMonth getMonth(int year, int month) {
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         List<RosterEntryEntity> entities = rosterEntryRepository.findByDateBetween(ym.atDay(1), ym.atEndOfMonth());
         return buildMonth(year, month, entities);
     }
 
     @Transactional(readOnly = true)
     public List<RosterEntry> getMyRoster(String employeeUserId, int year, int month) {
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         List<RosterEntryEntity> entities = rosterEntryRepository.findByEmployeeUserIdAndDateBetween(employeeUserId, ym.atDay(1), ym.atEndOfMonth());
         Map<String, UserEntity> employees = resolveUsers(entities.stream().map(RosterEntryEntity::getEmployeeUserId).distinct().toList());
         Map<String, ShiftCodeEntity> shiftCodes = resolveShiftCodes(entities);
@@ -174,7 +174,7 @@ public class RosterService {
      */
     @Transactional
     public RosterMonth generateMonth(int year, int month, String actorUserId) {
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         List<EmployeePatternEntity> patterns = employeePatternRepository.findAll();
         List<RosterEntryEntity> existing = rosterEntryRepository.findByDateBetween(ym.atDay(1), ym.atEndOfMonth());
         java.util.Set<String> occupied =
@@ -296,7 +296,7 @@ public class RosterService {
                 AuditAction.ROSTER_ENTRY_CREATED, AuditEntityType.ROSTER_ENTRY, saved.getId(),
                 "Scheduled " + employee.getName() + " for shift " + shiftCode.getCode() + " on " + DateText.date(date));
 
-        return toDto(saved, employee, shiftCode, null);
+        return withOverlapWarning(toDto(saved, employee, shiftCode, null), saved, shiftCode);
     }
 
     private RosterEntryEntity insert(String employeeUserId, LocalDate date, String shiftCodeId, String note, String actorUserId) {
@@ -439,7 +439,7 @@ public class RosterService {
                 AuditAction.ROSTER_ENTRY_MOVED, AuditEntityType.ROSTER_ENTRY, saved.getId(),
                 "Moved " + employee.getName() + "'s " + shiftCode.getCode() + " shift from " + DateText.date(originalDate) + " to " + DateText.date(targetDate));
 
-        return toDto(saved, employee, shiftCode, null);
+        return withOverlapWarning(toDto(saved, employee, shiftCode, null), saved, shiftCode);
     }
 
     /**
@@ -483,7 +483,7 @@ public class RosterService {
                 "Gave " + originalEmployee.getName() + "'s " + shiftCode.getCode() + " shift on " + DateText.date(saved.getDate()) + " to "
                         + targetEmployee.getName());
 
-        return toDto(saved, targetEmployee, shiftCode, null);
+        return withOverlapWarning(toDto(saved, targetEmployee, shiftCode, null), saved, shiftCode);
     }
 
     /**
@@ -560,7 +560,7 @@ public class RosterService {
                 "Swapped days with " + entityEmployee.getName() + ": now " + DateText.date(other.getDate()));
 
         ShiftCodeEntity shiftCode = shiftCodeRepository.findById(entity.getShiftCodeId()).orElseThrow(() -> new NotFoundException("Shift code not found"));
-        return toDto(entity, entityEmployee, shiftCode, null);
+        return withOverlapWarning(toDto(entity, entityEmployee, shiftCode, null), entity, shiftCode);
     }
 
     @Transactional
@@ -590,7 +590,7 @@ public class RosterService {
      */
     @Transactional
     public RosterCopyResult copyMonth(RosterCopyInput input, String actorUserId) {
-        YearMonth target = YearMonth.of(input.getYear(), input.getMonth());
+        YearMonth target = HotelDay.requireSensibleMonth(input.getYear(), input.getMonth());
         LocalDate targetStart = target.atDay(1);
         LocalDate targetEnd = target.atEndOfMonth();
 
@@ -744,7 +744,7 @@ public class RosterService {
                 .collect(Collectors.toMap(r -> r.getStaffArea(), r -> r.getMinimumWorking()));
 
         List<RosterCoverageWarning> warnings = new ArrayList<>();
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         for (Map.Entry<StaffArea, Integer> ruleEntry : minimumByArea.entrySet()) {
             StaffArea area = ruleEntry.getKey();
             int minimum = ruleEntry.getValue();
@@ -766,6 +766,29 @@ public class RosterService {
     private Map<String, ShiftCodeEntity> resolveShiftCodes(List<RosterEntryEntity> entities) {
         List<String> ids = entities.stream().map(RosterEntryEntity::getShiftCodeId).distinct().toList();
         return shiftCodeRepository.findAllById(ids).stream().collect(Collectors.toMap(ShiftCodeEntity::getId, s -> s));
+    }
+
+    /**
+     * A night shift runs into the next day, so two entries on neighbouring days can want one person in two places.
+     * Said, not refused: the manager may be about to change the other one.
+     */
+    private RosterEntry withOverlapWarning(RosterEntry dto, RosterEntryEntity entry, ShiftCodeEntity code) {
+        LocalDate day = entry.getDate();
+        List<ShiftTimes.Interval> own = ShiftTimes.on(day, code);
+        if (own.isEmpty()) {
+            return dto;
+        }
+        for (RosterEntryEntity near : rosterEntryRepository.findByEmployeeUserIdAndDateBetween(entry.getEmployeeUserId(), day.minusDays(1), day.plusDays(1))) {
+            if (near.getId().equals(entry.getId()) || near.getDate().equals(day)) {
+                continue;
+            }
+            List<ShiftTimes.Interval> other = ShiftTimes.on(near.getDate(), codeOf(near));
+            if (other.stream().anyMatch(o -> own.stream().anyMatch(i -> i.start().isBefore(o.end()) && o.start().isBefore(i.end())))) {
+                return dto.warning("This shift overlaps " + dto.getEmployeeName() + "'s " + codeOf(near).getCode() + " shift of "
+                        + DateText.date(near.getDate()) + ". Check the times of both.");
+            }
+        }
+        return dto;
     }
 
     private RosterEntry toDto(RosterEntryEntity e, UserEntity employee, ShiftCodeEntity shiftCode, String shiftCodeCreatedByEmail) {

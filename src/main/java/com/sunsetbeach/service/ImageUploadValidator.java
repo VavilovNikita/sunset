@@ -50,7 +50,7 @@ public class ImageUploadValidator {
         String detectedType = TIKA.detect(bytes);
         String extension = ALLOWED_TYPE_EXTENSIONS.get(detectedType);
         if (extension == null) {
-            throw new BadRequestException("Unsupported file type: " + detectedType);
+            throw new BadRequestException("This file is not a JPEG, PNG or WebP picture.");
         }
         return new ValidatedImage(bytes, extension);
     }

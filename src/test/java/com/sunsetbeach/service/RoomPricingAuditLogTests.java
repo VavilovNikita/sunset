@@ -93,7 +93,7 @@ class RoomPricingAuditLogTests extends AbstractIntegrationTest {
     void setPricing_onChosenWeekdays_leavesTheOtherNightsAlone() {
         RoomEntity room = createRoom(new BigDecimal("1000.00"));
         // 1 March 2027 is a Monday.
-        PriceRangeInput weekends = new PriceRangeInput("2027-03-01", "2027-03-14", new BigDecimal("1500"))
+        PriceRangeInput weekends = new PriceRangeInput("2027-03-01", "2027-03-14").price(new BigDecimal("1500"))
                 .weekdays(List.of(Weekday.FRIDAY, Weekday.SATURDAY));
 
         assertThat(pricingService.setPricing(room.getId(), weekends)).isEqualTo(4);
@@ -103,8 +103,27 @@ class RoomPricingAuditLogTests extends AbstractIntegrationTest {
         assertThat(changed).containsExactly("2027-03-05", "2027-03-06", "2027-03-12", "2027-03-13");
         assertThat(entriesFor(room.getId())).singleElement().extracting(AuditLogEntity::getSummary).asString().contains("Fri, Sat only");
         assertThatThrownBy(() -> pricingService.setPricing(
-                        room.getId(), new PriceRangeInput("2027-03-01", "2027-03-02", new BigDecimal("1500")).weekdays(List.of(Weekday.SUNDAY))))
+                        room.getId(), new PriceRangeInput("2027-03-01", "2027-03-02").price(new BigDecimal("1500")).weekdays(List.of(Weekday.SUNDAY))))
                 .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    void useBasePrice_takesTheSpecialPricesOff_onTheChosenNightsOnly() {
+        RoomEntity room = createRoom(new BigDecimal("1000.00"));
+        pricingService.setPricing(room.getId(), new PriceRangeInput("2027-03-01", "2027-03-07").price(new BigDecimal("1500")));
+
+        int changed = pricingService.setPricing(
+                room.getId(), new PriceRangeInput("2027-03-05", "2027-03-20").useBasePrice(true).weekdays(List.of(Weekday.FRIDAY, Weekday.SATURDAY)));
+
+        assertThat(changed).isEqualTo(2); // the later Fridays had no price of their own
+        assertThat(pricingService.getPricing(room.getId(), "2027-03").getDays().stream().filter(PricingDay::getIsOverride).map(PricingDay::getDate))
+                .containsExactly("2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-07");
+        assertThat(entriesFor(room.getId())).extracting(AuditLogEntity::getSummary).anyMatch(s -> s.startsWith("Price set back to the base price"));
+        for (PriceRangeInput wrong : List.of(
+                new PriceRangeInput("2027-03-01", "2027-03-02"),
+                new PriceRangeInput("2027-03-01", "2027-03-02").price(new BigDecimal("900")).useBasePrice(true))) {
+            assertThatThrownBy(() -> pricingService.setPricing(room.getId(), wrong)).isInstanceOf(ValidationException.class);
+        }
     }
 
     @Test
@@ -136,7 +155,7 @@ class RoomPricingAuditLogTests extends AbstractIntegrationTest {
         LocalDate from = LocalDate.now().plusDays(30);
         LocalDate to = LocalDate.now().plusDays(32);
 
-        pricingService.setPricing(room.getId(), new PriceRangeInput(from.toString(), to.toString(), new BigDecimal("1500")));
+        pricingService.setPricing(room.getId(), new PriceRangeInput(from.toString(), to.toString()).price(new BigDecimal("1500")));
 
         List<AuditLogEntity> entries = auditLogRepository.findAll().stream()
                 .filter(e -> e.getAction() == AuditAction.RATE_OVERRIDE_CHANGED && room.getId().equals(e.getEntityId()))

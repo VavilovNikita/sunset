@@ -57,7 +57,7 @@ public class NotificationLogService {
         LocalDate fromDay = parseDay(from, "from");
         LocalDate toDay = parseDay(to, "to");
         if (fromDay != null && toDay != null && fromDay.isAfter(toDay)) {
-            throw new BadRequestException("'from' must be on or before 'to'");
+            throw new BadRequestException("The To date can't be before the From date.");
         }
         int size = limit == null ? DEFAULT_LIMIT : Math.max(1, Math.min(limit, MAX_LIMIT));
 

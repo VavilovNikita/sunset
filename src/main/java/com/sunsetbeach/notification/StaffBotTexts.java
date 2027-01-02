@@ -190,6 +190,10 @@ final class StaffBotTexts {
                 "{month}\nPlanned: {plannedDays} days, {plannedHours} h\nWorked: {workedDays} days, {workedHours} h",
                 "{month}\nตามแผน: {plannedDays} วัน {plannedHours} ชม.\nทำงานจริง: {workedDays} วัน {workedHours} ชม.",
                 "{month}\nПо плану: {plannedDays} дн., {plannedHours} ч\nФактически: {workedDays} дн., {workedHours} ч");
+        add(MONTH_INCOMPLETE,
+                "Days with a missing scan: {days}. They are not counted - tell HR.",
+                "วันที่สแกนไม่ครบ: {days} วัน ยังไม่ถูกนับ กรุณาแจ้ง HR",
+                "Дней без одной из отметок: {days}. Они не посчитаны, сообщите HR.");
 
         // ---- my requests ---------------------------------------------------------------------------------
         add(REQUESTS_TITLE, "Your latest requests:", "คำขอล่าสุดของคุณ:", "Ваши последние заявки:");

@@ -19,7 +19,7 @@ import java.util.*;
 import jakarta.annotation.Generated;
 
 /**
- * Body of &#x60;priceRangeSchema&#x60;. Upserts one &#x60;RatePlan&#x60; row per day in &#x60;[from, to]&#x60;.
+ * Body of &#x60;priceRangeSchema&#x60;. Upserts one &#x60;RatePlan&#x60; row per day in &#x60;[from, to]&#x60;, or removes those rows (&#x60;useBasePrice&#x60;). Exactly one of &#x60;price&#x60; and &#x60;useBasePrice: true&#x60; is needed (400 on &#x60;price&#x60;). 
  */
 
 @Generated(value = "org.openapitools.codegen.languages.SpringCodegen", comments = "Generator version: 7.10.0")
@@ -31,6 +31,8 @@ public class PriceRangeInput {
 
   private BigDecimal price;
 
+  private Boolean useBasePrice;
+
   @Valid
   private List<Weekday> weekdays = new ArrayList<>();
 
@@ -41,10 +43,9 @@ public class PriceRangeInput {
   /**
    * Constructor with only required parameters
    */
-  public PriceRangeInput(String from, String to, BigDecimal price) {
+  public PriceRangeInput(String from, String to) {
     this.from = from;
     this.to = to;
-    this.price = price;
   }
 
   public PriceRangeInput from(String from) {
@@ -95,7 +96,7 @@ public class PriceRangeInput {
    * minimum: 0
    * @return price
    */
-  @NotNull @Valid @DecimalMin(value = "0", inclusive = false) 
+  @Valid @DecimalMin(value = "0", inclusive = false) 
   @JsonProperty("price")
   public BigDecimal getPrice() {
     return price;
@@ -103,6 +104,25 @@ public class PriceRangeInput {
 
   public void setPrice(BigDecimal price) {
     this.price = price;
+  }
+
+  public PriceRangeInput useBasePrice(Boolean useBasePrice) {
+    this.useBasePrice = useBasePrice;
+    return this;
+  }
+
+  /**
+   * True takes the special prices of these nights off, so they follow the room's base price again. `updated` counts the nights that had one.
+   * @return useBasePrice
+   */
+  
+  @JsonProperty("useBasePrice")
+  public Boolean getUseBasePrice() {
+    return useBasePrice;
+  }
+
+  public void setUseBasePrice(Boolean useBasePrice) {
+    this.useBasePrice = useBasePrice;
   }
 
   public PriceRangeInput weekdays(List<Weekday> weekdays) {
@@ -144,12 +164,13 @@ public class PriceRangeInput {
     return Objects.equals(this.from, priceRangeInput.from) &&
         Objects.equals(this.to, priceRangeInput.to) &&
         Objects.equals(this.price, priceRangeInput.price) &&
+        Objects.equals(this.useBasePrice, priceRangeInput.useBasePrice) &&
         Objects.equals(this.weekdays, priceRangeInput.weekdays);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(from, to, price, weekdays);
+    return Objects.hash(from, to, price, useBasePrice, weekdays);
   }
 
   @Override
@@ -159,6 +180,7 @@ public class PriceRangeInput {
     sb.append("    from: ").append(toIndentedString(from)).append("\n");
     sb.append("    to: ").append(toIndentedString(to)).append("\n");
     sb.append("    price: ").append(toIndentedString(price)).append("\n");
+    sb.append("    useBasePrice: ").append(toIndentedString(useBasePrice)).append("\n");
     sb.append("    weekdays: ").append(toIndentedString(weekdays)).append("\n");
     sb.append("}");
     return sb.toString();

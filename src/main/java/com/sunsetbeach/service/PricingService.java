@@ -78,7 +78,7 @@ public class PricingService {
         LocalDate from = LocalDate.parse(input.getFrom());
         LocalDate to = LocalDate.parse(input.getTo());
         if (from.isAfter(to)) {
-            throw ValidationException.field("to", "from must be on or before to");
+            throw ValidationException.field("to", "The last night can't be before the first.");
         }
 
         List<LocalDate> dates = DateRangeUtil.eachDateInRange(from, to);
@@ -91,6 +91,23 @@ public class PricingService {
             if (dates.isEmpty()) {
                 throw ValidationException.field("weekdays", "None of the chosen days of the week is between these dates.");
             }
+        }
+
+        boolean toBase = Boolean.TRUE.equals(input.getUseBasePrice());
+        if (toBase == (input.getPrice() != null)) {
+            throw ValidationException.field("price", "Enter a price, or choose the base price.");
+        }
+        String nights = " for " + room.getName() + " from " + DateText.date(from) + " to " + DateText.date(to) + " (";
+        String onlyDays = (weekdays != null ? ", " + weekdayNames(weekdays) + " only" : "") + ")";
+        if (toBase) {
+            List<RatePlanEntity> set = ratePlanRepository.findByRoomIdAndDateIn(room.getId(), dates);
+            if (!set.isEmpty()) {
+                ratePlanRepository.deleteAll(set);
+                auditLogService.record(
+                        AuditAction.RATE_OVERRIDE_CHANGED, AuditEntityType.ROOM, room.getId(),
+                        "Price set back to the base price" + nights + set.size() + " night(s)" + onlyDays);
+            }
+            return set.size();
         }
 
         BigDecimal price = MoneyText.roomPrice("price", input.getPrice());
@@ -110,8 +127,7 @@ public class PricingService {
                 AuditAction.RATE_OVERRIDE_CHANGED,
                 AuditEntityType.ROOM,
                 room.getId(),
-                "Price override set to " + PriceFormat.baht(input.getPrice()) + " for " + room.getName() + " from " + DateText.date(from) + " to " + DateText.date(to) + " ("
-                        + dates.size() + " day(s)" + (weekdays != null ? ", " + weekdayNames(weekdays) + " only" : "") + ")");
+                "Price override set to " + PriceFormat.baht(input.getPrice()) + nights + dates.size() + " day(s)" + onlyDays);
 
         return dates.size();
     }

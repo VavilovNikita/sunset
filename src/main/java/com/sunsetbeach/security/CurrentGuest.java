@@ -12,6 +12,10 @@ public final class CurrentGuest {
         return principal().id();
     }
 
+    public static String email() {
+        return principal().email();
+    }
+
     private static GuestPrincipal principal() {
         return (GuestPrincipal) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
     }

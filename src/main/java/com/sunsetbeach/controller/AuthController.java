@@ -104,9 +104,12 @@ public class AuthController {
      * carries a fresh token so this session keeps working without a re-login.
      */
     @PatchMapping("/auth/password")
-    public ResponseEntity<AuthResponse> changeOwnPassword(@Valid @RequestBody ChangePasswordInput input) {
+    public ResponseEntity<AuthResponse> changeOwnPassword(@Valid @RequestBody ChangePasswordInput input, HttpServletRequest httpRequest) {
         StaffPrincipal principal = currentPrincipal();
-        UserEntity updated = userService.changeOwnPassword(principal.id(), input.getCurrentPassword(), input.getNewPassword());
+        // A wrong current password is a guess like one at the sign-in, and is counted with those.
+        UserEntity updated = loginRateLimiter.guard(
+                ClientIpResolver.resolve(httpRequest), principal.email(),
+                () -> userService.changeOwnPassword(principal.id(), input.getCurrentPassword(), input.getNewPassword()));
         StaffPrincipal refreshed = new StaffPrincipal(updated.getId(), updated.getEmail(), updated.getRole());
         String token = jwtService.issue(refreshed, updated.getTokenVersion());
         return ResponseEntity.ok(new AuthResponse(token, userMapper.toDto(updated)));

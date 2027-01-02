@@ -412,7 +412,7 @@ public class RosterGridImportService {
             employeeIdsInFile.add(employee.getId());
         }
 
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         int days = ym.lengthOfMonth();
 
         Map<String, RosterEntryEntity> existingByKey = new HashMap<>();

@@ -34,6 +34,14 @@ final class HotelDay {
         return day;
     }
 
+    /** The same for a year and month given as numbers. */
+    static java.time.YearMonth requireSensibleMonth(int year, int month) {
+        if (year < FIRST_YEAR || year > LAST_YEAR) {
+            throw ValidationException.field("year", "Choose a year between " + FIRST_YEAR + " and " + LAST_YEAR + ".");
+        }
+        return java.time.YearMonth.of(year, month);
+    }
+
     /** A page so far on that its offset does not fit in an int is a 400, not a database failure. */
     static void requirePageInReach(int page, int pageSize) {
         if ((long) page * pageSize > Integer.MAX_VALUE) {

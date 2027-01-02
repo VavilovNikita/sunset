@@ -307,7 +307,7 @@ class RevenueExportServiceTests extends AbstractIntegrationTest {
             assertThat(cashRow.getCell(4).toString()).isEqualTo("Yes");
             assertThat(cashRow.getCell(6).toString()).isEqualTo(table.getLabel());
 
-            Sheet folio = workbook.getSheet("Room charge settlements");
+            Sheet folio = workbook.getSheet("Booking payments");
             assertThat(folio.getLastRowNum()).isEqualTo(1);
             Row settlementRow = folio.getRow(1);
             assertThat(isDay(settlementRow.getCell(0), "2032-04-11")).isTrue();

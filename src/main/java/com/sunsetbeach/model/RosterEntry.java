@@ -44,6 +44,8 @@ public class RosterEntry {
 
   private Boolean locked;
 
+  private String warning;
+
   private String pendingShiftRequestId;
 
   private ShiftChangeRequestType pendingShiftRequestType;
@@ -226,6 +228,26 @@ public class RosterEntry {
     this.locked = locked;
   }
 
+  public RosterEntry warning(String warning) {
+    this.warning = warning;
+    return this;
+  }
+
+  /**
+   * Only on the answer to a create, move or reassign: this shift overlaps the employee's shift of the day before or after (a night shift runs into the next day). The change is saved; absent when nothing overlaps. 
+   * @return warning
+   */
+  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+  
+  @JsonProperty("warning")
+  public String getWarning() {
+    return warning;
+  }
+
+  public void setWarning(String warning) {
+    this.warning = warning;
+  }
+
   public RosterEntry pendingShiftRequestId(String pendingShiftRequestId) {
     this.pendingShiftRequestId = pendingShiftRequestId;
     return this;
@@ -341,6 +363,7 @@ public class RosterEntry {
         Objects.equals(this.shiftCode, rosterEntry.shiftCode) &&
         equalsNullable(this.note, rosterEntry.note) &&
         Objects.equals(this.locked, rosterEntry.locked) &&
+        Objects.equals(this.warning, rosterEntry.warning) &&
         Objects.equals(this.pendingShiftRequestId, rosterEntry.pendingShiftRequestId) &&
         Objects.equals(this.pendingShiftRequestType, rosterEntry.pendingShiftRequestType) &&
         Objects.equals(this.certificateId, rosterEntry.certificateId) &&
@@ -354,7 +377,7 @@ public class RosterEntry {
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, employeeUserId, employeeName, employeeEmail, date, shiftCode, hashCodeNullable(note), locked, pendingShiftRequestId, pendingShiftRequestType, certificateId, createdAt, updatedAt);
+    return Objects.hash(id, employeeUserId, employeeName, employeeEmail, date, shiftCode, hashCodeNullable(note), locked, warning, pendingShiftRequestId, pendingShiftRequestType, certificateId, createdAt, updatedAt);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -376,6 +399,7 @@ public class RosterEntry {
     sb.append("    shiftCode: ").append(toIndentedString(shiftCode)).append("\n");
     sb.append("    note: ").append(toIndentedString(note)).append("\n");
     sb.append("    locked: ").append(toIndentedString(locked)).append("\n");
+    sb.append("    warning: ").append(toIndentedString(warning)).append("\n");
     sb.append("    pendingShiftRequestId: ").append(toIndentedString(pendingShiftRequestId)).append("\n");
     sb.append("    pendingShiftRequestType: ").append(toIndentedString(pendingShiftRequestType)).append("\n");
     sb.append("    certificateId: ").append(toIndentedString(certificateId)).append("\n");

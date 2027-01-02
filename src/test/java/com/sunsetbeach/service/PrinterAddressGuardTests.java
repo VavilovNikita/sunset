@@ -34,6 +34,16 @@ class PrinterAddressGuardTests {
         }
     }
 
+    /** The containers beside this one share its Docker network; the hotel's own LAN, if this machine is on it, is not that. */
+    @Test
+    void theContainersBesideThisOne_areNotPrinters() throws Exception {
+        InetAddress own = InetAddress.getByName("172.18.0.3");
+        assertThat(PrinterAddressGuard.isContainerNeighbour(InetAddress.getByName("172.18.0.2"), own, 16)).isTrue();
+        assertThat(PrinterAddressGuard.isContainerNeighbour(InetAddress.getByName("172.19.0.2"), own, 16)).isFalse();
+        assertThat(PrinterAddressGuard.isContainerNeighbour(InetAddress.getByName("192.168.1.50"), InetAddress.getByName("192.168.1.7"), 24)).isFalse();
+        assertThat(PrinterAddressGuard.isContainerNeighbour(InetAddress.getByName("10.10.10.2"), InetAddress.getByName("10.10.10.1"), 24)).isFalse();
+    }
+
     /** A saved printer known by name keeps printing, also when the name has an IPv6 address beside the LAN one. */
     @Test
     void aName_isJudgedByItsAddresses_andThePrivateOneIsUsed() {

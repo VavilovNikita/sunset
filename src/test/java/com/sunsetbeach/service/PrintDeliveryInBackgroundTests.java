@@ -147,6 +147,26 @@ class PrintDeliveryInBackgroundTests extends AbstractIntegrationTest {
         }
     }
 
+    /** Pressing Retry on a job that is still being tried must not take it out of the queue that would have printed it. */
+    @Test
+    void aFailedManualRetry_ofAWaitingJob_leavesItWaiting() throws Exception {
+        PrinterEntity silent = persistSparePrinter("10.255.255.3");
+        try {
+            String job = persistPendingJob(silent, "manual retry");
+            doThrow(new PrinterClient.PrinterUnreachableException(new IOException("Connect timed out")))
+                    .when(printerClient).send(eq(silent.getHost()), anyInt(), any());
+
+            printService.retryManually(printJobRepository.findById(job).orElseThrow(), silent);
+
+            PrintJobEntity after = printJobRepository.findById(job).orElseThrow();
+            assertThat(after.getStatus()).isEqualTo(PrintJobStatus.PENDING);
+            assertThat(after.getLastError()).isEqualTo("Connect timed out");
+        } finally {
+            jdbcTemplate.update("DELETE FROM \"PrintJob\" WHERE \"printerId\" = ?", silent.getId());
+            jdbcTemplate.update("DELETE FROM \"Printer\" WHERE id = ?", silent.getId());
+        }
+    }
+
     @Test
     void sendingAnOrderDoesNotWaitForTheKitchenPrinter_butTheTicketStillPrints() throws Exception {
         Order order = orderService.create(new OrderCreateInput(), waiter.getId());

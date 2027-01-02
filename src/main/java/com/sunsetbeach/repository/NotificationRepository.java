@@ -2,6 +2,8 @@ package com.sunsetbeach.repository;
 
 import com.sunsetbeach.entity.NotificationEntity;
 import java.time.LocalDateTime;
+import com.sunsetbeach.model.NotificationType;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -32,6 +34,8 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("createdAt") LocalDateTime createdAt);
 
     List<NotificationEntity> findByDedupKeyStartingWith(String prefix);
+
+    List<NotificationEntity> findByTypeInAndCreatedAtGreaterThanEqual(Collection<String> types, LocalDateTime since);
 
     /** Retention: deliveries go with their notification (ON DELETE CASCADE). Returns the rows removed. */
     @Modifying

@@ -46,7 +46,7 @@ import org.springframework.test.web.servlet.MockMvc;
  */
 @WebMvcTest(controllers = {GuestAccountController.class})
 @Import({SecurityConfig.class, JwtService.class, GuestJwtService.class, RestAuthEntryPoint.class, RestAccessDeniedHandler.class, GuestAccountMapper.class,
-        com.sunsetbeach.config.ClockConfig.class})
+        com.sunsetbeach.config.ClockConfig.class, com.sunsetbeach.security.GuestAccountLoginRateLimiter.class})
 class GuestAccountControllerTests {
 
     private static final String JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long!!";

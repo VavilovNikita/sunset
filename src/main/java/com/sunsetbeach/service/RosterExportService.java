@@ -141,7 +141,7 @@ public class RosterExportService {
     @Transactional(readOnly = true)
     public byte[] exportGrid(int year, int month, String actorUserId) {
         RosterMonth data = rosterService.getMonth(year, month);
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         int days = ym.lengthOfMonth();
         LocalDate today = LocalDate.now(clock);
         int todayDay = (today.getYear() == year && today.getMonthValue() == month) ? today.getDayOfMonth() : -1;
@@ -305,7 +305,7 @@ public class RosterExportService {
      */
     @Transactional(readOnly = true)
     public byte[] exportActuals(int year, int month, String actorUserId) {
-        YearMonth ym = YearMonth.of(year, month);
+        YearMonth ym = HotelDay.requireSensibleMonth(year, month);
         LocalDate from = ym.atDay(1);
         LocalDate to = ym.atEndOfMonth();
 
