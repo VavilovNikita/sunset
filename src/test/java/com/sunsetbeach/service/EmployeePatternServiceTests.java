@@ -83,14 +83,12 @@ class EmployeePatternServiceTests extends AbstractIntegrationTest {
         createdShiftCodeIds.add(code.getId());
 
         EmployeePattern created = employeePatternService.set(
-                employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(code.getId()), manager.getId());
-        assertThat(created.getWorkDaysPerWeek()).isEqualTo(6);
+                employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY).defaultShiftCodeId(code.getId()), manager.getId());
         assertThat(created.getWeeklyDayOff()).isEqualTo(Weekday.SUNDAY);
         assertThat(created.getDefaultShiftCodeId().get()).isEqualTo(code.getId());
 
         EmployeePattern replaced =
-                employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 5, Weekday.MONDAY), manager.getId());
-        assertThat(replaced.getWorkDaysPerWeek()).isEqualTo(5);
+                employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.MONDAY), manager.getId());
         assertThat(replaced.getWeeklyDayOff()).isEqualTo(Weekday.MONDAY);
         // No default code this time - a real, nullable case (several rows in the source
         // spreadsheet had none), not an oversight.
@@ -112,7 +110,7 @@ class EmployeePatternServiceTests extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> employeePatternService.set(
                         employee.getId(),
-                        new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(kitchenCode.getId()),
+                        new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY).defaultShiftCodeId(kitchenCode.getId()),
                         manager.getId()))
                 .isInstanceOf(BadRequestException.class);
     }
@@ -129,11 +127,11 @@ class EmployeePatternServiceTests extends AbstractIntegrationTest {
         createdShiftCodeIds.add(shared.getId());
 
         assertThat(employeePatternService.set(
-                employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(shared.getId()), manager.getId())
+                employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY).defaultShiftCodeId(shared.getId()), manager.getId())
                 .getDefaultShiftCodeId().get()).isEqualTo(shared.getId());
         assertThatThrownBy(() -> shiftCodeService.updateActive(shared.getId(), false, true)).hasMessageContaining("default code of 1 weekly pattern");
 
-        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY), manager.getId());
+        employeePatternService.set(employee.getId(), new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY), manager.getId());
         assertThat(shiftCodeService.updateActive(shared.getId(), false, true).getActive()).isFalse();
     }
 
@@ -150,7 +148,7 @@ class EmployeePatternServiceTests extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> employeePatternService.set(
                         employee.getId(),
-                        new EmployeePatternInput(StaffArea.RESTAURANT, 6, Weekday.SUNDAY).defaultShiftCodeId(sick.getId()),
+                        new EmployeePatternInput(StaffArea.RESTAURANT, Weekday.SUNDAY).defaultShiftCodeId(sick.getId()),
                         manager.getId()))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.getFieldErrors()).containsKey("defaultShiftCodeId"));

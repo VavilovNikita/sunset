@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.sunsetbeach.AbstractIntegrationTest;
 import com.sunsetbeach.entity.MenuItemEntity;
@@ -17,6 +21,7 @@ import com.sunsetbeach.model.OrderCreateInput;
 import com.sunsetbeach.model.OrderItemInput;
 import com.sunsetbeach.model.OrderStatus;
 import com.sunsetbeach.model.OrderUpdateInput;
+import com.sunsetbeach.model.PrintDocumentType;
 import com.sunsetbeach.model.PrintJobStatus;
 import com.sunsetbeach.model.PrinterDepartment;
 import com.sunsetbeach.model.Role;
@@ -24,10 +29,14 @@ import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.repository.PrintJobRepository;
 import com.sunsetbeach.repository.PrinterRepository;
 import com.sunsetbeach.repository.UserRepository;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +44,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -53,6 +64,15 @@ class PrintDeliveryInBackgroundTests extends AbstractIntegrationTest {
 
     @MockitoBean
     private PrinterClient printerClient;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        // The sweep runs when the test calls it, not beside it.
+        registry.add("app.printing.retry-interval-ms", () -> "3600000");
+    }
+
+    @Autowired
+    private PrintService printService;
 
     @Autowired
     private OrderService orderService;
@@ -142,6 +162,66 @@ class PrintDeliveryInBackgroundTests extends AbstractIntegrationTest {
 
         PrintJobEntity job = awaitTicket(job0 -> job0.getStatus() == PrintJobStatus.SENT, Duration.ofSeconds(15));
         assertThat(job.getAttempts()).isEqualTo(1);
+    }
+
+    @Test
+    void theRetrySweep_savesEachOutcomeAtOnce_andAsksASilentPrinterOnce() throws Exception {
+        PrinterEntity silent = persistSparePrinter("10.255.255.1");
+        PrinterEntity working = persistSparePrinter("10.255.255.2");
+        try {
+            String silentFirst = persistPendingJob(silent, "sweep 1");
+            String workingFirst = persistPendingJob(working, "sweep 2");
+            String silentSecond = persistPendingJob(silent, "sweep 3");
+            String workingSecond = persistPendingJob(working, "sweep 4");
+            List<String> sentBeforeTheLastSend = new ArrayList<>();
+            doThrow(new PrinterClient.PrinterUnreachableException(new IOException("Connect timed out")))
+                    .when(printerClient).send(eq(silent.getHost()), anyInt(), any());
+            doAnswer(invocation -> {
+                // Another connection's view: what a restart at this moment would find in the database.
+                sentBeforeTheLastSend.addAll(CompletableFuture.supplyAsync(() -> jdbcTemplate.queryForList(
+                                "SELECT id FROM \"PrintJob\" WHERE \"printerId\" = ? AND status = 'SENT'", String.class, working.getId()))
+                        .get(5, TimeUnit.SECONDS));
+                return null;
+            }).when(printerClient).send(eq(working.getHost()), anyInt(), any());
+
+            printService.retryPendingJobs();
+
+            assertThat(sentBeforeTheLastSend).containsExactly(workingFirst);
+            assertThat(printJobRepository.findById(workingSecond).orElseThrow().getStatus()).isEqualTo(PrintJobStatus.SENT);
+            verify(printerClient, times(1)).send(eq(silent.getHost()), anyInt(), any());
+            for (String id : List.of(silentFirst, silentSecond)) {
+                PrintJobEntity job = printJobRepository.findById(id).orElseThrow();
+                assertThat(job.getStatus()).isEqualTo(PrintJobStatus.PENDING);
+                assertThat(job.getAttempts()).isEqualTo(1);
+                assertThat(job.getLastError()).isEqualTo("Connect timed out");
+            }
+        } finally {
+            for (PrinterEntity printer : List.of(silent, working)) {
+                jdbcTemplate.update("DELETE FROM \"PrintJob\" WHERE \"printerId\" = ?", printer.getId());
+                printerRepository.deleteById(printer.getId());
+            }
+        }
+    }
+
+    private PrinterEntity persistSparePrinter(String host) {
+        PrinterEntity printer = new PrinterEntity();
+        printer.setName("Retry sweep test " + host);
+        printer.setDepartment(PrinterDepartment.BAR);
+        printer.setHost(host);
+        printer.setPort(9100);
+        printer.setActive(false);
+        return printerRepository.saveAndFlush(printer);
+    }
+
+    private String persistPendingJob(PrinterEntity printer, String summary) throws InterruptedException {
+        PrintJobEntity job = new PrintJobEntity();
+        job.setPrinterId(printer.getId());
+        job.setDocumentType(PrintDocumentType.BAR_TICKET);
+        job.setSummary(summary);
+        job.setPayload(new byte[] {1});
+        String id = printJobRepository.saveAndFlush(job).getId();
+        Thread.sleep(5); // the sweep goes by createdAt
+        return id;
     }
 
     private long orderNumber() {

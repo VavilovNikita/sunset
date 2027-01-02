@@ -38,6 +38,8 @@ public class PrinterClient {
      * silently claims to solve.
      *
      * <p>The address is checked on every send, a saved one included, and the connection goes to the address checked.
+     *
+     * @throws PrinterUnreachableException nobody answered at the address: another document would meet the same silence
      */
     public void send(String host, int port, byte[] payload) throws IOException {
         InetAddress address;
@@ -47,11 +49,22 @@ public class PrinterClient {
             throw new IOException(e.getMessage());
         }
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(address, port), connectTimeoutMillis);
+            try {
+                socket.connect(new InetSocketAddress(address, port), connectTimeoutMillis);
+            } catch (IOException e) {
+                throw new PrinterUnreachableException(e);
+            }
             socket.setSoTimeout(connectTimeoutMillis);
             OutputStream out = socket.getOutputStream();
             out.write(payload);
             out.flush();
+        }
+    }
+
+    /** The connection itself failed (switched off, unplugged, wrong address), as opposed to a document that could not be written. */
+    public static class PrinterUnreachableException extends IOException {
+        PrinterUnreachableException(IOException cause) {
+            super(cause.getMessage(), cause);
         }
     }
 }

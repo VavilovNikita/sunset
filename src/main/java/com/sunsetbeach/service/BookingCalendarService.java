@@ -23,6 +23,7 @@ import com.sunsetbeach.repository.RoomRepository;
 import com.sunsetbeach.repository.RoomUnitBlockRepository;
 import com.sunsetbeach.repository.RoomUnitRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.NaturalOrder;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -144,7 +145,7 @@ public class BookingCalendarService {
         List<LocalDate> days = DateRangeUtil.eachDateInRange(from, to.minusDays(1));
 
         List<RoomTypeCalendar> roomTypes = rooms.stream()
-                .sorted(Comparator.comparing(RoomEntity::getName))
+                .sorted(Comparator.comparing(RoomEntity::getName, NaturalOrder.INSTANCE))
                 .map(room -> toRoomTypeCalendar(room, unitsByRoomId.getOrDefault(room.getId(), List.of()),
                         segmentsByRoomId.getOrDefault(room.getId(), List.of()), overstaysByRoomId.getOrDefault(room.getId(), List.of()),
                         blocksByUnitId, days))
@@ -213,7 +214,7 @@ public class BookingCalendarService {
                 .toList();
 
         List<com.sunsetbeach.model.RoomUnit> roomUnitDtos = units.stream()
-                .sorted(Comparator.comparing(RoomUnitEntity::getLabel))
+                .sorted(Comparator.comparing(RoomUnitEntity::getLabel, NaturalOrder.INSTANCE))
                 .map(roomUnitMapper::toDto)
                 .toList();
 

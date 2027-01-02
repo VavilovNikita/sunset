@@ -42,6 +42,7 @@ import com.sunsetbeach.model.StaffArea;
 import com.sunsetbeach.model.StaffAreaCoverageRule;
 import com.sunsetbeach.model.StaffAreaCoverageRuleInput;
 import com.sunsetbeach.model.ServerTime;
+import com.sunsetbeach.model.TerminalHealth;
 import com.sunsetbeach.model.TodayShiftStatus;
 import com.sunsetbeach.security.StaffPrincipal;
 import com.sunsetbeach.service.AttendanceService;
@@ -54,6 +55,7 @@ import com.sunsetbeach.service.RosterImportService;
 import com.sunsetbeach.service.RosterService;
 import com.sunsetbeach.service.ShiftCodeService;
 import com.sunsetbeach.service.StaffAreaCoverageRuleService;
+import com.sunsetbeach.service.TerminalHealthService;
 import java.util.List;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -78,6 +80,7 @@ public class RosterController implements RosterApi {
     private final RosterImportService rosterImportService;
     private final RosterGridImportService rosterGridImportService;
     private final MedicalLeaveService medicalLeaveService;
+    private final TerminalHealthService terminalHealthService;
 
     public RosterController(
             ShiftCodeService shiftCodeService,
@@ -89,7 +92,8 @@ public class RosterController implements RosterApi {
             EmployeePayRateService employeePayRateService,
             RosterImportService rosterImportService,
             RosterGridImportService rosterGridImportService,
-            MedicalLeaveService medicalLeaveService) {
+            MedicalLeaveService medicalLeaveService,
+            TerminalHealthService terminalHealthService) {
         this.shiftCodeService = shiftCodeService;
         this.employeePatternService = employeePatternService;
         this.rosterService = rosterService;
@@ -100,6 +104,7 @@ public class RosterController implements RosterApi {
         this.rosterImportService = rosterImportService;
         this.rosterGridImportService = rosterGridImportService;
         this.medicalLeaveService = medicalLeaveService;
+        this.terminalHealthService = terminalHealthService;
     }
 
     @Override
@@ -245,6 +250,12 @@ public class RosterController implements RosterApi {
     @Override
     public ResponseEntity<List<TodayShiftStatus>> getTodayShiftBoard() {
         return ResponseEntity.ok(attendanceService.getTodayShiftBoard());
+    }
+
+    @Override
+    public ResponseEntity<TerminalHealth> getTerminalHealth() {
+        TerminalHealthService.Health health = terminalHealthService.current();
+        return ResponseEntity.ok(new TerminalHealth(health.healthy(), health.noActiveTerminal(), health.silentTerminalNames()));
     }
 
     @Override

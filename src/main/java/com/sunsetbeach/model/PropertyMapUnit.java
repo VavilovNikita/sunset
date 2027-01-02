@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import com.sunsetbeach.model.HousekeepingStatus;
 import com.sunsetbeach.model.PropertyMapActiveBlock;
 import com.sunsetbeach.model.PropertyMapCurrentBooking;
+import com.sunsetbeach.model.PropertyMapHeldTonight;
 import com.sunsetbeach.model.PropertyMapMaintenanceTask;
 import com.sunsetbeach.model.PropertyMapWaitingArrival;
 import java.math.BigDecimal;
@@ -50,6 +51,8 @@ public class PropertyMapUnit {
   private PropertyMapMaintenanceTask openMaintenanceTask;
 
   private PropertyMapWaitingArrival waitingArrival;
+
+  private PropertyMapHeldTonight heldTonight;
 
   public PropertyMapUnit() {
     super();
@@ -304,6 +307,25 @@ public class PropertyMapUnit {
     this.waitingArrival = waitingArrival;
   }
 
+  public PropertyMapUnit heldTonight(PropertyMapHeldTonight heldTonight) {
+    this.heldTonight = heldTonight;
+    return this;
+  }
+
+  /**
+   * `currentBooking` is null, yet a booking has this room tonight, so it cannot be sold: the guest was due on an earlier day and has not arrived, was marked no-show, or checked out without the stay being shortened. Absent otherwise - a room with neither is free tonight. 
+   * @return heldTonight
+   */
+  @Valid 
+  @JsonProperty("heldTonight")
+  public PropertyMapHeldTonight getHeldTonight() {
+    return heldTonight;
+  }
+
+  public void setHeldTonight(PropertyMapHeldTonight heldTonight) {
+    this.heldTonight = heldTonight;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -324,12 +346,13 @@ public class PropertyMapUnit {
         Objects.equals(this.currentBooking, propertyMapUnit.currentBooking) &&
         Objects.equals(this.activeBlock, propertyMapUnit.activeBlock) &&
         Objects.equals(this.openMaintenanceTask, propertyMapUnit.openMaintenanceTask) &&
-        Objects.equals(this.waitingArrival, propertyMapUnit.waitingArrival);
+        Objects.equals(this.waitingArrival, propertyMapUnit.waitingArrival) &&
+        Objects.equals(this.heldTonight, propertyMapUnit.heldTonight);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(roomUnitId, roomId, roomName, unitLabel, isActive, housekeepingStatus, positionX, positionY, currentBooking, activeBlock, openMaintenanceTask, waitingArrival);
+    return Objects.hash(roomUnitId, roomId, roomName, unitLabel, isActive, housekeepingStatus, positionX, positionY, currentBooking, activeBlock, openMaintenanceTask, waitingArrival, heldTonight);
   }
 
   @Override
@@ -348,6 +371,7 @@ public class PropertyMapUnit {
     sb.append("    activeBlock: ").append(toIndentedString(activeBlock)).append("\n");
     sb.append("    openMaintenanceTask: ").append(toIndentedString(openMaintenanceTask)).append("\n");
     sb.append("    waitingArrival: ").append(toIndentedString(waitingArrival)).append("\n");
+    sb.append("    heldTonight: ").append(toIndentedString(heldTonight)).append("\n");
     sb.append("}");
     return sb.toString();
   }

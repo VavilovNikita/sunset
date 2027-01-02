@@ -88,6 +88,11 @@ public interface BookingRepository extends JpaRepository<BookingEntity, String>,
     /** {@code GET /reports/manager}'s departures - every occupancy status. */
     List<BookingEntity> findByStatusNotAndCheckOut(BookingStatus excludedStatus, LocalDate checkOut);
 
+    /** The two above for a whole range, both ends included - the forecast. */
+    List<BookingEntity> findByStatusNotAndCheckInBetween(BookingStatus excludedStatus, LocalDate from, LocalDate to);
+
+    List<BookingEntity> findByStatusNotAndCheckOutBetween(BookingStatus excludedStatus, LocalDate from, LocalDate to);
+
     /**
      * {@code GET /reports/manager}'s cancellations - {@code updatedAt} is the only timestamp a
      * status change leaves, so this is "cancelled now, last touched in the window."

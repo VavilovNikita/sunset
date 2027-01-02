@@ -15,10 +15,12 @@ import com.sunsetbeach.repository.OrderRepository;
 import com.sunsetbeach.repository.RestaurantMapRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.security.StaffPrincipal;
+import com.sunsetbeach.util.NaturalOrder;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -82,6 +84,7 @@ public class RestaurantMapService {
                 .collect(Collectors.groupingBy(OrderEntity::getTableId, Collectors.mapping(OrderEntity::getId, Collectors.toList())));
 
         List<RestaurantMapTable> tableDtos = tables.stream()
+                .sorted(Comparator.comparing(TableEntity::getLabel, NaturalOrder.INSTANCE))
                 .map(t -> new RestaurantMapTable(
                         t.getId(),
                         t.getShape(),

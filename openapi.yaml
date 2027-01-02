@@ -4348,7 +4348,7 @@ paths:
       description: >
         Requires role `WAITER` or above. One entry per `Order` that has a `Payment`
         with `method=ROOM_CHARGE` and `bookingId` equal to this booking (built from the same
-        underlying query `BookingService.computeFolio` sums over - see that method's Javadoc).
+        underlying query `BookingService.getFolio` sums over - see that method's Javadoc).
         Each entry carries a short item breakdown so the admin "Room charges" view can render
         without a follow-up `GET /orders/{id}` per row.
       responses:
@@ -4671,6 +4671,89 @@ paths:
                 $ref: "#/components/schemas/ErrorMessage"
               example:
                 error: This menu item has existing order lines and can't be deleted.
+
+  /menu/category-order:
+    patch:
+      operationId: setMenuCategoryOrder
+      tags: [Menu]
+      summary: Put the menu's categories in order
+      description: >
+        Requires role `MANAGER` or above. `GET /menu` and `GET /public/menu` list their items category by category in
+        this order, so the order screen, the order page and the guests' menu all follow it. Categories left out come
+        after the listed ones, food before drinks and then by name. Audited as `MENU_CATEGORY_ORDER_CHANGED`; the same order again writes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuCategoryOrderInput"
+      responses:
+        "200":
+          description: The whole menu in its new order, as `GET /menu`.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+
+  /menu/{id}/availability:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: setMenuItemAvailability
+      tags: [Menu]
+      summary: Take a menu item off the menu for now, or put it back
+      description: >
+        Requires role `MANAGER` or above. Changes `isAvailable` alone, so a list can switch a sold-out dish off without
+        sending the rest of the item back (`PATCH /menu/{id}` replaces all of it). Lines already on an order stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuItemAvailabilityInput"
+      responses:
+        "200":
+          description: The item as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MenuItem"
+        "400":
+          description: Body failed validation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ValidationError"
+                  - $ref: "#/components/schemas/ErrorMessage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: No such menu item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
 
   /menu/{id}/image:
     parameters:
@@ -12136,6 +12219,28 @@ paths:
         "403":
           $ref: "#/components/responses/ForbiddenAdminOrHr"
 
+  /attendance/terminal-health:
+    get:
+      operationId: getTerminalHealth
+      tags: [Roster]
+      summary: Whether the fingerprint terminals can be relied on right now
+      description: >
+        Requires ADMIN or the `HR` job function. The one definition of a silent terminal, shared with the late and
+        absence messages and the staff bot: an active terminal not reached for the configured number of minutes. With
+        no active terminal, or a silent one, nobody's "late" or "missed" can be trusted - the screens that show
+        `GET /attendance/today` say so first.
+      responses:
+        "200":
+          description: The state of the active terminals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerminalHealth"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenAdminOrHr"
+
   /attendance/server-time:
     get:
       operationId: getServerTime
@@ -16942,6 +17047,25 @@ components:
           description: >
             A guest arriving into this room today who cannot be checked in because `currentBooking` (another
             guest) is still checked into it. Absent otherwise.
+        heldTonight:
+          allOf:
+            - $ref: "#/components/schemas/PropertyMapHeldTonight"
+          description: >
+            `currentBooking` is null, yet a booking has this room tonight, so it cannot be sold: the guest was
+            due on an earlier day and has not arrived, was marked no-show, or checked out without the stay
+            being shortened. Absent otherwise - a room with neither is free tonight.
+
+    PropertyMapHeldTonight:
+      type: object
+      required: [bookingId, guestName, message]
+      properties:
+        bookingId:
+          type: string
+        guestName:
+          type: string
+        message:
+          type: string
+          description: The sentence to show, with who holds the room, until when and why.
 
     PropertyMapWaitingArrival:
       type: object
@@ -19224,8 +19348,8 @@ components:
           nullable: true
           description: >
             What department this person belongs to - a fact about the person, independent of
-            whether they have a full `EmployeePattern` (which also needs `workDaysPerWeek`/
-            `weeklyDayOff`, neither of which one month of attendance reliably establishes). Absent
+            whether they have a full `EmployeePattern` (which also needs `weeklyDayOff`, which one month of
+            attendance does not reliably establish). Absent
             until set, either at creation (see `UserCreateInput`) or later via
             `PATCH /users/{id}/staff-area`. `GET /roster` groups by this field, so an account
             without one sits in "no area set" and can never be counted toward a coverage minimum.
@@ -19440,6 +19564,12 @@ components:
         children:
           type: integer
           description: Children in the party, as on the booking.
+        balanceDue:
+          type: string
+          description: >
+            What is still to be paid, everything charged to the room included - the folio's own figure. Only while
+            the guest is in the house (`CHECKED_IN`): absent otherwise, before arrival nothing has been charged yet
+            beyond the price already shown.
         createdAt:
           type: string
           format: date-time
@@ -19499,6 +19629,11 @@ components:
         staffArea:
           $ref: "#/components/schemas/StaffArea"
           description: See `User`'s own description. Omit to leave unset; set later via `PATCH /users/{id}/staff-area` once known.
+        functions:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobFunction"
+          description: Job functions to start with; omitted or empty = none. `HR` while somebody active holds it is a 409, as in `PATCH /users/{id}/functions`.
 
     UserRoleUpdateInput:
       type: object
@@ -19664,6 +19799,13 @@ components:
           minimum: 0
           exclusiveMinimum: true
           description: Coerced to a number server-side (`z.coerce.number()`); a numeric string is also accepted.
+        weekdays:
+          type: array
+          items:
+            $ref: "#/components/schemas/Weekday"
+          description: >
+            Only the nights that begin on these days of the week (a Friday night is the night of Friday to Saturday).
+            Omitted or empty = every night of the range; days the range does not have are a 400.
       # Cross-field rule enforced by Zod .refine(): from <= to.
 
     PricingDay:
@@ -19916,6 +20058,25 @@ components:
           nullable: true
           minimum: 1
           description: Set only for a `SPA`-department item - see `MenuItem.durationMinutes`.
+
+    MenuItemAvailabilityInput:
+      type: object
+      required: [isAvailable]
+      properties:
+        isAvailable:
+          type: boolean
+
+    MenuCategoryOrderInput:
+      type: object
+      required: [categories]
+      properties:
+        categories:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: Category names as they are on the items, first to last. Each once; one no item has is a 400.
+          items:
+            type: string
 
     Table:
       type: object
@@ -20687,6 +20848,14 @@ components:
         closedByName:
           type: string
           description: The closer's name (their email when the account has no name). Absent while the shift is open.
+        expectedCash:
+          type: string
+          description: >
+            What the drawer should hold, as in `ShiftListItem.expectedCash`: the float, the shift's cash payments and the
+            cash taken for bookings. Decimal(10,2) rendered as a string.
+        discrepancy:
+          type: string
+          description: Counted minus expected cash; absent while nothing was counted. Decimal(10,2) rendered as a string.
 
     ShiftListItem:
       type: object
@@ -21151,6 +21320,7 @@ components:
         - MENU_ITEM_CREATED
         - MENU_ITEM_UPDATED
         - MENU_ITEM_DELETED
+        - MENU_CATEGORY_ORDER_CHANGED
         - REVENUE_EXPORTED
         - LIFECYCLE_EMAIL_SETTINGS_UPDATED
         - NIGHT_AUDIT_CLOSED
@@ -21479,7 +21649,7 @@ components:
 
     Weekday:
       type: string
-      description: A day of the week, used for an employee's fixed weekly day off.
+      description: A day of the week - an employee's fixed weekly day off, the nights a price range applies to.
       enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
 
     PunchDirection:
@@ -21814,7 +21984,7 @@ components:
         (see that field's own description) - the area is a fact about the person, stored once,
         not duplicated onto every pattern; `PUT /employee-patterns/{employeeUserId}` writes it to
         the `User` row, not to a column of its own here.
-      required: [employeeUserId, employeeName, staffArea, workDaysPerWeek, weeklyDayOff, updatedByEmail, updatedAt]
+      required: [employeeUserId, employeeName, staffArea, weeklyDayOff, updatedByEmail, updatedAt]
       properties:
         employeeUserId:
           type: string
@@ -21827,10 +21997,6 @@ components:
         defaultShiftCodeId:
           type: string
           nullable: true
-        workDaysPerWeek:
-          type: integer
-          minimum: 0
-          maximum: 7
         weeklyDayOff:
           $ref: "#/components/schemas/Weekday"
         updatedByEmail:
@@ -21842,17 +22008,13 @@ components:
     EmployeePatternInput:
       type: object
       description: Body of `PUT /employee-patterns/{employeeUserId}`. Full replacement.
-      required: [staffArea, workDaysPerWeek, weeklyDayOff]
+      required: [staffArea, weeklyDayOff]
       properties:
         staffArea:
           $ref: "#/components/schemas/StaffArea"
         defaultShiftCodeId:
           type: string
           nullable: true
-        workDaysPerWeek:
-          type: integer
-          minimum: 0
-          maximum: 7
         weeklyDayOff:
           $ref: "#/components/schemas/Weekday"
 
@@ -23516,6 +23678,21 @@ components:
             The work day is behind us: nobody is still expected to clock in or out on it. False for
             today and later, and for yesterday while its night shift can still be running. Only a day
             that is over is missed or lacks a clock-out.
+
+    TerminalHealth:
+      type: object
+      required: [healthy, noActiveTerminal, silentTerminals]
+      properties:
+        healthy:
+          type: boolean
+          description: At least one active terminal, and none of them silent.
+        noActiveTerminal:
+          type: boolean
+        silentTerminals:
+          type: array
+          description: Names of the active terminals that do not answer.
+          items:
+            type: string
 
     TodayShiftState:
       type: string

@@ -20,9 +20,12 @@ import com.sunsetbeach.model.UserUpdateResult;
 import com.sunsetbeach.model.UserRoleUpdateInput;
 import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.UserRepository;
+import com.sunsetbeach.util.NaturalOrder;
+import com.sunsetbeach.util.UserNames;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.openapitools.jackson.nullable.JsonNullable;
@@ -61,7 +64,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public List<User> list() {
-        return userRepository.findAll().stream().map(userMapper::toDto).toList();
+        return userRepository.findAll().stream().sorted(Comparator.comparing(UserNames::of, NaturalOrder.INSTANCE)).map(userMapper::toDto).toList();
     }
 
     /**
@@ -91,6 +94,11 @@ public class UserService {
         entity.setOvertimeEligible(input.getOvertimeEligible() != null ? input.getOvertimeEligible() : true);
         entity.setEnrollmentNumber(input.getEnrollmentNumber());
         entity.setStaffArea(input.getStaffArea());
+        if (input.getFunctions() != null) {
+            String[] functions = functionValues(input.getFunctions());
+            requireSingleHrHolder(entity, functions, true);
+            entity.setJobFunctions(functions);
+        }
 
         UserEntity saved;
         try {
@@ -101,7 +109,8 @@ public class UserService {
         auditLogService.record(
                 AuditAction.USER_CREATED, AuditEntityType.USER, saved.getId(),
                 "User " + saved.getName() + " created with role " + saved.getRole().getValue()
-                        + (saved.getEmail() != null ? " (" + saved.getEmail() + ")" : " (no login credentials)"));
+                        + (saved.getEmail() != null ? " (" + saved.getEmail() + ")" : " (no login credentials)")
+                        + (saved.getJobFunctions().length > 0 ? ", functions " + describeFunctions(saved.getJobFunctions()) : ""));
         return userMapper.toDto(saved);
     }
 
@@ -239,7 +248,7 @@ public class UserService {
     public UserUpdateResult updateFunctions(String id, UserFunctionsUpdateInput input) {
         UserEntity entity = userRepository.findById(id).orElseThrow(() -> new NotFoundException("User not found"));
         String[] oldFunctions = entity.getJobFunctions();
-        String[] newFunctions = new LinkedHashSet<>(input.getFunctions()).stream().map(JobFunction::getValue).toArray(String[]::new);
+        String[] newFunctions = functionValues(input.getFunctions());
         requireSingleHrHolder(entity, newFunctions, entity.isActive());
         entity.setJobFunctions(newFunctions);
         UserEntity saved = userRepository.save(entity);
@@ -272,6 +281,10 @@ public class UserService {
                 .ifPresent(other -> {
                     throw new ConflictException("The HR function is already assigned to " + other.getName() + " - remove it from them first");
                 });
+    }
+
+    private static String[] functionValues(List<JobFunction> functions) {
+        return new LinkedHashSet<>(functions).stream().map(JobFunction::getValue).toArray(String[]::new);
     }
 
     private static String describeFunctions(String[] functions) {

@@ -290,7 +290,7 @@ public class RosterService {
 
         auditLogService.record(
                 AuditAction.ROSTER_ENTRY_CREATED, AuditEntityType.ROSTER_ENTRY, saved.getId(),
-                "Scheduled " + employee.getName() + " for " + shiftCode.getCode() + " on " + DateText.date(date));
+                "Scheduled " + employee.getName() + " for shift " + shiftCode.getCode() + " on " + DateText.date(date));
 
         return toDto(saved, employee, shiftCode, null);
     }

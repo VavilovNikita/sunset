@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Sort;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -57,7 +58,8 @@ public class RoomService {
     public List<Room> list() {
         Map<String, Long> activeUnitCounts = roomUnitRepository.countActiveGroupedByRoom().stream()
                 .collect(Collectors.toMap(RoomUnitRepository.RoomActiveUnitCount::getRoomId, RoomUnitRepository.RoomActiveUnitCount::getActiveCount));
-        return roomRepository.findAll().stream()
+        // In the order they were added, which is the order the website shows them in.
+        return roomRepository.findAll(Sort.by("createdAt", "id")).stream()
                 .map(room -> roomMapper.toDto(room, activeUnitCounts.getOrDefault(room.getId(), 0L)))
                 .toList();
     }

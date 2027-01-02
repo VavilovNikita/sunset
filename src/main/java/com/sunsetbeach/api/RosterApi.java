@@ -47,6 +47,7 @@ import com.sunsetbeach.model.ShiftCodeVersionInput;
 import com.sunsetbeach.model.StaffArea;
 import com.sunsetbeach.model.StaffAreaCoverageRule;
 import com.sunsetbeach.model.StaffAreaCoverageRuleInput;
+import com.sunsetbeach.model.TerminalHealth;
 import com.sunsetbeach.model.TodayShiftStatus;
 import com.sunsetbeach.model.ValidationError;
 import org.springframework.http.HttpStatus;
@@ -964,6 +965,47 @@ public interface RosterApi {
 
 
     /**
+     * GET /attendance/terminal-health : Whether the fingerprint terminals can be relied on right now
+     * Requires ADMIN or the &#x60;HR&#x60; job function. The one definition of a silent terminal, shared with the late and absence messages and the staff bot: an active terminal not reached for the configured number of minutes. With no active terminal, or a silent one, nobody&#39;s \&quot;late\&quot; or \&quot;missed\&quot; can be trusted - the screens that show &#x60;GET /attendance/today&#x60; say so first. 
+     *
+     * @return The state of the active terminals. (status code 200)
+     *         or No valid JWT. (status code 401)
+     *         or Token is valid but the caller is neither &#x60;ADMIN&#x60; nor holds the &#x60;HR&#x60; job function (a manager without &#x60;HR&#x60; included). (status code 403)
+     */
+    @RequestMapping(
+        method = RequestMethod.GET,
+        value = "/attendance/terminal-health",
+        produces = { "application/json" }
+    )
+    
+    default ResponseEntity<TerminalHealth> getTerminalHealth(
+        
+    ) {
+        getRequest().ifPresent(request -> {
+            for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"healthy\" : true, \"noActiveTerminal\" : true, \"silentTerminals\" : [ \"silentTerminals\", \"silentTerminals\" ] }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+                if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
+                    String exampleString = "{ \"error\" : \"error\" }";
+                    ApiUtil.setExampleResponse(request, "application/json", exampleString);
+                    break;
+                }
+            }
+        });
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+
+    }
+
+
+    /**
      * GET /attendance/today : Who&#39;s on shift right now
      * Requires ADMIN or the &#x60;HR&#x60; job function, same floor as the rest of attendance. One row per employee with a &#x60;countsAsWorked&#x60; &#x60;RosterEntry&#x60; for today - see &#x60;TodayShiftStatus&#x60;&#39;s own description for exactly who that excludes. Meant to be polled (there is no push mechanism here): every value is computed fresh from this instant&#39;s &#x60;Clock&#x60;, today&#39;s &#x60;RosterEntry&#x60;/&#x60;ShiftCode&#x60;, and today&#39;s &#x60;AttendancePunch&#x60; rows - never cached between requests. 
      *
@@ -1072,7 +1114,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "[ { \"staffArea\" : \"ADMIN\", \"employeeName\" : \"employeeName\", \"defaultShiftCodeId\" : \"defaultShiftCodeId\", \"updatedByEmail\" : \"updatedByEmail\", \"weeklyDayOff\" : \"MONDAY\", \"employeeEmail\" : \"employeeEmail\", \"workDaysPerWeek\" : 0, \"employeeUserId\" : \"employeeUserId\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"staffArea\" : \"ADMIN\", \"employeeName\" : \"employeeName\", \"defaultShiftCodeId\" : \"defaultShiftCodeId\", \"updatedByEmail\" : \"updatedByEmail\", \"weeklyDayOff\" : \"MONDAY\", \"employeeEmail\" : \"employeeEmail\", \"workDaysPerWeek\" : 0, \"employeeUserId\" : \"employeeUserId\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ]";
+                    String exampleString = "[ { \"staffArea\" : \"ADMIN\", \"employeeName\" : \"employeeName\", \"defaultShiftCodeId\" : \"defaultShiftCodeId\", \"updatedByEmail\" : \"updatedByEmail\", \"weeklyDayOff\" : \"MONDAY\", \"employeeEmail\" : \"employeeEmail\", \"employeeUserId\" : \"employeeUserId\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }, { \"staffArea\" : \"ADMIN\", \"employeeName\" : \"employeeName\", \"defaultShiftCodeId\" : \"defaultShiftCodeId\", \"updatedByEmail\" : \"updatedByEmail\", \"weeklyDayOff\" : \"MONDAY\", \"employeeEmail\" : \"employeeEmail\", \"employeeUserId\" : \"employeeUserId\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" } ]";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }
@@ -1623,7 +1665,7 @@ public interface RosterApi {
         getRequest().ifPresent(request -> {
             for (MediaType mediaType: MediaType.parseMediaTypes(request.getHeader("Accept"))) {
                 if (mediaType.isCompatibleWith(MediaType.valueOf("application/json"))) {
-                    String exampleString = "{ \"staffArea\" : \"ADMIN\", \"employeeName\" : \"employeeName\", \"defaultShiftCodeId\" : \"defaultShiftCodeId\", \"updatedByEmail\" : \"updatedByEmail\", \"weeklyDayOff\" : \"MONDAY\", \"employeeEmail\" : \"employeeEmail\", \"workDaysPerWeek\" : 0, \"employeeUserId\" : \"employeeUserId\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
+                    String exampleString = "{ \"staffArea\" : \"ADMIN\", \"employeeName\" : \"employeeName\", \"defaultShiftCodeId\" : \"defaultShiftCodeId\", \"updatedByEmail\" : \"updatedByEmail\", \"weeklyDayOff\" : \"MONDAY\", \"employeeEmail\" : \"employeeEmail\", \"employeeUserId\" : \"employeeUserId\", \"updatedAt\" : \"2000-01-23T04:56:07.000+00:00\" }";
                     ApiUtil.setExampleResponse(request, "application/json", exampleString);
                     break;
                 }

@@ -8,9 +8,11 @@ import com.sunsetbeach.model.PrintJobStatus;
 import com.sunsetbeach.model.PrinterDepartment;
 import com.sunsetbeach.repository.PrintJobRepository;
 import com.sunsetbeach.repository.PrinterRepository;
+import com.sunsetbeach.service.PrinterClient.PrinterUnreachableException;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -88,7 +90,7 @@ public class PrintService {
     @Transactional
     public PrintJobEntity queueAndAttempt(
             PrinterEntity printer, PrintDocumentType documentType, String summary, byte[] payload) {
-        return attemptAutomatic(insert(printer, documentType, summary, payload), printer);
+        return attemptAutomatic(insert(printer, documentType, summary, payload), printer, new HashMap<>());
     }
 
     /**
@@ -101,7 +103,7 @@ public class PrintService {
     public PrintJobEntity queue(PrinterEntity printer, PrintDocumentType documentType, String summary, byte[] payload) {
         PrintJobEntity job = insert(printer, documentType, summary, payload);
         if (!deliverInBackground) {
-            return attemptAutomatic(job, printer);
+            return attemptAutomatic(job, printer, new HashMap<>());
         }
         String jobId = job.getId();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -124,14 +126,17 @@ public class PrintService {
 
     private void deliverQueued(String jobId) {
         try {
-            deliveryTransaction.executeWithoutResult(status -> attemptIfStillPending(jobId));
+            deliveryTransaction.executeWithoutResult(status -> attemptIfStillPending(jobId, new HashMap<>()));
         } catch (Exception e) {
             log.error("Background delivery of PrintJob {} failed; the retry sweep will pick it up", jobId, e);
         }
     }
 
-    /** Locks the job and attempts it only if the other automatic path hasn't already. */
-    private void attemptIfStillPending(String jobId) {
+    /**
+     * Locks the job and attempts it only if the other automatic path hasn't already. {@code unreachable} is the printers
+     * that did not answer earlier in the same run.
+     */
+    private void attemptIfStillPending(String jobId, Map<String, PrinterUnreachableException> unreachable) {
         printJobRepository.findByIdForUpdate(jobId).ifPresent(job -> {
             if (job.getStatus() != PrintJobStatus.PENDING || job.getAttempts() >= maxAttempts) {
                 return;
@@ -139,7 +144,7 @@ public class PrintService {
             printerRepository
                     .findById(job.getPrinterId())
                     .ifPresentOrElse(
-                            printer -> attemptAutomatic(job, printer),
+                            printer -> attemptAutomatic(job, printer, unreachable),
                             () -> log.warn("PrintJob {} references missing printer {}", job.getId(), job.getPrinterId()));
         });
     }
@@ -164,15 +169,25 @@ public class PrintService {
 
     /**
      * On success -> {@code SENT}. On failure, stays {@code PENDING} (eligible for the next
-     * background sweep) until {@code maxAttempts} is reached, then becomes {@code FAILED}.
+     * background sweep) until {@code maxAttempts} is reached, then becomes {@code FAILED}. A
+     * printer already in {@code unreachable} is not connected to again: the attempt counts as
+     * failed for the same reason, without waiting out the connect timeout for every document.
      */
-    private PrintJobEntity attemptAutomatic(PrintJobEntity job, PrinterEntity printer) {
+    private PrintJobEntity attemptAutomatic(
+            PrintJobEntity job, PrinterEntity printer, Map<String, PrinterUnreachableException> unreachable) {
         job.setAttempts(job.getAttempts() + 1);
         job.setLastAttemptAt(TimestampFormat.nowUtc(clock));
         try {
+            PrinterUnreachableException silent = unreachable.get(printer.getId());
+            if (silent != null) {
+                throw silent;
+            }
             printerClient.send(printer.getHost(), printer.getPort(), job.getPayload());
             markSent(job);
         } catch (Exception e) {
+            if (e instanceof PrinterUnreachableException silent) {
+                unreachable.put(printer.getId(), silent);
+            }
             if (job.getAttempts() >= maxAttempts) {
                 markFailed(job, e);
             } else {
@@ -201,16 +216,21 @@ public class PrintService {
     /**
      * Background retry sweep for jobs still {@code PENDING} and under the attempt budget - the
      * other half of the fail-open contract: a printer that comes back online eventually gets its
-     * backlog delivered without a human touching {@code POST /print-jobs/{id}/retry}. Each job is
-     * attempted independently so one stuck/slow printer doesn't delay the rest of the sweep.
+     * backlog delivered without a human touching {@code POST /print-jobs/{id}/retry}.
+     *
+     * <p>Not {@code @Transactional}: each job has its own transaction. In one for the whole run the
+     * outcome of every document was written only at the end - over a minute later with a dead printer
+     * and a backlog - and a restart in between printed everything already printed once more.
      */
     @Scheduled(fixedDelayString = "${app.printing.retry-interval-ms:60000}")
-    @Transactional
     public void retryPendingJobs() {
-        List<PrintJobEntity> candidates =
-                printJobRepository.findByStatusAndAttemptsLessThan(PrintJobStatus.PENDING, maxAttempts);
-        for (PrintJobEntity job : candidates) {
-            attemptIfStillPending(job.getId());
+        Map<String, PrinterUnreachableException> unreachable = new HashMap<>();
+        for (String jobId : printJobRepository.findIdsToRetry(PrintJobStatus.PENDING, maxAttempts)) {
+            try {
+                deliveryTransaction.executeWithoutResult(status -> attemptIfStillPending(jobId, unreachable));
+            } catch (Exception e) {
+                log.error("Retry of PrintJob {} failed; the others go on, this one is tried again next time", jobId, e);
+            }
         }
     }
 }

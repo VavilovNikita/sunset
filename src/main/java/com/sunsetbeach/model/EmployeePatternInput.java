@@ -30,8 +30,6 @@ public class EmployeePatternInput {
 
   private JsonNullable<String> defaultShiftCodeId = JsonNullable.<String>undefined();
 
-  private Integer workDaysPerWeek;
-
   private Weekday weeklyDayOff;
 
   public EmployeePatternInput() {
@@ -41,9 +39,8 @@ public class EmployeePatternInput {
   /**
    * Constructor with only required parameters
    */
-  public EmployeePatternInput(StaffArea staffArea, Integer workDaysPerWeek, Weekday weeklyDayOff) {
+  public EmployeePatternInput(StaffArea staffArea, Weekday weeklyDayOff) {
     this.staffArea = staffArea;
-    this.workDaysPerWeek = workDaysPerWeek;
     this.weeklyDayOff = weeklyDayOff;
   }
 
@@ -85,27 +82,6 @@ public class EmployeePatternInput {
     this.defaultShiftCodeId = defaultShiftCodeId;
   }
 
-  public EmployeePatternInput workDaysPerWeek(Integer workDaysPerWeek) {
-    this.workDaysPerWeek = workDaysPerWeek;
-    return this;
-  }
-
-  /**
-   * Get workDaysPerWeek
-   * minimum: 0
-   * maximum: 7
-   * @return workDaysPerWeek
-   */
-  @NotNull @Min(0) @Max(7) 
-  @JsonProperty("workDaysPerWeek")
-  public Integer getWorkDaysPerWeek() {
-    return workDaysPerWeek;
-  }
-
-  public void setWorkDaysPerWeek(Integer workDaysPerWeek) {
-    this.workDaysPerWeek = workDaysPerWeek;
-  }
-
   public EmployeePatternInput weeklyDayOff(Weekday weeklyDayOff) {
     this.weeklyDayOff = weeklyDayOff;
     return this;
@@ -136,7 +112,6 @@ public class EmployeePatternInput {
     EmployeePatternInput employeePatternInput = (EmployeePatternInput) o;
     return Objects.equals(this.staffArea, employeePatternInput.staffArea) &&
         equalsNullable(this.defaultShiftCodeId, employeePatternInput.defaultShiftCodeId) &&
-        Objects.equals(this.workDaysPerWeek, employeePatternInput.workDaysPerWeek) &&
         Objects.equals(this.weeklyDayOff, employeePatternInput.weeklyDayOff);
   }
 
@@ -146,7 +121,7 @@ public class EmployeePatternInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(staffArea, hashCodeNullable(defaultShiftCodeId), workDaysPerWeek, weeklyDayOff);
+    return Objects.hash(staffArea, hashCodeNullable(defaultShiftCodeId), weeklyDayOff);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -162,7 +137,6 @@ public class EmployeePatternInput {
     sb.append("class EmployeePatternInput {\n");
     sb.append("    staffArea: ").append(toIndentedString(staffArea)).append("\n");
     sb.append("    defaultShiftCodeId: ").append(toIndentedString(defaultShiftCodeId)).append("\n");
-    sb.append("    workDaysPerWeek: ").append(toIndentedString(workDaysPerWeek)).append("\n");
     sb.append("    weeklyDayOff: ").append(toIndentedString(weeklyDayOff)).append("\n");
     sb.append("}");
     return sb.toString();

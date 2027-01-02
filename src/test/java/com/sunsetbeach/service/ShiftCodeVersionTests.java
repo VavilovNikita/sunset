@@ -201,7 +201,7 @@ class ShiftCodeVersionTests extends AbstractIntegrationTest {
                 new ShiftCodeCreateInput(code, ShiftCodeKind.MORNING, true, true, "2020-01-01").staffArea(StaffArea.KITCHEN).startTime1("07:00").endTime1("16:00"),
                 manager().getId());
         UserEntity cook = createUser(Role.WAITER, StaffArea.KITCHEN);
-        employeePatternService.set(cook.getId(), new EmployeePatternInput(StaffArea.KITCHEN, 6, Weekday.MONDAY).defaultShiftCodeId(kitchen.getId()), manager().getId());
+        employeePatternService.set(cook.getId(), new EmployeePatternInput(StaffArea.KITCHEN, Weekday.MONDAY).defaultShiftCodeId(kitchen.getId()), manager().getId());
 
         ShiftCode edited = shiftCodeService.createVersion(
                 kitchen.getId(), new ShiftCodeVersionInput(ShiftCodeKind.MORNING, true, true).startTime1("08:00").endTime1("17:00"), manager().getId());

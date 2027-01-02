@@ -257,7 +257,7 @@ public class User {
   }
 
   /**
-   * What department this person belongs to - a fact about the person, independent of whether they have a full `EmployeePattern` (which also needs `workDaysPerWeek`/ `weeklyDayOff`, neither of which one month of attendance reliably establishes). Absent until set, either at creation (see `UserCreateInput`) or later via `PATCH /users/{id}/staff-area`. `GET /roster` groups by this field, so an account without one sits in \"no area set\" and can never be counted toward a coverage minimum. 
+   * What department this person belongs to - a fact about the person, independent of whether they have a full `EmployeePattern` (which also needs `weeklyDayOff`, which one month of attendance does not reliably establish). Absent until set, either at creation (see `UserCreateInput`) or later via `PATCH /users/{id}/staff-area`. `GET /roster` groups by this field, so an account without one sits in \"no area set\" and can never be counted toward a coverage minimum. 
    * @return staffArea
    */
   @Valid 

@@ -5,9 +5,12 @@ import java.util.Objects;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import com.sunsetbeach.model.JobFunction;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.model.StaffArea;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import org.openapitools.jackson.nullable.JsonNullable;
 import java.util.NoSuchElementException;
 import org.openapitools.jackson.nullable.JsonNullable;
@@ -41,6 +44,9 @@ public class UserCreateInput {
   private Integer enrollmentNumber;
 
   private StaffArea staffArea;
+
+  @Valid
+  private List<JobFunction> functions = new ArrayList<>();
 
   public UserCreateInput() {
     super();
@@ -205,6 +211,33 @@ public class UserCreateInput {
     this.staffArea = staffArea;
   }
 
+  public UserCreateInput functions(List<JobFunction> functions) {
+    this.functions = functions;
+    return this;
+  }
+
+  public UserCreateInput addFunctionsItem(JobFunction functionsItem) {
+    if (this.functions == null) {
+      this.functions = new ArrayList<>();
+    }
+    this.functions.add(functionsItem);
+    return this;
+  }
+
+  /**
+   * Job functions to start with; omitted or empty = none. `HR` while somebody active holds it is a 409, as in `PATCH /users/{id}/functions`.
+   * @return functions
+   */
+  @Valid 
+  @JsonProperty("functions")
+  public List<JobFunction> getFunctions() {
+    return functions;
+  }
+
+  public void setFunctions(List<JobFunction> functions) {
+    this.functions = functions;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) {
@@ -221,7 +254,8 @@ public class UserCreateInput {
         Objects.equals(this.role, userCreateInput.role) &&
         Objects.equals(this.overtimeEligible, userCreateInput.overtimeEligible) &&
         Objects.equals(this.enrollmentNumber, userCreateInput.enrollmentNumber) &&
-        Objects.equals(this.staffArea, userCreateInput.staffArea);
+        Objects.equals(this.staffArea, userCreateInput.staffArea) &&
+        Objects.equals(this.functions, userCreateInput.functions);
   }
 
   private static <T> boolean equalsNullable(JsonNullable<T> a, JsonNullable<T> b) {
@@ -230,7 +264,7 @@ public class UserCreateInput {
 
   @Override
   public int hashCode() {
-    return Objects.hash(name, hashCodeNullable(fullName), email, password, role, overtimeEligible, enrollmentNumber, staffArea);
+    return Objects.hash(name, hashCodeNullable(fullName), email, password, role, overtimeEligible, enrollmentNumber, staffArea, functions);
   }
 
   private static <T> int hashCodeNullable(JsonNullable<T> a) {
@@ -252,6 +286,7 @@ public class UserCreateInput {
     sb.append("    overtimeEligible: ").append(toIndentedString(overtimeEligible)).append("\n");
     sb.append("    enrollmentNumber: ").append(toIndentedString(enrollmentNumber)).append("\n");
     sb.append("    staffArea: ").append(toIndentedString(staffArea)).append("\n");
+    sb.append("    functions: ").append(toIndentedString(functions)).append("\n");
     sb.append("}");
     return sb.toString();
   }

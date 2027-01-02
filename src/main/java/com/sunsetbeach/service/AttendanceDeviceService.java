@@ -10,6 +10,8 @@ import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.repository.AttendanceDeviceRepository;
 import com.sunsetbeach.repository.AttendancePunchRepository;
+import com.sunsetbeach.util.NaturalOrder;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -46,7 +48,7 @@ public class AttendanceDeviceService {
 
     @Transactional(readOnly = true)
     public List<AttendanceDevice> list() {
-        return attendanceDeviceRepository.findAll().stream().map(attendanceDeviceMapper::toDto).toList();
+        return attendanceDeviceRepository.findAll().stream().sorted(Comparator.comparing(AttendanceDeviceEntity::getName, NaturalOrder.INSTANCE)).map(attendanceDeviceMapper::toDto).toList();
     }
 
     @Transactional

@@ -20,10 +20,12 @@ import com.sunsetbeach.repository.OrderRepository;
 import com.sunsetbeach.repository.SpaAppointmentRepository;
 import com.sunsetbeach.repository.TableRepository;
 import com.sunsetbeach.util.NameText;
+import com.sunsetbeach.util.NaturalOrder;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -60,7 +62,7 @@ public class TableService {
 
     @Transactional(readOnly = true)
     public List<Table> list() {
-        return tableRepository.findAll().stream().map(tableMapper::toDto).toList();
+        return tableRepository.findAll().stream().sorted(Comparator.comparing(TableEntity::getLabel, NaturalOrder.INSTANCE)).map(tableMapper::toDto).toList();
     }
 
     @Transactional

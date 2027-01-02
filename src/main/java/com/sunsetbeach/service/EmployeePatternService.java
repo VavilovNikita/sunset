@@ -80,7 +80,6 @@ public class EmployeePatternService {
         EmployeePatternEntity entity = employeePatternRepository.findById(employeeUserId).orElseGet(EmployeePatternEntity::new);
         entity.setEmployeeUserId(employeeUserId);
         entity.setDefaultShiftCodeId(defaultShiftCodeId);
-        entity.setWorkDaysPerWeek(input.getWorkDaysPerWeek());
         entity.setWeeklyDayOff(input.getWeeklyDayOff());
         entity.setUpdatedByUserId(actorUserId);
 
@@ -91,14 +90,14 @@ public class EmployeePatternService {
                 AuditEntityType.USER,
                 employeeUserId,
                 "Roster pattern set for " + employee.getName() + ": " + input.getStaffArea().getValue() + ", "
-                        + saved.getWorkDaysPerWeek() + " days/week, " + saved.getWeeklyDayOff().getValue() + " off");
+                        + saved.getWeeklyDayOff().getValue() + " off");
 
         return toDto(saved, employee, actor.getEmail());
     }
 
     private static EmployeePattern toDto(EmployeePatternEntity e, UserEntity employee, String updatedByEmail) {
         EmployeePattern dto = new EmployeePattern(
-                e.getEmployeeUserId(), employee.getName(), employee.getStaffArea(), e.getWorkDaysPerWeek(), e.getWeeklyDayOff(),
+                e.getEmployeeUserId(), employee.getName(), employee.getStaffArea(), e.getWeeklyDayOff(),
                 updatedByEmail, com.sunsetbeach.mapper.TimestampFormat.toUtc(e.getUpdatedAt()));
         dto.setEmployeeEmail(employee.getEmail());
         if (e.getDefaultShiftCodeId() != null) {

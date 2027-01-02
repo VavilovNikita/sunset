@@ -45,6 +45,8 @@ public class GuestBookingView {
 
   private Integer children;
 
+  private String balanceDue;
+
   @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
   private OffsetDateTime createdAt;
 
@@ -259,6 +261,25 @@ public class GuestBookingView {
     this.children = children;
   }
 
+  public GuestBookingView balanceDue(String balanceDue) {
+    this.balanceDue = balanceDue;
+    return this;
+  }
+
+  /**
+   * What is still to be paid, everything charged to the room included - the folio's own figure. Only while the guest is in the house (`CHECKED_IN`): absent otherwise, before arrival nothing has been charged yet beyond the price already shown. 
+   * @return balanceDue
+   */
+  
+  @JsonProperty("balanceDue")
+  public String getBalanceDue() {
+    return balanceDue;
+  }
+
+  public void setBalanceDue(String balanceDue) {
+    this.balanceDue = balanceDue;
+  }
+
   public GuestBookingView createdAt(OffsetDateTime createdAt) {
     this.createdAt = createdAt;
     return this;
@@ -297,12 +318,13 @@ public class GuestBookingView {
         Objects.equals(this.occupancyStatus, guestBookingView.occupancyStatus) &&
         Objects.equals(this.adults, guestBookingView.adults) &&
         Objects.equals(this.children, guestBookingView.children) &&
+        Objects.equals(this.balanceDue, guestBookingView.balanceDue) &&
         Objects.equals(this.createdAt, guestBookingView.createdAt);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, adults, children, createdAt);
+    return Objects.hash(id, roomName, roomLabel, checkIn, checkOut, totalPrice, status, occupancyStatus, adults, children, balanceDue, createdAt);
   }
 
   @Override
@@ -319,6 +341,7 @@ public class GuestBookingView {
     sb.append("    occupancyStatus: ").append(toIndentedString(occupancyStatus)).append("\n");
     sb.append("    adults: ").append(toIndentedString(adults)).append("\n");
     sb.append("    children: ").append(toIndentedString(children)).append("\n");
+    sb.append("    balanceDue: ").append(toIndentedString(balanceDue)).append("\n");
     sb.append("    createdAt: ").append(toIndentedString(createdAt)).append("\n");
     sb.append("}");
     return sb.toString();

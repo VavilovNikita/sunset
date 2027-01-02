@@ -2,8 +2,10 @@ package com.sunsetbeach.service;
 import com.sunsetbeach.AbstractIntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sunsetbeach.entity.MenuItemEntity;
+import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.model.MenuDepartment;
 import com.sunsetbeach.model.MenuItem;
 import java.math.BigDecimal;
@@ -32,10 +34,14 @@ class MenuServiceListPublicTests extends AbstractIntegrationTest {
     private com.sunsetbeach.repository.MenuItemRepository menuItemRepository;
 
     private MenuItemEntity save(String name, MenuDepartment department, boolean available) {
+        return save(name, "Test", department, available);
+    }
+
+    private MenuItemEntity save(String name, String category, MenuDepartment department, boolean available) {
         MenuItemEntity entity = new MenuItemEntity();
         entity.setName(name);
         entity.setDescription("test item");
-        entity.setCategory("Test");
+        entity.setCategory(category);
         entity.setDepartment(department);
         entity.setPrice(new BigDecimal("100.00"));
         entity.setAvailable(available);
@@ -62,5 +68,21 @@ class MenuServiceListPublicTests extends AbstractIntegrationTest {
         List<MenuItem> staffMenu = menuService.list();
 
         assertThat(staffMenu).hasSize(3);
+    }
+
+    /** Starters before desserts: the hotel's order, not the alphabet's, for the staff and for the guests alike. */
+    @Test
+    void categoriesStandInTheHotelsOrder_andOneWithoutAPlaceComesLast() {
+        for (String category : List.of("Desserts", "Mains", "Starters", "Burgers")) {
+            save("One of " + category, category, MenuDepartment.KITCHEN, true);
+        }
+        save("One of Beers", "Beers", MenuDepartment.BAR, true);
+
+        menuService.setCategoryOrder(List.of("Starters", "Mains", "Desserts"));
+        menuService.setCategoryOrder(List.of("Starters", "Mains", "Desserts"));
+
+        assertThat(menuService.list()).extracting(MenuItem::getCategory).containsExactly("Starters", "Mains", "Desserts", "Burgers", "Beers");
+        assertThat(menuService.listPublic()).extracting(MenuItem::getCategory).containsExactly("Starters", "Mains", "Desserts", "Burgers", "Beers");
+        assertThatThrownBy(() -> menuService.setCategoryOrder(List.of("Starters", "Gone"))).isInstanceOf(ValidationException.class);
     }
 }

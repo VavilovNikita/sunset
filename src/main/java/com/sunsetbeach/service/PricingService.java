@@ -15,11 +15,17 @@ import com.sunsetbeach.model.PricingDay;
 import com.sunsetbeach.model.PricingResponse;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.TextStyle;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,6 +85,13 @@ public class PricingService {
         if (dates.size() > DateRangeUtil.MAX_RANGE_DAYS) {
             throw new BadRequestException("Range too large (max " + DateRangeUtil.MAX_RANGE_DAYS + " days)");
         }
+        Set<DayOfWeek> weekdays = weekdays(input);
+        if (weekdays != null) {
+            dates = dates.stream().filter(d -> weekdays.contains(d.getDayOfWeek())).toList();
+            if (dates.isEmpty()) {
+                throw ValidationException.field("weekdays", "None of the chosen days of the week is between these dates.");
+            }
+        }
 
         BigDecimal price = MoneyText.roomPrice("price", input.getPrice());
         for (LocalDate date : dates) {
@@ -98,8 +111,22 @@ public class PricingService {
                 AuditEntityType.ROOM,
                 room.getId(),
                 "Price override set to " + PriceFormat.baht(input.getPrice()) + " for " + room.getName() + " from " + DateText.date(from) + " to " + DateText.date(to) + " ("
-                        + dates.size() + " day(s))");
+                        + dates.size() + " day(s)" + (weekdays != null ? ", " + weekdayNames(weekdays) + " only" : "") + ")");
 
         return dates.size();
+    }
+
+    /** Null = every day of the range. */
+    private static Set<DayOfWeek> weekdays(PriceRangeInput input) {
+        if (input.getWeekdays() == null || input.getWeekdays().isEmpty()) {
+            return null;
+        }
+        Set<DayOfWeek> chosen = EnumSet.noneOf(DayOfWeek.class);
+        input.getWeekdays().forEach(w -> chosen.add(DayOfWeek.valueOf(w.getValue())));
+        return chosen.size() == DayOfWeek.values().length ? null : chosen;
+    }
+
+    private static String weekdayNames(Set<DayOfWeek> days) {
+        return days.stream().map(d -> d.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)).collect(Collectors.joining(", "));
     }
 }

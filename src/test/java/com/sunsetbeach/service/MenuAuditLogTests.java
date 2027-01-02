@@ -80,7 +80,12 @@ class MenuAuditLogTests extends AbstractIntegrationTest {
         List<AuditLogEntity> updatedEntries =
                 entriesFor(created.getId()).stream().filter(e -> e.getAction() == AuditAction.MENU_ITEM_UPDATED).toList();
         assertThat(updatedEntries).hasSize(1);
-        assertThat(updatedEntries.get(0).getSummary()).contains("renamed").contains(newName);
+        assertThat(updatedEntries.get(0).getSummary()).contains("renamed").contains(newName).contains("price ฿100 -> ฿120");
+
+        menuService.setAvailability(created.getId(), false);
+        menuService.setAvailability(created.getId(), false);
+        assertThat(menuService.getById(created.getId()).getIsAvailable()).isFalse();
+        assertThat(entriesFor(created.getId()).stream().filter(e -> e.getSummary().endsWith("marked not available"))).hasSize(1);
 
         String itemId = created.getId();
         menuService.delete(itemId);

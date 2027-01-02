@@ -161,7 +161,10 @@ public class BookingExpiryService {
             Map<String, RoomEntity> roomsByRoomId = new HashMap<>();
             roomRepository.findAllById(toRemind.stream().map(BookingEntity::getRoomId).distinct().toList())
                     .forEach(room -> roomsByRoomId.put(room.getId(), room));
-            emailService.sendBookingExpiringReminderDigestEmail(toRemind, roomsByRoomId);
+            // Not sent = not reminded: the next sweep tries again, or the request would be cancelled with nobody warned.
+            if (!emailService.sendBookingExpiringReminderDigestEmail(toRemind, roomsByRoomId)) {
+                return;
+            }
             for (BookingEntity reminded : toRemind) {
                 tx.executeWithoutResult(status -> unconfirmedForUpdate(reminded.getId()).ifPresent(booking -> {
                     booking.setExpiryReminderSent(true);

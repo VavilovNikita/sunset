@@ -21,9 +21,11 @@ import com.sunsetbeach.model.PrinterInput;
 import com.sunsetbeach.model.Role;
 import com.sunsetbeach.repository.PrintJobRepository;
 import com.sunsetbeach.repository.PrinterRepository;
+import com.sunsetbeach.util.NaturalOrder;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -77,7 +79,7 @@ public class PrinterService {
 
     @Transactional(readOnly = true)
     public List<Printer> list() {
-        return withActivity(printerRepository.findAll().stream().map(printerMapper::toDto).toList());
+        return withActivity(printerRepository.findAll().stream().sorted(Comparator.comparing(PrinterEntity::getName, NaturalOrder.INSTANCE)).map(printerMapper::toDto).toList());
     }
 
     /**

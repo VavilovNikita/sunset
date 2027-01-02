@@ -1,30 +1,40 @@
 package com.sunsetbeach.service;
 
+import com.sunsetbeach.entity.MenuCategoryPositionEntity;
 import com.sunsetbeach.entity.MenuItemEntity;
 import com.sunsetbeach.error.BadRequestException;
 import com.sunsetbeach.error.ConflictException;
 import com.sunsetbeach.error.NotFoundException;
 import com.sunsetbeach.error.ValidationException;
 import com.sunsetbeach.mapper.MenuItemMapper;
+import com.sunsetbeach.mapper.PriceFormat;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.MenuDepartment;
 import com.sunsetbeach.model.MenuItem;
 import com.sunsetbeach.model.MenuItemImageFromUrlInput;
 import com.sunsetbeach.model.MenuItemInput;
+import com.sunsetbeach.repository.MenuCategoryPositionRepository;
 import com.sunsetbeach.repository.MenuItemRepository;
 import com.sunsetbeach.util.NameText;
+import com.sunsetbeach.util.NaturalOrder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -34,7 +44,10 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class MenuService {
 
+    private static final List<MenuDepartment> FOOD_FIRST = List.of(MenuDepartment.KITCHEN, MenuDepartment.BAR, MenuDepartment.SPA);
+
     private final MenuItemRepository menuItemRepository;
+    private final MenuCategoryPositionRepository categoryPositionRepository;
     private final MenuItemMapper menuItemMapper;
     private final AuditLogService auditLogService;
 
@@ -44,12 +57,14 @@ public class MenuService {
 
     public MenuService(
             MenuItemRepository menuItemRepository,
+            MenuCategoryPositionRepository categoryPositionRepository,
             MenuItemMapper menuItemMapper,
             AuditLogService auditLogService,
             ImageUploadValidator imageUploadValidator,
             RemoteImageDownloader remoteImageDownloader,
             @Value("${app.uploads.root}") String uploadsRoot) {
         this.menuItemRepository = menuItemRepository;
+        this.categoryPositionRepository = categoryPositionRepository;
         this.menuItemMapper = menuItemMapper;
         this.auditLogService = auditLogService;
         this.imageUploadValidator = imageUploadValidator;
@@ -199,12 +214,66 @@ public class MenuService {
 
     @Transactional(readOnly = true)
     public List<MenuItem> list() {
-        return menuItemRepository.findAll().stream().map(menuItemMapper::toDto).toList();
+        return inMenuOrder().map(menuItemMapper::toDto).toList();
     }
 
     @Transactional(readOnly = true)
     public MenuItem getById(String id) {
         return menuItemMapper.toDto(findOrThrow(id));
+    }
+
+    /**
+     * Category by category in the hotel's own order; those nobody gave a place come after, food before drinks and then
+     * by name. Dishes by name. Every screen shows the categories as they come.
+     */
+    private Stream<MenuItemEntity> inMenuOrder() {
+        Map<String, Integer> places = categoryPositionRepository.findAll().stream()
+                .collect(Collectors.toMap(MenuCategoryPositionEntity::getCategory, MenuCategoryPositionEntity::getPosition));
+        List<MenuItemEntity> items = menuItemRepository.findAll();
+        Map<String, MenuDepartment> firstDepartment = items.stream()
+                .collect(Collectors.toMap(MenuItemEntity::getCategory, MenuItemEntity::getDepartment, BinaryOperator.minBy(Comparator.comparing(FOOD_FIRST::indexOf))));
+        return items.stream()
+                .sorted(Comparator.comparingInt((MenuItemEntity i) -> places.getOrDefault(i.getCategory(), Integer.MAX_VALUE))
+                        .thenComparing(i -> FOOD_FIRST.indexOf(firstDepartment.get(i.getCategory())))
+                        .thenComparing(MenuItemEntity::getCategory, NaturalOrder.INSTANCE)
+                        .thenComparing(MenuItemEntity::getName, NaturalOrder.INSTANCE));
+    }
+
+    @Transactional
+    public List<MenuItem> setCategoryOrder(List<String> categories) {
+        Set<String> known = menuItemRepository.findAll().stream().map(MenuItemEntity::getCategory).collect(Collectors.toSet());
+        for (String category : categories) {
+            if (!known.contains(category)) {
+                throw ValidationException.field("categories", "No menu item is in the category \"" + category + "\" any more. Reload the page.");
+            }
+        }
+        if (Set.copyOf(categories).size() != categories.size()) {
+            throw ValidationException.field("categories", "A category is listed twice.");
+        }
+        List<String> before = categoryPositionRepository.findAll(Sort.by("position")).stream().map(MenuCategoryPositionEntity::getCategory).toList();
+        if (!before.equals(categories)) {
+            categoryPositionRepository.deleteAllInBatch();
+            List<MenuCategoryPositionEntity> places = new ArrayList<>();
+            for (String category : categories) {
+                places.add(new MenuCategoryPositionEntity(category, places.size()));
+            }
+            categoryPositionRepository.saveAllAndFlush(places);
+            auditLogService.record(AuditAction.MENU_CATEGORY_ORDER_CHANGED, AuditEntityType.MENU_ITEM, null,
+                    "Menu categories put in order: " + String.join(", ", categories));
+        }
+        return list();
+    }
+
+    @Transactional
+    public MenuItem setAvailability(String id, boolean available) {
+        MenuItemEntity entity = findOrThrow(id);
+        if (entity.isAvailable() != available) {
+            entity.setAvailable(available);
+            menuItemRepository.save(entity);
+            auditLogService.record(AuditAction.MENU_ITEM_UPDATED, AuditEntityType.MENU_ITEM, id,
+                    "Menu item " + entity.getName() + (available ? " put back on the menu" : " marked not available"));
+        }
+        return menuItemMapper.toDto(entity);
     }
 
     /**
@@ -215,7 +284,7 @@ public class MenuService {
      */
     @Transactional(readOnly = true)
     public List<MenuItem> listPublic() {
-        return menuItemRepository.findAll().stream()
+        return inMenuOrder()
                 .filter(MenuService::isPubliclyOrderable)
                 .map(menuItemMapper::toDto)
                 .toList();
@@ -267,14 +336,25 @@ public class MenuService {
             requireNameFree(input, id);
         }
         String oldName = entity.getName();
+        String oldPrice = PriceFormat.baht(entity.getPrice());
+        String oldCategory = entity.getCategory();
+        MenuDepartment oldDepartment = entity.getDepartment();
+        boolean wasAvailable = entity.isAvailable();
         menuItemMapper.applyInput(entity, input);
         MenuItemEntity saved = menuItemRepository.save(entity);
 
-        StringBuilder summary = new StringBuilder("Menu item ").append(oldName).append(" updated");
+        List<String> changes = new ArrayList<>();
         if (!Objects.equals(oldName, saved.getName())) {
-            summary.append(" (renamed to ").append(saved.getName()).append(")");
+            changes.add("renamed to " + saved.getName());
         }
-        auditLogService.record(AuditAction.MENU_ITEM_UPDATED, AuditEntityType.MENU_ITEM, saved.getId(), summary.toString());
+        AuditChanges.add(changes, "price", oldPrice, PriceFormat.baht(saved.getPrice()));
+        AuditChanges.add(changes, "category", oldCategory, saved.getCategory());
+        AuditChanges.add(changes, "department", AuditChanges.words(oldDepartment), AuditChanges.words(saved.getDepartment()));
+        if (wasAvailable != saved.isAvailable()) {
+            changes.add(saved.isAvailable() ? "put back on the menu" : "marked not available");
+        }
+        auditLogService.record(AuditAction.MENU_ITEM_UPDATED, AuditEntityType.MENU_ITEM, saved.getId(),
+                "Menu item " + oldName + " updated" + (changes.isEmpty() ? "" : " (" + String.join("; ", changes) + ")"));
 
         return menuItemMapper.toDto(saved);
     }

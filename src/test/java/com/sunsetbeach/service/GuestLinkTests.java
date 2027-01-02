@@ -9,6 +9,7 @@ import com.sunsetbeach.entity.GuestAccountEntity;
 import com.sunsetbeach.entity.GuestEntity;
 import com.sunsetbeach.entity.RoomEntity;
 import com.sunsetbeach.entity.RoomUnitEntity;
+import com.sunsetbeach.model.OccupancyStatus;
 import com.sunsetbeach.model.AuditAction;
 import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Booking;
@@ -267,6 +268,22 @@ class GuestLinkTests extends AbstractIntegrationTest {
         assertThat(guestSees).containsExactlyInAnyOrder(sameEmail.getId(), manuallyLinked.getId());
         assertThat(guestSees).doesNotContain(movedAway.getId());
         assertThat(guestSees).containsExactlyInAnyOrderElementsOf(staffSee);
+    }
+
+    /** What is left to pay is the folio's own figure, and only while the guest is in the house. */
+    @Test
+    void listBookings_saysWhatIsLeftToPay_onlyWhileTheGuestIsInTheHouse() {
+        String email = newEmail();
+        GuestAccountEntity account = persistAccount(email, null, true);
+        BookingEntity booking = persistBooking(email, null);
+        assertThat(guestAccountService.listBookings(account.getId())).extracting(GuestBookingView::getBalanceDue).containsOnlyNulls();
+
+        booking.setOccupancyStatus(OccupancyStatus.CHECKED_IN);
+        bookingRepository.saveAndFlush(booking);
+
+        String folio = bookingService.getFolio(booking.getId()).getBalanceDue();
+        assertThat(new BigDecimal(folio)).isPositive();
+        assertThat(guestAccountService.listBookings(account.getId())).extracting(GuestBookingView::getBalanceDue).containsExactly(folio);
     }
 
     @Test
