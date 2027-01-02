@@ -156,6 +156,25 @@ class ReportServiceTests extends AbstractIntegrationTest {
         assertThat(row.getRevpar().get()).isEqualTo("800.00");
     }
 
+    /** Two cheap nights in August, two dear ones in September: each month gets the prices agreed for its own nights. */
+    @Test
+    void occupancy_ofAStayAcrossTwoMonths_usesEachNightsAgreedPrice() {
+        BookingEntity stay = persistStay(BookingStatus.CONFIRMED, units.get(0), "2033-08-30", "2033-09-03", "6000.00");
+        String segmentId = segmentRepository.findAll().stream().filter(s -> s.getBookingId().equals(stay.getId())).findFirst().orElseThrow().getId();
+        int[] prices = {1000, 1000, 2000, 2000};
+        for (int night = 0; night < prices.length; night++) {
+            var rate = new com.sunsetbeach.entity.BookingSegmentNightlyRateEntity();
+            rate.setSegmentId(segmentId);
+            rate.setDate(LocalDate.parse("2033-08-30").plusDays(night));
+            rate.setPrice(new BigDecimal(prices[night]));
+            entityManager.persist(rate);
+        }
+        entityManager.flush();
+
+        assertThat(rowFor(reportService.occupancy("2033-08-01", "2033-08-31")).getRoomRevenue()).isEqualTo("2000.00");
+        assertThat(rowFor(reportService.occupancy("2033-09-01", "2033-09-30")).getRoomRevenue()).isEqualTo("4000.00");
+    }
+
     /** ฿1000 over 3 nights, 1 in range: ฿333.333... - rounded once, on the way out. */
     @Test
     void occupancy_unevenProration_roundsOnlyTheFinalFigure() {

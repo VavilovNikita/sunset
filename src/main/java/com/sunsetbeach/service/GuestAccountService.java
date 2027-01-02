@@ -265,12 +265,20 @@ public class GuestAccountService {
      */
     @Transactional(readOnly = true)
     public List<GuestBookingView> listBookings(String accountId) {
+        return bookingsOf(accountId).stream().map(guestAccountMapper::toGuestBookingView).toList();
+    }
+
+    /**
+     * The bookings that are this account's own: those of its guest card, or by email while it has none. The one rule for
+     * what a guest sees and what they may order to - a booking can carry somebody else's email (whoever made it for them).
+     */
+    @Transactional(readOnly = true)
+    public List<BookingEntity> bookingsOf(String accountId) {
         GuestAccountEntity account = guestAccountRepository.findById(accountId)
                 .orElseThrow(() -> new UnauthorizedException("Account no longer exists"));
-        List<BookingEntity> bookings = account.getGuestId() != null
+        return account.getGuestId() != null
                 ? bookingRepository.findByGuestIdOrderByCreatedAtDesc(account.getGuestId())
                 : bookingRepository.findByGuestEmailIgnoreCaseOrderByCreatedAtDesc(account.getEmail());
-        return bookings.stream().map(guestAccountMapper::toGuestBookingView).toList();
     }
 
     private static String normalize(String email) {

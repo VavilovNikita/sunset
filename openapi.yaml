@@ -3985,6 +3985,92 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorMessage"
 
+  /bookings/{id}/release-nights:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: releaseBookingNights
+      tags: [Bookings]
+      summary: Put the unused nights of a departed guest back on sale
+      description: >
+        Requires MANAGER or above. For a guest checked out before their last night without ending the stay there and
+        then (`Booking.heldNights` is present): `checkOut` moves to today, never before the first night, so the
+        remaining nights are free again. `chargeUnusedNights` is the same choice as at check-out: charged as
+        `Booking.earlyDepartureFee`, or taken off what the guest owes. Recorded in the audit log.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseNightsInput"
+      responses:
+        "200":
+          description: The nights are free again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The guest has not checked out, or no night is left to release.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
+  /bookings/{id}/record-stay:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: recordBookingStay
+      tags: [Bookings]
+      summary: Record that a guest stayed although nobody checked them in
+      description: >
+        Requires MANAGER or above. For a stay whose dates are over and that was never checked in, or was marked a
+        no-show (`Booking.checkInClosedReason` is present): the guest is recorded as having stayed on the booked
+        dates and checked out on the last of them, so the room is owed and can be paid. The dates, the price and
+        the room's cleaning status are not changed. Recorded in the audit log.
+      responses:
+        "200":
+          description: The stay is recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ForbiddenManagerPlus"
+        "404":
+          description: Booking not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+        "409":
+          description: The guest was checked in already, the booking is cancelled, or the stay is not over yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorMessage"
+
   /bookings/{id}/check-out/undo:
     parameters:
       - name: id
@@ -15471,6 +15557,35 @@ components:
             `Booking.earlyDepartureFee` (added to any fee already there). Without it the guest is
             charged only for the nights stayed. Staff decide this per checkout.
 
+    ReleaseNightsInput:
+      type: object
+      required: [chargeUnusedNights]
+      properties:
+        chargeUnusedNights:
+          type: boolean
+          description: Keep charging what the released nights were agreed at, as `Booking.earlyDepartureFee`.
+
+    HeldNights:
+      type: object
+      description: >
+        The nights from today on that a booking still holds although its guest has checked out. The room can't be sold
+        for them until they are released (`POST /bookings/{id}/release-nights`).
+      required: [from, to, nights, amount]
+      properties:
+        from:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: The new `checkOut` after a release - the first night it frees.
+        to:
+          type: string
+          pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: The booking's `checkOut` now.
+        nights:
+          type: integer
+        amount:
+          type: string
+          description: What these nights were agreed at, as a decimal string.
+
     CheckOutPreview:
       type: object
       description: >
@@ -18048,6 +18163,10 @@ components:
           allOf:
             - $ref: "#/components/schemas/RoomStillHeld"
           description: Only on `GET /bookings/{id}`, for a guest in the house; absent otherwise and in lists.
+        heldNights:
+          allOf:
+            - $ref: "#/components/schemas/HeldNights"
+          description: Only on `GET /bookings/{id}`, for a checked-out booking that still holds nights from today on. Absent otherwise.
         occupancyUndo:
           $ref: "#/components/schemas/OccupancyUndo"
         checkInClosedReason:

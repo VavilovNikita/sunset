@@ -446,4 +446,21 @@ class OrderSpaAppointmentLinkTests extends AbstractIntegrationTest {
 
         assertThat(order.getId()).isNotNull();
     }
+
+    @Test
+    void aSecondBillForOneAppointment_isRefused_unlessTheFirstWasCancelled() {
+        UserEntity receptionist = createReceptionist();
+        SpaAppointmentEntity appointment = persistAppointment(
+                createSpaTable(), createBooking(LocalDate.now().plusDays(300)), createTreatment(), createTherapist(), receptionist, todayAt(18, 0), 60);
+        Order first = orderService.create(new OrderCreateInput().spaAppointmentId(appointment.getId()), receptionist.getId());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> orderService.create(new OrderCreateInput().spaAppointmentId(appointment.getId()), receptionist.getId()))
+                .isInstanceOf(com.sunsetbeach.error.ConflictException.class)
+                .hasMessageContaining("already has order #" + first.getNumber());
+
+        orderService.cancel(first.getId(), null, receptionist.getId(), Role.CASHIER);
+        Order second = orderService.create(new OrderCreateInput().spaAppointmentId(appointment.getId()), receptionist.getId());
+        assertThat(orderIdOf(appointment)).isEqualTo(second.getId());
+    }
 }

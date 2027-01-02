@@ -108,7 +108,7 @@ class GuestOrderControllerTests {
 
     @Test
     void submit_withValidToken_returnsCreatedView() throws Exception {
-        when(roomServiceOrderingService.submit(eq("guest@example.com"), eq("b1"), any(), any())).thenReturn(view());
+        when(roomServiceOrderingService.submit(eq("guest-1"), eq("b1"), any(), any())).thenReturn(view());
 
         mockMvc.perform(post("/guest/orders")
                         .header("Authorization", tokenFor("guest-1"))
@@ -121,7 +121,7 @@ class GuestOrderControllerTests {
 
     @Test
     void addItems_withValidToken_returnsCreatedView() throws Exception {
-        when(roomServiceOrderingService.addItems(eq("guest@example.com"), eq("order-1"), any(), any())).thenReturn(view());
+        when(roomServiceOrderingService.addItems(eq("guest-1"), eq("order-1"), any(), any())).thenReturn(view());
 
         mockMvc.perform(post("/guest/orders/order-1/items")
                         .header("Authorization", tokenFor("guest-1"))
@@ -133,7 +133,7 @@ class GuestOrderControllerTests {
 
     @Test
     void getOrder_withValidToken_returnsView() throws Exception {
-        when(roomServiceOrderingService.getById("guest@example.com", "order-1")).thenReturn(view());
+        when(roomServiceOrderingService.getById("guest-1", "order-1")).thenReturn(view());
 
         mockMvc.perform(get("/guest/orders/order-1").header("Authorization", tokenFor("guest-1")))
                 .andExpect(status().isOk())
@@ -142,7 +142,7 @@ class GuestOrderControllerTests {
 
     @Test
     void getOrder_isNeverRateLimited_onlyTheTwoWriteEndpointsAre() throws Exception {
-        when(roomServiceOrderingService.getById("guest@example.com", "order-1")).thenReturn(view());
+        when(roomServiceOrderingService.getById("guest-get-many", "order-1")).thenReturn(view());
         String token = tokenFor("guest-get-many");
 
         for (int i = 0; i < 30; i++) {

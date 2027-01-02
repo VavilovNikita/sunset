@@ -31,10 +31,11 @@ import org.springframework.stereotype.Component;
  *   <li>A punch an administrator's correction put on a day ({@code workDate}) stays there.
  *   <li>Yesterday's rostered shift crosses midnight: every punch until its end is yesterday's (arriving at 00:30 for a
  *       22:00 shift included). After its end, a punch still closes yesterday while yesterday has an open IN, until
- *       {@link #nightClosesUntil}; and for {@link #MISSED_CLOCK_IN} after the end when nobody clocked in at all - a lone
- *       clock-out then flags that night instead of turning the next evening's IN into an OUT.
+ *       {@link #nightClosesUntil}; and for {@link #MISSED_CLOCK_IN} after the end whatever it holds - a lone clock-out, or an extra scan, then
+ *       flags that one night instead of turning every later evening's IN into an OUT. A scan within
+ *       {@link #REPEATED_SCAN} of the one that closed the night is the night's too.
  *   <li>Otherwise, before {@link #EARLY_HOURS_UNTIL}, a punch closes yesterday if yesterday has an open IN and the
- *       employee's own shift of D is not about to start ({@link #OWN_SHIFT_MARGIN}): a bar evening that ends at 00:30,
+ *       employee's own shift of D is not about to start ({@link #OWN_SHIFT_MARGIN}), or repeats the punch after midnight that closed it: a bar evening that ends at 00:30,
  *       but not the morning arrival of someone who forgot to clock out the evening before.
  * </ol>
  * Known limits: with no shift planned for D, a forgotten clock-out followed by an arrival before 06:00 is read as the
@@ -51,6 +52,8 @@ public class AttendanceWorkDays {
     static final Duration NIGHT_OVERTIME = Duration.ofHours(8);
     /** How long after a night shift's planned end a lone punch is that night's clock-out although nobody clocked in. */
     static final Duration MISSED_CLOCK_IN = Duration.ofHours(2);
+    /** A scan this soon after the one that closed a night is a repeat of it, however late the night ran. */
+    static final Duration REPEATED_SCAN = Duration.ofHours(1);
     /**
      * Whether an evening is open depends on the evening before it when the roster says nothing, so a reading starts this
      * many days early: past a weekly day off, where the chain begins afresh.
@@ -129,12 +132,23 @@ public class AttendanceWorkDays {
             LocalDateTime end = nightEnd(today.minusDays(1), night);
             if (at.isBefore(end)) {
                 // A night an administrator has already written down in full takes nothing more.
-                return open || yesterday.stream().noneMatch(p -> p.getWorkDate() != null);
+                return open || !corrected(yesterday);
             }
             return at.isBefore(nightClosesUntil(today.minusDays(1), night, codes.get(today)))
-                    && (open || (yesterday.isEmpty() && !at.isAfter(end.plus(MISSED_CLOCK_IN))));
+                    && (open || repeatsTheLast(at, yesterday) || (!corrected(yesterday) && !at.isAfter(end.plus(MISSED_CLOCK_IN))));
         }
-        return open && at.toLocalTime().isBefore(EARLY_HOURS_UNTIL) && !ownShiftIsDue(at, codes.get(today));
+        return (open || (repeatsTheLast(at, yesterday) && !yesterday.get(yesterday.size() - 1).getPunchAt().isBefore(today.atStartOfDay())))
+                && at.toLocalTime().isBefore(EARLY_HOURS_UNTIL) && !ownShiftIsDue(at, codes.get(today));
+    }
+
+    /** A second scan soon after the one that closed the night is that night's too, not the next evening's arrival. */
+    private static boolean repeatsTheLast(LocalDateTime at, List<AttendancePunchEntity> yesterday) {
+        return !yesterday.isEmpty() && !corrected(yesterday)
+                && !at.isAfter(yesterday.get(yesterday.size() - 1).getPunchAt().plus(REPEATED_SCAN));
+    }
+
+    private static boolean corrected(List<AttendancePunchEntity> day) {
+        return day.stream().anyMatch(p -> p.getWorkDate() != null);
     }
 
     private static boolean ownShiftIsDue(LocalDateTime at, ShiftCodeEntity code) {

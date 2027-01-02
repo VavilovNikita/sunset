@@ -177,11 +177,11 @@ public class ShiftService {
         if (shift.getStatus() == ShiftStatus.CLOSED) {
             throw new ConflictException("Shift is already closed");
         }
-        // An OPEN order with no lines is an abandoned tap, not unpaid business (a table's order is
+        // An unsettled order with no lines is an abandoned tap, not unpaid business (a table's order is
         // created with its first line, so these only come from the spa/room-service doors or from
-        // a last line being deleted). Cancelling them here, on the record, is what keeps one of them
+        // a last line being deleted; a SENT one from a last line voided before that cancelled the order). Cancelling them here, on the record, is what keeps one of them
         // from blocking the close with the 409 below until somebody finds and cancels it by hand.
-        for (OrderEntity open : orderRepository.findByStatus(OrderStatus.OPEN)) {
+        for (OrderEntity open : orderRepository.findByStatusIn(UNSETTLED_STATUSES)) {
             if (!orderItemRepository.existsByOrderId(open.getId())) {
                 open.setStatus(OrderStatus.CANCELLED);
                 orderRepository.save(open);

@@ -192,11 +192,11 @@ class OverstayChargeTests extends AbstractIntegrationTest {
             assertThat(c.getVoidEntryId()).isNotNull();
         });
 
-        // The three nights are counted once, as nights of the booking (the reports spread a segment's price evenly:
-        // 7500 over 6 nights, 1250 each) - not as booking nights plus overstay nights.
+        // The three nights are counted once, as nights of the booking at their own prices (1000 + 2500 + 1000)
+        // - not as booking nights plus overstay nights.
         RevenueStatisticRow z410 = roomRow();
-        assertThat(new BigDecimal(z410.getGross()).subtract(new BigDecimal(z410Baseline.getGross()))).isEqualByComparingTo("3750.00");
-        assertThat(managerRoomRevenue().subtract(managerBaseline)).isEqualByComparingTo("3750.00");
+        assertThat(new BigDecimal(z410.getGross()).subtract(new BigDecimal(z410Baseline.getGross()))).isEqualByComparingTo("4500.00");
+        assertThat(managerRoomRevenue().subtract(managerBaseline)).isEqualByComparingTo("4500.00");
 
         // Running it again changes nothing.
         chargeService.reconcile(booking.getId());

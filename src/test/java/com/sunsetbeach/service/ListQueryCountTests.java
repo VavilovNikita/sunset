@@ -86,7 +86,8 @@ class ListQueryCountTests extends AbstractIntegrationTest {
         guests(3);
         long day = count(() -> reportService.forecast(TODAY.toString(), TODAY.toString()));
         long month = count(() -> reportService.forecast(TODAY.minusDays(15).toString(), TODAY.plusDays(15).toString()));
-        assertThat(month).isEqualTo(day);
+        // One fewer when no stay runs past the edge of the period: then no nightly prices are read.
+        assertThat(month).isLessThanOrEqualTo(day);
     }
 
     private long queries(Read read) {

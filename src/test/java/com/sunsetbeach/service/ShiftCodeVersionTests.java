@@ -170,6 +170,11 @@ class ShiftCodeVersionTests extends AbstractIntegrationTest {
         UserEntity joy = createUser(Role.WAITER, StaffArea.FRONT_OFFICE);
         ShiftCode first = shiftCodeService.createVersion(ph.getId(), openScheduleWorked(), manager().getId());
         rosterService.createEntry(new RosterEntryCreateInput(joy.getId(), "2031-06-01", first.getId()), manager().getId());
+        // A new entry takes the version of its own day; one saved before that rule may still point at a later one.
+        var entry = rosterEntryRepository.findByEmployeeUserIdAndDate(joy.getId(), java.time.LocalDate.parse("2031-06-01")).orElseThrow();
+        assertThat(entry.getShiftCodeId()).isEqualTo(ph.getId());
+        entry.setShiftCodeId(first.getId());
+        rosterEntryRepository.saveAndFlush(entry);
 
         assertThatThrownBy(() -> shiftCodeService.createVersion(first.getId(), openScheduleWorked(), manager().getId()))
                 .isInstanceOf(ConflictException.class);
@@ -310,5 +315,25 @@ class ShiftCodeVersionTests extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> shiftCodeService.createVersion(ph.getId(), openScheduleWorked().effectiveFrom("10/03/2031"), manager().getId()))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    /** A version saved today for later must not reach a shift planned before it, however the shift gets onto its day. */
+    @Test
+    void aFutureVersion_isUsedOnlyFromItsDate_forNewMovedSwappedAndGeneratedShifts() {
+        ShiftCode old = createPhLikeCode();
+        ShiftCode later = shiftCodeService.createVersion(old.getId(), openScheduleWorked().effectiveFrom("2031-07-10"), manager().getId());
+        UserEntity joy = createUser(Role.WAITER, StaffArea.FRONT_OFFICE);
+        UserEntity may = createUser(Role.WAITER, StaffArea.FRONT_OFFICE);
+
+        var early = rosterService.createEntry(new RosterEntryCreateInput(joy.getId(), "2031-07-01", later.getId()), manager().getId());
+        assertThat(entryCodeId(joy.getId(), "2031-07-01")).isEqualTo(old.getId());
+
+        rosterService.moveEntry(early.getId(), new com.sunsetbeach.model.RosterMoveInput("2031-07-12"), manager().getId());
+        assertThat(entryCodeId(joy.getId(), "2031-07-12")).isEqualTo(later.getId());
+
+        var mays = rosterService.createEntry(new RosterEntryCreateInput(may.getId(), "2031-07-02", later.getId()), manager().getId());
+        rosterService.swapEntries(early.getId(), new com.sunsetbeach.model.RosterSwapInput(mays.getId()), manager().getId());
+        assertThat(entryCodeId(joy.getId(), "2031-07-02")).isEqualTo(old.getId());
+        assertThat(entryCodeId(may.getId(), "2031-07-12")).isEqualTo(later.getId());
     }
 }

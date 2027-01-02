@@ -2,6 +2,7 @@ package com.sunsetbeach.service;
 
 import com.sunsetbeach.entity.BookingEntity;
 import com.sunsetbeach.entity.BookingSegmentEntity;
+import com.sunsetbeach.entity.BookingSegmentNightlyRateEntity;
 import com.sunsetbeach.entity.OverstayChargeEntity;
 import com.sunsetbeach.repository.OverstayChargeRepository;
 import com.sunsetbeach.entity.GuestEntity;
@@ -49,6 +50,7 @@ import com.sunsetbeach.model.RevenueStatisticRow;
 import com.sunsetbeach.model.TopProductionReport;
 import com.sunsetbeach.model.TopProductionRow;
 import com.sunsetbeach.repository.BookingRepository;
+import com.sunsetbeach.repository.BookingSegmentNightlyRateRepository;
 import com.sunsetbeach.repository.BookingSegmentRepository;
 import com.sunsetbeach.repository.GuestRepository;
 import com.sunsetbeach.repository.MenuItemRepository;
@@ -111,6 +113,7 @@ public class ReportService {
     private final Clock clock;
     private final OverstayRule overstayRule;
     private final OverstayChargeRepository overstayChargeRepository;
+    private final BookingSegmentNightlyRateRepository nightlyRateRepository;
 
     public ReportService(
             BookingSegmentRepository segmentRepository,
@@ -126,7 +129,9 @@ public class ReportService {
             VatSettingsService vatSettingsService,
             Clock clock,
             OverstayRule overstayRule,
-            OverstayChargeRepository overstayChargeRepository) {
+            OverstayChargeRepository overstayChargeRepository,
+            BookingSegmentNightlyRateRepository nightlyRateRepository) {
+        this.nightlyRateRepository = nightlyRateRepository;
         this.overstayChargeRepository = overstayChargeRepository;
         this.overstayRule = overstayRule;
         this.segmentRepository = segmentRepository;
@@ -202,7 +207,7 @@ public class ReportService {
         return new NightOccupancy(row, blocked);
     }
 
-    /** One segment's share of a report range: the nights of it inside the range and their prorated price. */
+    /** One segment's share of a report range: the nights of it inside the range and what was agreed for them. */
     record SegmentInRange(BookingSegmentEntity segment, long nights, BigDecimal revenue, LocalDate from, LocalDate toExclusive,
                           Map<LocalDate, BigDecimal> overstayNightPrices) {
         SegmentInRange(BookingSegmentEntity segment, long nights, BigDecimal revenue) {
@@ -220,11 +225,25 @@ public class ReportService {
         }
     }
 
+    /** The frozen nightly prices of the segments only partly inside the range - a whole one is its {@code totalPrice}. */
+    private Map<String, Map<LocalDate, BigDecimal>> agreedNightPrices(List<BookingSegmentEntity> segments, ReportDateRange range, LocalDate rangeEnd) {
+        List<String> partly = segments.stream()
+                .filter(s -> s.getCheckIn().isBefore(range.from()) || s.getCheckOut().isAfter(rangeEnd))
+                .map(BookingSegmentEntity::getId)
+                .toList();
+        if (partly.isEmpty()) {
+            return Map.of();
+        }
+        return nightlyRateRepository.findBySegmentIdIn(partly).stream()
+                .collect(Collectors.groupingBy(BookingSegmentNightlyRateEntity::getSegmentId,
+                        Collectors.toMap(BookingSegmentNightlyRateEntity::getDate, BookingSegmentNightlyRateEntity::getPrice)));
+    }
+
     /**
      * The room-nights population shared by every room report here - occupancy, top production,
      * market segment, the manager report, the forecast and the in-house list: every segment of a
-     * non-{@code CANCELLED} booking, clipped to the range's nights, its {@code totalPrice}
-     * prorated to them unrounded. One definition, so the reports always agree for the same range.
+     * non-{@code CANCELLED} booking, clipped to the range's nights, each at its
+     * own frozen price ({@code BookingSegmentNightlyRate}). One definition, so the reports always agree for the same range.
      *
      * <p>Left out: a booking marked {@code NO_SHOW}. Nobody slept there and the room is not owed, so it is neither a sold
      * night nor revenue. Availability still holds those nights until the booking is cancelled or shortened - a different
@@ -245,18 +264,27 @@ public class ReportService {
     List<SegmentInRange> segmentsInRange(ReportDateRange range) {
         LocalDate rangeEnd = range.to().plusDays(1); // exclusive, like a checkOut
         List<SegmentInRange> slices = new ArrayList<>();
-        for (BookingSegmentEntity segment : segmentRepository.findByBooking_StatusNotAndBooking_OccupancyStatusNotAndCheckInLessThanAndCheckOutGreaterThan(
-                BookingStatus.CANCELLED, OccupancyStatus.NO_SHOW, rangeEnd, range.from())) {
+        List<BookingSegmentEntity> segments = segmentRepository.findByBooking_StatusNotAndBooking_OccupancyStatusNotAndCheckInLessThanAndCheckOutGreaterThan(
+                BookingStatus.CANCELLED, OccupancyStatus.NO_SHOW, rangeEnd, range.from());
+        Map<String, Map<LocalDate, BigDecimal>> agreed = agreedNightPrices(segments, range, rangeEnd);
+        for (BookingSegmentEntity segment : segments) {
             long segmentNights = ChronoUnit.DAYS.between(segment.getCheckIn(), segment.getCheckOut());
             LocalDate clippedStart = ReportFormatting.max(segment.getCheckIn(), range.from());
             LocalDate clippedEnd = ReportFormatting.min(segment.getCheckOut(), rangeEnd);
             long inRange = ChronoUnit.DAYS.between(clippedStart, clippedEnd);
             if (segmentNights <= 0 || inRange <= 0) continue;
 
-            BigDecimal prorated = inRange == segmentNights
-                    ? segment.getTotalPrice()
-                    : segment.getTotalPrice().multiply(BigDecimal.valueOf(inRange)).divide(BigDecimal.valueOf(segmentNights), MC);
-            slices.add(new SegmentInRange(segment, inRange, prorated, clippedStart, clippedEnd, null));
+            // A night at its own agreed price. The even share is only for a stay from before nightly prices were kept.
+            Map<LocalDate, BigDecimal> nightPrices = agreed.getOrDefault(segment.getId(), Map.of());
+            BigDecimal revenue;
+            if (inRange == segmentNights) {
+                revenue = segment.getTotalPrice();
+            } else if (clippedStart.datesUntil(clippedEnd).allMatch(nightPrices::containsKey)) {
+                revenue = clippedStart.datesUntil(clippedEnd).map(nightPrices::get).reduce(BigDecimal.ZERO, BigDecimal::add);
+            } else {
+                revenue = segment.getTotalPrice().multiply(BigDecimal.valueOf(inRange)).divide(BigDecimal.valueOf(segmentNights), MC);
+            }
+            slices.add(new SegmentInRange(segment, inRange, revenue, clippedStart, clippedEnd, null));
         }
         // Overstay nights: what was charged to the booking (OverstayCharge - the same rows the folio and the ledger
         // hold, so Z120, Z410 and the manager report agree) ...

@@ -260,7 +260,7 @@ public class RosterImportService {
             RosterEntryEntity entity = new RosterEntryEntity();
             entity.setEmployeeUserId(cell.employeeUserId());
             entity.setDate(cell.parsed().date());
-            entity.setShiftCodeId(cell.shiftCode().getId());
+            entity.setShiftCodeId(shiftCodeRepository.versionOn(cell.shiftCode(), cell.parsed().date()).getId());
             entity.setCreatedByUserId(actorUserId);
             rosterEntryRepository.save(entity);
             created++;

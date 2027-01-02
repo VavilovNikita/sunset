@@ -46,6 +46,7 @@ public class RoomServiceOrderingService {
     private final GuestOrderMapper guestOrderMapper;
     private final OrderPrintingService orderPrintingService;
     private final GuestRequestService guestRequests;
+    private final GuestAccountService guestAccounts;
 
     public RoomServiceOrderingService(
             OrderService orderService,
@@ -54,7 +55,9 @@ public class RoomServiceOrderingService {
             BookingRepository bookingRepository,
             GuestOrderMapper guestOrderMapper,
             OrderPrintingService orderPrintingService,
-            GuestRequestService guestRequests) {
+            GuestRequestService guestRequests,
+            GuestAccountService guestAccounts) {
+        this.guestAccounts = guestAccounts;
         this.guestRequests = guestRequests;
         this.orderService = orderService;
         this.orderRepository = orderRepository;
@@ -74,10 +77,10 @@ public class RoomServiceOrderingService {
      * out ({@code requestKey}, see {@link GuestRequestService}) answers with that order.
      */
     @Transactional
-    public GuestOrderView submit(String guestEmail, String bookingId, List<OrderItemInput> items, String requestKey) {
+    public GuestOrderView submit(String accountId, String bookingId, List<OrderItemInput> items, String requestKey) {
         String fingerprint = GuestRequestService.orderFingerprint("room", bookingId, items);
         boolean repeat = !guestRequests.claim(requestKey, fingerprint);
-        requireCheckedInOwnBooking(guestEmail, bookingId);
+        requireCheckedInOwnBooking(accountId, bookingId);
         if (repeat) {
             return toGuestOrderView(guestRequests.earlier(requestKey, fingerprint)
                     .orElseThrow(() -> new NotFoundException("Order not found")).getOrderId());
@@ -100,11 +103,11 @@ public class RoomServiceOrderingService {
      * staff and dine-in QR ordering get.
      */
     @Transactional
-    public GuestOrderView addItems(String guestEmail, String orderId, List<OrderItemInput> items, String requestKey) {
+    public GuestOrderView addItems(String accountId, String orderId, List<OrderItemInput> items, String requestKey) {
         // Before the order is read: a second copy waits here for the first, and then reads the order with its lines.
         String fingerprint = GuestRequestService.orderFingerprint("room", orderId, items);
         boolean repeat = !guestRequests.claim(requestKey, fingerprint);
-        requireOwnRoomServiceOrder(guestEmail, orderId, true);
+        requireOwnRoomServiceOrder(accountId, orderId, true);
         if (repeat) {
             guestRequests.earlier(requestKey, fingerprint);
             return toGuestOrderView(orderId);
@@ -120,8 +123,8 @@ public class RoomServiceOrderingService {
      * ordered again. Only orders guests placed themselves: a bill staff opened on the booking is not theirs to add to here.
      */
     @Transactional(readOnly = true)
-    public List<GuestOrderView> listForCurrentStay(String guestEmail) {
-        List<String> bookingIds = bookingRepository.findByGuestEmailIgnoreCaseOrderByCreatedAtDesc(guestEmail).stream()
+    public List<GuestOrderView> listForCurrentStay(String accountId) {
+        List<String> bookingIds = guestAccounts.bookingsOf(accountId).stream()
                 .filter(b -> b.getOccupancyStatus() == OccupancyStatus.CHECKED_IN)
                 .map(BookingEntity::getId)
                 .toList();
@@ -135,26 +138,26 @@ public class RoomServiceOrderingService {
 
     /** Ownership check only, no {@code CHECKED_IN} requirement - a guest should still see their own room-service receipt after checkout. */
     @Transactional(readOnly = true)
-    public GuestOrderView getById(String guestEmail, String orderId) {
-        requireOwnRoomServiceOrder(guestEmail, orderId, false);
+    public GuestOrderView getById(String accountId, String orderId) {
+        requireOwnRoomServiceOrder(accountId, orderId, false);
         return toGuestOrderView(orderId);
     }
 
-    private BookingEntity requireCheckedInOwnBooking(String guestEmail, String bookingId) {
+    private BookingEntity requireCheckedInOwnBooking(String accountId, String bookingId) {
         BookingEntity booking = bookingId == null ? null : bookingRepository.findById(bookingId).orElse(null);
-        if (booking == null || !ownedByGuest(booking, guestEmail) || booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN) {
+        if (booking == null || !ownedByGuest(booking, accountId) || booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN) {
             throw new NotFoundException("Booking not found");
         }
         return booking;
     }
 
-    private OrderEntity requireOwnRoomServiceOrder(String guestEmail, String orderId, boolean requireCheckedIn) {
+    private OrderEntity requireOwnRoomServiceOrder(String accountId, String orderId, boolean requireCheckedIn) {
         OrderEntity order = orderRepository.findById(orderId).orElse(null);
         if (order == null || order.getTableId() != null || order.getBookingId() == null) {
             throw new NotFoundException("Order not found");
         }
         BookingEntity booking = bookingRepository.findById(order.getBookingId()).orElse(null);
-        if (booking == null || !ownedByGuest(booking, guestEmail)) {
+        if (booking == null || !ownedByGuest(booking, accountId)) {
             throw new NotFoundException("Order not found");
         }
         if (requireCheckedIn && booking.getOccupancyStatus() != OccupancyStatus.CHECKED_IN) {
@@ -163,8 +166,8 @@ public class RoomServiceOrderingService {
         return order;
     }
 
-    private static boolean ownedByGuest(BookingEntity booking, String guestEmail) {
-        return booking.getGuestEmail() != null && booking.getGuestEmail().equalsIgnoreCase(guestEmail);
+    private boolean ownedByGuest(BookingEntity booking, String accountId) {
+        return guestAccounts.bookingsOf(accountId).stream().anyMatch(own -> own.getId().equals(booking.getId()));
     }
 
     private GuestOrderView toGuestOrderView(String orderId) {

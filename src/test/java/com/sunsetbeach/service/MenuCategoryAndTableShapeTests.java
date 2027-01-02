@@ -124,4 +124,18 @@ class MenuCategoryAndTableShapeTests extends AbstractIntegrationTest {
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("switched off");
     }
+
+    @Test
+    void theCategoryOrder_canBeChangedAgain_andACategoryCanLeaveIt() {
+        String a = "Order A " + UUID.randomUUID();
+        String b = "Order B " + UUID.randomUUID();
+        menuService.create(item(a));
+        menuService.create(item(b));
+
+        menuService.setCategoryOrder(java.util.List.of(a, b));
+        menuService.setCategoryOrder(java.util.List.of(b, a));
+        assertThat(menuService.list()).extracting(com.sunsetbeach.model.MenuItem::getCategory).startsWith(b, a);
+        menuService.setCategoryOrder(java.util.List.of(a));
+        assertThat(menuService.list()).extracting(com.sunsetbeach.model.MenuItem::getCategory).startsWith(a);
+    }
 }

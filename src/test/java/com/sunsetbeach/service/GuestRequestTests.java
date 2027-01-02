@@ -53,6 +53,8 @@ class GuestRequestTests extends AbstractIntegrationTest {
 
     private static final String EMAIL = "repeat@example.com";
 
+    @Autowired private com.sunsetbeach.repository.GuestAccountRepository accounts;
+    private final List<String> madeAccounts = new java.util.ArrayList<>();
     @Autowired private BookingService bookingService;
     @Autowired private RoomServiceOrderingService roomService;
     @Autowired private OrderService orderService;
@@ -97,6 +99,18 @@ class GuestRequestTests extends AbstractIntegrationTest {
         units.findByRoomId(room.getId()).forEach(u -> units.deleteById(u.getId()));
         rooms.deleteById(room.getId());
         menu.deleteById(soup.getId());
+        madeAccounts.forEach(accounts::deleteById);
+    }
+
+    private String account(String email) {
+        return accounts.findByEmail(email).orElseGet(() -> {
+            com.sunsetbeach.entity.GuestAccountEntity account = new com.sunsetbeach.entity.GuestAccountEntity();
+            account.setEmail(email);
+            account.setName("Web Guest");
+            account.setPasswordHash("irrelevant-for-this-test");
+            madeAccounts.add(accounts.saveAndFlush(account).getId());
+            return account;
+        }).getId();
     }
 
     private void addUnit() {
@@ -227,26 +241,27 @@ class GuestRequestTests extends AbstractIntegrationTest {
     @Test
     void twoCopiesOfARoomServiceOrder_makeOneOrder_andOneLine() throws Exception {
         String bookingId = guestInTheHouse();
+        String me = account(EMAIL);
         String key = key();
 
-        List<GuestOrderView> answers = together(() -> roomService.submit(EMAIL, bookingId, soups(1), key));
+        List<GuestOrderView> answers = together(() -> roomService.submit(me, bookingId, soups(1), key));
 
         assertThat(answers.get(0).getId()).isEqualTo(answers.get(1).getId());
         assertThat(ordersOf(bookingId)).hasSize(1);
 
         String more = key();
-        List<GuestOrderView> added = together(() -> roomService.addItems(EMAIL, answers.get(0).getId(), soups(2), more));
+        List<GuestOrderView> added = together(() -> roomService.addItems(me, answers.get(0).getId(), soups(2), more));
         assertThat(added).allSatisfy(v -> assertThat(v.getTotal()).isEqualTo("360.00"));
 
         // The key only spares the work; whose order it is is still checked.
-        assertThatThrownBy(() -> roomService.addItems("other@example.com", answers.get(0).getId(), soups(2), more)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> roomService.addItems(EMAIL, answers.get(0).getId(), soups(3), more)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> roomService.addItems(account("other@example.com"), answers.get(0).getId(), soups(2), more)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> roomService.addItems(account(EMAIL), answers.get(0).getId(), soups(3), more)).isInstanceOf(ConflictException.class);
     }
 
     @Test
     void twoCopiesFromATableQrCode_addTheLineOnce() throws Exception {
         String bookingId = guestInTheHouse();
-        String orderId = roomService.submit(EMAIL, bookingId, soups(1), null).getId();
+        String orderId = roomService.submit(account(EMAIL), bookingId, soups(1), null).getId();
         String token = orders.findById(orderId).orElseThrow().getGuestAccessToken();
         String key = key();
 

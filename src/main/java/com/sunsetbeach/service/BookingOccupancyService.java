@@ -20,6 +20,7 @@ import com.sunsetbeach.model.AuditEntityType;
 import com.sunsetbeach.model.Booking;
 import com.sunsetbeach.model.BookingScheduleInput;
 import com.sunsetbeach.model.BookingStatus;
+import com.sunsetbeach.model.HeldNights;
 import com.sunsetbeach.model.CheckInResult;
 import com.sunsetbeach.model.CheckInRoomNeeded;
 import com.sunsetbeach.model.CheckOutInput;
@@ -48,6 +49,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -337,6 +339,123 @@ public class BookingOccupancyService {
         }
     }
 
+    /** {@code Booking.heldNights}: what {@link #releaseNights} would free now, or empty. */
+    @Transactional(readOnly = true)
+    public Optional<HeldNights> heldNights(String bookingId) {
+        BookingEntity booking = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+        LocalDate from = firstNightToRelease(booking);
+        if (from == null) {
+            return Optional.empty();
+        }
+        BigDecimal amount = bookingWriter.nightsFrom(bookingId, from).stream().map(CheckOutReleasedNightEntity::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return Optional.of(new HeldNights(from.toString(), booking.getCheckOut().toString(),
+                (int) ChronoUnit.DAYS.between(from, booking.getCheckOut()), PriceFormat.asDecimalString(amount)));
+    }
+
+    private LocalDate firstNightToRelease(BookingEntity booking) {
+        if (booking.getStatus() == BookingStatus.CANCELLED || booking.getOccupancyStatus() != OccupancyStatus.CHECKED_OUT) {
+            return null;
+        }
+        LocalDate from = earliestCheckOut(booking);
+        return from.isBefore(booking.getCheckOut()) ? from : null;
+    }
+
+    /** Today, but never before the first night is over: that one is always charged. */
+    private LocalDate earliestCheckOut(BookingEntity booking) {
+        LocalDate today = LocalDate.now(clock);
+        LocalDate firstNightEnd = booking.getCheckIn().plusDays(1);
+        return today.isAfter(firstNightEnd) ? today : firstNightEnd;
+    }
+
+    /**
+     * {@code POST /bookings/{id}/release-nights} (MANAGER+): a guest who left early was checked out without ending the
+     * stay, and the room stayed held until the booked departure with no way to free it. The same shortening as the
+     * check-out's own, done afterwards.
+     */
+    public Booking releaseNights(String bookingId, boolean chargeUnused) {
+        ReentrantLock lock = checkOutLocks[Math.floorMod(bookingId.hashCode(), checkOutLocks.length)];
+        lock.lock();
+        try {
+            BookingEntity before = bookingRepository.findById(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+            LocalDate from = firstNightToRelease(before);
+            if (from == null) {
+                throw new ConflictException(before.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT
+                        ? "This booking holds no more nights."
+                        : "This guest has not checked out.");
+            }
+            LocalDate originalCheckOut = before.getCheckOut();
+            BigDecimal priceBefore = before.getTotalPrice();
+            BookingService.PaidSnapshot paid = bookingService.paidSnapshot(bookingId);
+            EarlyDeparture plan = planEarlyDeparture(before);
+            if (!plan.quote().available()) {
+                throw new ConflictException(plan.quote().reason());
+            }
+            List<CheckOutReleasedNightEntity> nights = bookingWriter.nightsFrom(bookingId, from);
+            Booking shortened = bookingService.updateSchedule(bookingId,
+                    new BookingScheduleInput(before.getCheckIn().toString(), from.toString()).roomUnitId(plan.roomUnitId()), true);
+            BigDecimal released = priceBefore.subtract(new BigDecimal(shortened.getTotalPrice()));
+            return checkOutTransaction.execute(status -> {
+                BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+                if (BookingMapper.occupancyUndo(booking, clock).isPresent()) {
+                    // Today's check-out can still be undone, and then these nights come back with it.
+                    releasedNightRepository.deleteOfBooking(bookingId);
+                    releasedNightRepository.saveAll(nights);
+                }
+                if (chargeUnused && released.signum() > 0) {
+                    booking.setEarlyDepartureFee(booking.getEarlyDepartureFee().add(released));
+                    bookingRepository.saveAndFlush(booking);
+                }
+                if (released.signum() > 0) {
+                    bookingService.settleAgainAfterEarlyDeparture(bookingId, paid);
+                }
+                auditLogService.record(
+                        AuditAction.BOOKING_SCHEDULE_CHANGED, AuditEntityType.BOOKING, bookingId,
+                        "Nights " + DateText.date(from) + " to " + DateText.date(originalCheckOut) + " of " + booking.getGuestName()
+                                + " released after check-out; unused nights (" + PriceFormat.baht(released) + ") "
+                                + (chargeUnused ? "charged as early departure" : "not charged"));
+                return bookingService.getById(bookingId);
+            });
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * {@code POST /bookings/{id}/record-stay} (MANAGER+): the guest stayed and left, and nobody pressed Check in. Such a
+     * booking could neither be checked in any more nor paid (a room nobody arrived for is not owed). Only what happened
+     * is recorded; the times are the hotel's usual noon, since nobody knows the real ones.
+     */
+    public Booking recordStay(String bookingId) {
+        checkOutTransaction.executeWithoutResult(status -> {
+            BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElseThrow(() -> new NotFoundException("Booking not found"));
+            if (booking.getStatus() == BookingStatus.CANCELLED) {
+                throw new ConflictException("This booking is cancelled.");
+            }
+            if (booking.getOccupancyStatus() == OccupancyStatus.CHECKED_IN || booking.getOccupancyStatus() == OccupancyStatus.CHECKED_OUT) {
+                throw new ConflictException("This guest has already been checked in.");
+            }
+            if (BookingMapper.checkInClosedReason(booking, LocalDate.now(clock)).isEmpty()) {
+                throw new ConflictException("This stay is not over yet - check the guest in instead.");
+            }
+            boolean wasNoShow = booking.getOccupancyStatus() == OccupancyStatus.NO_SHOW;
+            booking.setOccupancyStatus(OccupancyStatus.CHECKED_OUT);
+            booking.setCheckedInAt(noonUtc(booking.getCheckIn()));
+            booking.setCheckedOutAt(noonUtc(booking.getCheckOut()));
+            bookingRepository.saveAndFlush(booking);
+            auditLogService.record(
+                    AuditAction.BOOKING_CHECKED_OUT, AuditEntityType.BOOKING, bookingId,
+                    "Recorded that " + booking.getGuestName() + " stayed " + DateText.date(booking.getCheckIn()) + " to " + DateText.date(booking.getCheckOut())
+                            + (wasNoShow ? " (was marked no-show)" : " (was never checked in)"));
+        });
+        // The room is owed now: a deposit that covers it makes it paid.
+        bookingService.settleAgain(bookingId, null, "the stay was recorded");
+        return bookingService.getById(bookingId);
+    }
+
+    private LocalDateTime noonUtc(LocalDate day) {
+        return LocalDateTime.ofInstant(day.atTime(12, 0).atZone(clock.getZone()).toInstant(), ZoneOffset.UTC);
+    }
+
     /** {@link OverstayRule#unitOn} for a booking's stored segments, today. */
     private String currentRoomUnitId(BookingEntity booking) {
         return OverstayRule.unitOn(booking, segmentRepository.findByBookingIdOrderByCheckInAsc(booking.getId()), LocalDate.now(clock), clock);
@@ -462,9 +581,7 @@ public class BookingOccupancyService {
      * leaves on the day of the move never uses the new room, and its segment is dropped.
      */
     private EarlyDeparture planEarlyDeparture(BookingEntity booking) {
-        LocalDate today = LocalDate.now(clock);
-        LocalDate firstNightEnd = booking.getCheckIn().plusDays(1);
-        LocalDate shortened = today.isAfter(firstNightEnd) ? today : firstNightEnd;
+        LocalDate shortened = earliestCheckOut(booking);
         if (!shortened.isBefore(booking.getCheckOut())) {
             return null;
         }

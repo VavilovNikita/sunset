@@ -26,25 +26,25 @@ public class GuestOrderController implements GuestOrderApi {
 
     @Override
     public ResponseEntity<List<GuestOrderView>> listGuestOrders() {
-        return ResponseEntity.ok(roomServiceOrderingService.listForCurrentStay(CurrentGuest.email()));
+        return ResponseEntity.ok(roomServiceOrderingService.listForCurrentStay(CurrentGuest.id()));
     }
 
     @Override
     public ResponseEntity<GuestOrderView> submitGuestOrder(GuestOrderSubmitInput guestOrderSubmitInput, String idempotencyKey) {
         rateLimiter.checkAllowedAndRecord(CurrentGuest.id());
         GuestOrderView view = roomServiceOrderingService.submit(
-                CurrentGuest.email(), guestOrderSubmitInput.getBookingId(), guestOrderSubmitInput.getItems(), idempotencyKey);
+                CurrentGuest.id(), guestOrderSubmitInput.getBookingId(), guestOrderSubmitInput.getItems(), idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(view);
     }
 
     @Override
     public ResponseEntity<GuestOrderView> addGuestOrderItems(String id, List<OrderItemInput> orderItemInput, String idempotencyKey) {
         rateLimiter.checkAllowedAndRecord(CurrentGuest.id());
-        return ResponseEntity.status(HttpStatus.CREATED).body(roomServiceOrderingService.addItems(CurrentGuest.email(), id, orderItemInput, idempotencyKey));
+        return ResponseEntity.status(HttpStatus.CREATED).body(roomServiceOrderingService.addItems(CurrentGuest.id(), id, orderItemInput, idempotencyKey));
     }
 
     @Override
     public ResponseEntity<GuestOrderView> getGuestOrder(String id) {
-        return ResponseEntity.ok(roomServiceOrderingService.getById(CurrentGuest.email(), id));
+        return ResponseEntity.ok(roomServiceOrderingService.getById(CurrentGuest.id(), id));
     }
 }
