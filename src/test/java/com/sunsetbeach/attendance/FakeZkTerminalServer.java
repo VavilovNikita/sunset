@@ -85,6 +85,7 @@ class FakeZkTerminalServer implements AutoCloseable {
     private byte[] lastAuthData;
     private boolean rejectSetTime;
     private boolean bufferedReadAcksOnly;
+    private boolean directReadAcksOnly;
 
     /**
      * @param attendanceRecords the raw record bytes (post the 4-byte total-size header) to serve.
@@ -131,6 +132,13 @@ class FakeZkTerminalServer implements AutoCloseable {
      */
     FakeZkTerminalServer withBufferedReadAckingOnly() {
         this.bufferedReadAcksOnly = true;
+        return this;
+    }
+
+    /** No way of reading the log gives anything: every read is answered by a bare CMD_ACK_OK, though the record count is not zero. */
+    FakeZkTerminalServer withEveryReadAckingOnly() {
+        this.bufferedReadAcksOnly = true;
+        this.directReadAcksOnly = true;
         return this;
     }
 
@@ -252,6 +260,10 @@ class FakeZkTerminalServer implements AutoCloseable {
     }
 
     private void handleDirectRead(OutputStream out, int sessionId, int replyId) throws IOException {
+        if (directReadAcksOnly) {
+            writeResponse(out, CMD_ACK_OK, sessionId, replyId, new byte[0]);
+            return;
+        }
         ByteBuffer body = ByteBuffer.allocate(4 + attendanceRecords.length).order(ByteOrder.LITTLE_ENDIAN);
         body.putInt(attendanceRecords.length);
         body.put(attendanceRecords);

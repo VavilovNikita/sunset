@@ -149,6 +149,11 @@ public class ZkTerminalClientImpl implements ZkTerminalClient {
                 trySetClock(socket, session, now, device.getName());
                 int recordCount = readRecordCount(socket, session);
                 TerminalPollResult result;
+                if (recordCount == 0 && since != null) {
+                    // Punches were read from it before. Taken as "nobody scanned", this made everyone absent.
+                    throw new AttendanceDeviceException(
+                            device.getName() + " says its attendance log is empty, although punches were read from it before");
+                }
                 if (recordCount == 0) {
                     result = new TerminalPollResult(List.of(), knownRecordSize, null);
                 } else if (since == null) {
@@ -314,12 +319,17 @@ public class ZkTerminalClientImpl implements ZkTerminalClient {
             log.info("Terminal answered CMD_PREPARE_BUFFER with response code {} - reading the attendance log directly", prepareResponse.command());
             rawData = readLogDirect(socket, session);
         }
-        if (rawData.length < 4) {
-            return new TerminalPollResult(List.of(), null, null);
+        // The caller only gets here with recordCount > 0, so no data is a failed read, never "no punches".
+        if (rawData.length <= 4) {
+            throw new AttendanceDeviceException("Terminal holds " + recordCount + " attendance record(s) but returned none");
         }
         int totalSize = ByteBuffer.wrap(rawData, 0, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
         byte[] records = Arrays.copyOfRange(rawData, 4, rawData.length);
         int recordSize = recordCount == 0 ? 0 : totalSize / recordCount;
+        // A whole record or more short; a few bytes either way are the firmware's own framing.
+        if (totalSize - records.length >= recordSize) {
+            throw new AttendanceDeviceException("Terminal returned only " + records.length + " of " + totalSize + " bytes of its attendance log");
+        }
         return new TerminalPollResult(parseAttendanceRecords(records, recordSize), recordSize, null);
     }
 
@@ -345,8 +355,13 @@ public class ZkTerminalClientImpl implements ZkTerminalClient {
             return new TerminalPollResult(fallback.punches(), fallback.recordSize(), true);
         }
         byte[] rawData = fetchBlob(socket, session, prepareResponse);
-        if (rawData.length < 4) {
-            return new TerminalPollResult(List.of(), knownRecordSize, false);
+        if (rawData.length <= 4) {
+            // The window starts before a punch this device already gave us, so an empty answer is not to be
+            // believed: read everything. Only a full read that does hold such a punch proves the window wrong.
+            log.info("{} answered a ranged attendance-log read with no records - reading the full log this poll instead", deviceName);
+            TerminalPollResult full = readFullAttendanceLog(socket, session, recordCount);
+            boolean windowWasWrong = full.punches().stream().anyMatch(p -> !p.deviceTimestamp().isBefore(since));
+            return new TerminalPollResult(full.punches(), full.recordSize(), windowWasWrong);
         }
         byte[] records = Arrays.copyOfRange(rawData, 4, rawData.length);
         return new TerminalPollResult(parseAttendanceRecords(records, knownRecordSize), knownRecordSize, false);

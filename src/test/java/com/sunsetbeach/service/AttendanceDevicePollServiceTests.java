@@ -134,6 +134,32 @@ class AttendanceDevicePollServiceTests extends AbstractIntegrationTest {
                 .hasSize(2);
     }
 
+    /** The absence scan runs beside the poll and trusts a terminal from the moment it is marked seen. */
+    @Test
+    void pollDevices_marksTheDeviceSeenOnlyAfterItsPunchesAreStored() {
+        AttendanceDeviceEntity device = createDevice();
+        int enrollmentNumber = uniqueEnrollmentNumber();
+        createEnrolledUser(enrollmentNumber);
+        List<LocalDateTime> seenWhileStoring = new ArrayList<>();
+        // A trigger looks at the device's row at the very moment the punch is inserted.
+        jdbc.execute("CREATE TABLE seen_probe (seen timestamp)");
+        jdbc.execute("CREATE FUNCTION seen_probe() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+                + "INSERT INTO seen_probe SELECT \"lastSeenAt\" FROM \"AttendanceDevice\" WHERE id = NEW.\"deviceId\"; RETURN NEW; END $$");
+        jdbc.execute("CREATE TRIGGER seen_probe BEFORE INSERT ON \"AttendancePunch\" FOR EACH ROW EXECUTE FUNCTION seen_probe()");
+        try {
+            fake().queue(device.getId(), List.of(new RawAttendancePunch(enrollmentNumber, LocalDate.of(2027, 9, 1).atTime(9, 0), PunchDirection.IN)));
+            attendanceDevicePollService.pollDevices();
+            seenWhileStoring.addAll(jdbc.query("SELECT seen FROM seen_probe", (rs, i) -> rs.getObject(1, LocalDateTime.class)));
+        } finally {
+            jdbc.execute("DROP TRIGGER seen_probe ON \"AttendancePunch\"");
+            jdbc.execute("DROP FUNCTION seen_probe()");
+            jdbc.execute("DROP TABLE seen_probe");
+        }
+
+        assertThat(seenWhileStoring).hasSize(1).containsOnlyNulls();
+        assertThat(attendanceDeviceRepository.findById(device.getId()).orElseThrow().getLastSeenAt()).isNotNull();
+    }
+
     @Test
     void pollDevices_deviceUnreachable_leavesLastSeenAtUntouched() {
         AttendanceDeviceEntity device = createDevice();
