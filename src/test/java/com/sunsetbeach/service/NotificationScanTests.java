@@ -364,6 +364,24 @@ class NotificationScanTests extends NotificationTestBase {
         assertThat(notificationsOf(employee, "ABSENT")).isEmpty();
     }
 
+    /** The scan reached the server late: the directors are told the absence message was wrong, not "0 min late". */
+    @Test
+    void aScanInTimeThatReachedUsAfterTheAbsenceMessage_takesItBack() {
+        roster(employee, nineToFive(), manager);
+        at("10:00");
+        scanService.runOnce();
+        assertThat(notificationsOf(director, "ABSENT")).hasSize(1);
+
+        punchIn(employee, "08:55", manager);
+        scanService.runOnce();
+        scanService.runOnce();
+
+        var onTime = notificationsOf(director, "ABSENT").stream().filter(n -> n.getMessageKey().equals("ARRIVED_ON_TIME")).toList();
+        assertThat(onTime).hasSize(1);
+        assertThat(onTime.get(0).getText()).startsWith("Somchai clocked in at 08:55, on time. The absence message was a mistake.");
+        assertThat(notificationsOf(director, "ABSENT")).hasSize(2);
+    }
+
     @Test
     void clockingInWithNoAbsenceMessage_saysNothing() {
         roster(employee, nineToFive(), manager);

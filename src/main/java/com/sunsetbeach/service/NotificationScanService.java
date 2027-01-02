@@ -263,7 +263,8 @@ public class NotificationScanService {
 
     /**
      * Someone the directors were told is absent has now clocked in: the same recipients get one
-     * "arrived at HH:mm (N min late)". Nothing is sent if no absence message was ever raised for that
+     * "arrived at HH:mm (N min late)" - or, when the scan was in time and only reached us late, that the
+     * absence message was wrong. Nothing is sent if no absence message was ever raised for that
      * interval - the directors never heard they were missing. The arrival is the earliest live IN at or
      * after the interval's planned start (an absence means no punch covered it until now), and its own
      * dedupKey makes a repeated pass silent. Quiet hours apply as for any notification.
@@ -309,15 +310,17 @@ public class NotificationScanService {
                         .filter(a -> a.getDedupKey().endsWith(":" + interval))
                         .map(NotificationEntity::getRecipientUserId)
                         .toList();
+                long minutesLate = Math.max(0, Duration.between(start, at).toMinutes());
+                var message = minutesLate == 0 ? NotificationMessages.Key.ARRIVED_ON_TIME : NotificationMessages.Key.ARRIVED_AFTER_ABSENT;
                 Map<String, String> params = Map.of(
                         "name", status.getEmployeeName(),
                         "time", at.format(HHMM),
-                        "minutes", String.valueOf(Math.max(0, Duration.between(start, at).toMinutes())),
+                        "minutes", String.valueOf(minutesLate),
                         NotificationService.PATH, ATTENDANCE_PATH);
                 try {
                     String key = "ARRIVED:" + employeeId + ":" + day + ":" + interval;
                     tx.executeWithoutResult(s -> notificationService.raise(
-                            NotificationType.ABSENT, NotificationMessages.Key.ARRIVED_AFTER_ABSENT, recipients, params, key));
+                            NotificationType.ABSENT, message, recipients, params, key));
                 } catch (RuntimeException e) {
                     log.error("Arrival message for {} failed", employeeId, e);
                 }

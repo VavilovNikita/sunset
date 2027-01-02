@@ -166,8 +166,6 @@ public class AttendanceDevicePollService {
             return;
         }
 
-        markSeen(device, result.recordSize(), result.windowedReadUnsupported());
-
         // Sorted so a per-employee prior-count parity and the debounce check both see this
         // employee's punches in true chronological order, even if the device (or a windowed-read
         // merge across a poll boundary) ever returns records slightly out of order across
@@ -196,12 +194,17 @@ public class AttendanceDevicePollService {
                         punch.deviceTimestamp(), e.getMessage(), e);
             }
         }
+        // Only now: "seen" tells the absence scan, which runs beside this, that the punches can be trusted. Marked
+        // before they were stored, a terminal back after an outage had everyone reported absent.
+        markSeen(device, result.recordSize(), result.windowedReadUnsupported());
         if (unknown > 0) {
             log.warn("Device {} reported {} punch(es) whose enrollment number matches no employee", device.getName(), unknown);
         }
         log.info(
-                "Polled device {} ({}): {} new punch(es), {} already seen, {} unattributable, {} ignored as likely double-scans", device.getName(),
-                since == null ? "full read" : "windowed from " + since, ingested, duplicate, unknown, ignoredDoubleScan);
+                "Polled device {} ({}): {} new punch(es), {} already seen, {} unattributable, {} ignored as likely double-scans; newest in the answer: {}",
+                device.getName(),
+                since == null ? "full read" : "windowed from " + since, ingested, duplicate, unknown, ignoredDoubleScan,
+                punches.isEmpty() ? "none" : punches.get(punches.size() - 1).deviceTimestamp());
     }
 
     /**

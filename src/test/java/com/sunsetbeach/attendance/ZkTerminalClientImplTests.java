@@ -446,18 +446,42 @@ class ZkTerminalClientImplTests {
         }
     }
 
+    /** The window starts before a punch already read from this device, so "nothing" is not believed: the whole log is read. */
     @Test
-    void poll_windowedRead_noRecordsInWindow_returnsEmptyWithKnownRecordSizeEchoedBack() throws Exception {
-        byte[] fullLogRecords = sixteenByteRecord(1, LocalDateTime.of(2027, 8, 1, 9, 0, 0), 0);
+    void poll_windowedRead_answeredEmpty_readsTheFullLog() throws Exception {
         LocalDateTime since = LocalDateTime.of(2027, 8, 20, 8, 0, 0);
+        LocalDateTime missed = LocalDateTime.of(2027, 8, 20, 9, 0, 0);
 
-        try (FakeZkTerminalServer server = new FakeZkTerminalServer(fullLogRecords, 1, false).withRangedRecords(new byte[0])) {
+        try (FakeZkTerminalServer server = new FakeZkTerminalServer(sixteenByteRecord(1, missed, 0), 1, false).withRangedRecords(new byte[0])) {
             server.start();
-            TerminalPollResult result = new ZkTerminalClientImpl(CLOCK).poll(deviceAt(server.port()), since, 40);
+            TerminalPollResult result = new ZkTerminalClientImpl(CLOCK).poll(deviceAt(server.port()), since, 16);
 
-            assertThat(result.punches()).isEmpty();
-            assertThat(result.recordSize()).isEqualTo(40);
-            assertThat(result.windowedReadUnsupported()).isFalse();
+            assertThat(result.punches()).extracting(RawAttendancePunch::deviceTimestamp).containsExactly(missed);
+            assertThat(result.recordSize()).isEqualTo(16);
+            assertThat(result.windowedReadUnsupported()).isTrue();
+        }
+    }
+
+    /** Read as "nobody scanned", this reported everybody on the roster absent (2 January 2027). */
+    @Test
+    void poll_deviceHoldsRecordsButReturnsNone_isAFailedPoll() throws Exception {
+        for (LocalDateTime since : new LocalDateTime[] {null, LocalDateTime.of(2027, 8, 20, 8, 0, 0)}) {
+            try (FakeZkTerminalServer server = new FakeZkTerminalServer(new byte[16], 1, false).withEveryReadAckingOnly()) {
+                server.start();
+                assertThatThrownBy(() -> new ZkTerminalClientImpl(CLOCK).poll(deviceAt(server.port()), since, 16))
+                        .isInstanceOf(AttendanceDeviceException.class)
+                        .hasMessageContaining("returned none");
+            }
+        }
+    }
+
+    @Test
+    void poll_logSaidToBeEmptyAfterPunchesWereRead_isAFailedPoll() throws Exception {
+        try (FakeZkTerminalServer server = new FakeZkTerminalServer(new byte[0], 0, false)) {
+            server.start();
+            assertThatThrownBy(() -> new ZkTerminalClientImpl(CLOCK).poll(deviceAt(server.port()), LocalDateTime.of(2027, 8, 20, 8, 0, 0), 16))
+                    .isInstanceOf(AttendanceDeviceException.class)
+                    .hasMessageContaining("log is empty");
         }
     }
 

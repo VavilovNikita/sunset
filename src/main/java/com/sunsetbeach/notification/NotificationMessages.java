@@ -19,6 +19,7 @@ public final class NotificationMessages {
         LATE_STAFF,
         ABSENT,
         ARRIVED_AFTER_ABSENT,
+        ARRIVED_ON_TIME,
         BLOCK_CREATED,
         BLOCK_LAST_DAY,
         BLOCK_EXPIRED_OPEN,
@@ -99,6 +100,10 @@ public final class NotificationMessages {
                 "{name} has arrived at {time} ({minutes} min late).\n{link}",
                 "{name} มาถึงเวลา {time} (สาย {minutes} นาที)\n{link}",
                 "{name} пришёл в {time} (опоздание {minutes} мин).\n{link}");
+        add(Key.ARRIVED_ON_TIME,
+                "{name} clocked in at {time}, on time. The absence message was a mistake.\n{link}",
+                "{name} สแกนเข้างานเวลา {time} ตรงเวลา ข้อความแจ้งว่ายังไม่มาทำงานก่อนหน้านี้ไม่ถูกต้อง\n{link}",
+                "{name}: отметка в {time}, вовремя. Сообщение о неявке было ошибочным.\n{link}");
         add(Key.BLOCK_CREATED,
                 "Room {room} is blocked from {from} to {to}. Responsible: {function}.\n{link}",
                 "ห้อง {room} ถูกปิดตั้งแต่ {from} ถึง {to} ผู้รับผิดชอบ: {function}\n{link}",
